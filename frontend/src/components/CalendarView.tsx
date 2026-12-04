@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react'
+import { maxPrintLines } from '../printFit'
 import { useTranslation } from 'react-i18next'
 import { MealSlot, Member, MealType, Dish, CourseType, DishStatus } from '../types'
 import { formatDate, parseDate } from '../dateUtils'
@@ -507,6 +508,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     slotMap.set(`${s.date}_${s.meal_type.id}`, s)
   })
 
+  const printLines = maxPrintLines(slots)
   const currentTodayStr = formatDate(new Date())
   const isCurrentWeek = weekDates.includes(currentTodayStr)
 
@@ -694,7 +696,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   }
 
   return (
-    <div className={`space-y-3 pb-6 md:pb-4 print:space-y-0 print:p-0 print:m-0 print:overflow-hidden print:flex print:flex-col print:justify-start print-page-box print-scale-${printFontSize}`}>
+    <div className={`space-y-3 pb-6 md:pb-4 print:space-y-0 print:p-0 print:m-0 print:overflow-hidden print:flex print:flex-col print:justify-start print-page-box print-scale-${printFontSize} ${viewMode === 'compact_v' && printLayout === 'current' ? 'print-fit-v' : ''}`}
+      style={{ '--print-lines': printLines } as React.CSSProperties}
+    >
       {/* Top Header & Navigation (G002 / Issue #13: mobile compact) */}
       <div className="bg-white rounded-lg px-3 py-2 border border-slate-200 flex flex-col md:flex-row md:items-center md:justify-between gap-2 shadow-2xs print:hidden">
         <div>
@@ -850,6 +854,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             --print-meta-size: 15px;
             --print-badge-size: 13.5px;
           }
+
+          /* Vertical grid: always fit the 7 rows on one A4 page. The page box is a size container, so
+             100cqh is its fixed height. 110px covers the print header and the table head, 20px the row padding,
+             6px the padding and gap around each line, 1.25 the line height. Text only shrinks when the busiest
+             row would not fit (never below 8px). */
+          .print-fit-v {
+            container-type: size;
+            --print-dish-fit: min(var(--print-dish-size), max(8px, calc((((100cqh - 110px) / 7 - 20px) / var(--print-lines) - 6px) / 1.25)));
+            --print-meta-fit: min(var(--print-meta-size), calc(var(--print-dish-fit) * 0.86));
+          }
+          .print-fit-v .print-dish-title { font-size: var(--print-dish-fit) !important; }
+          .print-fit-v .print-meta-text { font-size: var(--print-meta-fit) !important; }
 
           /* Semantic typography classes for print */
           .print-day-header {
