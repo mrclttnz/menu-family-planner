@@ -369,6 +369,10 @@ To make "Oggi a Tavola" (`TodayView.tsx`) a complete, high-information kitchen d
 - **Data loading**: if `selectedDate` is inside the loaded range, slots come from `calendarSlots`; otherwise `App.tsx` fetches `GET /api/v1/calendar?start_date=d&end_date=d` into `outsideDay` and refetches it whenever `calendarSlots` changes (every mutation handler refreshes it). Responses for a stale date are discarded. No backend or schema change.
 - The empty state reads "no meals for this day" when the selected day is not today.
 
+### 7.6 UI Design System (Slice S43)
+
+Visual rules live in `docs/UI_DESIGN.md`. Architecture-relevant points: the neutral ramp and font family are defined once in `frontend/tailwind.config.js` (Tailwind `slate` is overridden, so existing `slate-*` classes pick it up) and `frontend/src/index.css`; the font is the self-hosted npm package `@fontsource-variable/figtree` (no third-party request at runtime); `components/CompatibilityStatus.tsx` renders the compatibility state in Today's Table and the Meal Planner; `frontend/src/designRules.test.ts` scans the component sources and the i18n files for forbidden patterns. The compatibility messages returned by `services/compatibility.py` no longer carry emoji or exclamation marks.
+
 ## 11. Print Engine & Fridge Planner Architecture (`Issue #22`)
 
 The application incorporates a zero-dependency, native browser print engine designed for paper and PDF export:

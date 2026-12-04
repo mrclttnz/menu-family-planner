@@ -148,6 +148,7 @@ def test_smart_compatibility_alert_and_absence_clearance(client, auth_headers):
     assert comp_after["is_conflict"] is False
     assert comp_after["attendee_count"] == 2
     assert "amato da tutti" in comp_after["message"]
+    assert "!" not in comp_after["message"] and "⭐" not in comp_after["message"]
 
     # 8. Restore Leo to Present (clear absence)
     client.put(

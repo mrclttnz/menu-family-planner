@@ -448,7 +448,7 @@ export function App() {
         onLogout={handleLogout}
       />
 
-      <main className="flex-1 max-w-full xl:max-w-[1550px] w-full min-w-0 mx-auto px-2 sm:px-3 pt-1.5 pb-6 sm:pb-4 print:p-0 print:m-0 print:max-w-none print:w-full print:h-full print:overflow-hidden">
+      <main className="flex-1 max-w-full xl:max-w-[1550px] w-full min-w-0 mx-auto px-2 sm:px-3 pt-2 pb-6 sm:pb-4 print:p-0 print:m-0 print:max-w-none print:w-full print:h-full print:overflow-hidden">
         {activeTab === 'today' && (
           <TodayView
             slots={selectedDaySlots}

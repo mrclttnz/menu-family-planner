@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MealSlot, Member, MealType, Dish, CourseType, DishStatus } from '../types'
 import { formatDate, parseDate } from '../dateUtils'
+import { CompatibilityStatus } from './CompatibilityStatus'
 import {
   getLocalizedMealTypeName,
   getLocalizedStatusName,
@@ -13,9 +14,6 @@ import {
   Calendar as CalendarIcon,
   Plus,
   Trash2,
-  AlertTriangle,
-  Star,
-  CheckCircle,
   ChevronLeft,
   ChevronRight,
   Utensils,
@@ -35,6 +33,9 @@ import {
   Tag as TagIcon,
   Printer,
   Pencil,
+  ArrowRight,
+  FileText,
+  Palette,
 } from 'lucide-react'
 import { DishModal } from './DishModal'
 import { EditSlotDishModal } from './EditSlotDishModal'
@@ -517,14 +518,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       <div className="space-y-1 print:space-y-0.5 flex flex-col justify-start">
         {/* P010: Meal Slot Note */}
         {editingSlotNoteId === slot.id ? (
-          <div className="flex items-center space-x-1 p-0.5 bg-amber-50 rounded border border-amber-300 mb-1 print:hidden">
+          <div className="flex items-center space-x-1 p-0.5 bg-amber-50 rounded-md border border-amber-300 mb-1 print:hidden">
             <input
               type="text"
               autoFocus
               value={editSlotNoteValue}
               onChange={(e) => setEditSlotNoteValue(e.target.value)}
               placeholder={t('calendar.slot_notes_placeholder')}
-              className="w-full min-w-0 px-1 py-0.2 text-[9px] rounded border border-amber-300 bg-white focus:outline-none focus:ring-1 focus:ring-amber-500"
+              className="w-full min-w-0 px-1 py-0.5 text-xs rounded-md border border-amber-300 bg-white focus:outline-none focus:ring-1 focus:ring-amber-500"
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault()
@@ -537,27 +538,27 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <button
               type="button"
               onClick={() => handleSaveSlotNote(slot.id)}
-              className="px-1 py-0.2 bg-amber-600 text-white font-medium text-[9px] rounded hover:bg-amber-700 flex-shrink-0"
+              className="px-1 py-0.5 bg-amber-600 text-white font-medium text-xs rounded-md hover:bg-amber-700 flex-shrink-0"
             >
-              ✓
+              <Check className="w-4 h-4" />
             </button>
             <button
               type="button"
               onClick={() => setEditingSlotNoteId(null)}
-              className="px-0.5 py-0.2 text-slate-500 hover:bg-amber-100 text-[9px] rounded flex-shrink-0"
+              className="px-0.5 py-0.5 text-slate-500 hover:bg-amber-100 text-xs rounded-md flex-shrink-0"
             >
-              ✕
+              <X className="w-4 h-4" />
             </button>
           </div>
         ) : slot.notes ? (
           <div
-            className="group relative flex items-center justify-between text-[10px] print-meta-text py-0.5 px-1 print:py-1 print:px-1.5 rounded bg-amber-50/90 border border-amber-200/80 text-amber-900 shadow-2xs hover:bg-amber-100/70 transition-colors cursor-pointer mb-1 print:mb-1 print:shadow-none print:border-amber-200"
+            className="group relative flex items-center justify-between text-xs print-meta-text py-0.5 px-1 print:py-1 print:px-1.5 rounded-md bg-amber-50/90 border border-amber-200/80 text-amber-900 shadow-2xs hover:bg-amber-100/70 transition-colors cursor-pointer mb-1 print:mb-1 print:shadow-none print:border-amber-200"
             onClick={() => handleStartEditSlotNote(slot.id, slot.notes)}
             title={t('calendar.edit_note_tooltip')}
           >
-            <div className="truncate pr-1 text-[10px] print-meta-text leading-snug flex items-center space-x-1.5">
-              <StickyNote className="w-2.5 h-2.5 print:w-3.5 print:h-3.5 flex-shrink-0 text-amber-700" />
-              <span className="italic font-medium">{slot.notes}</span>
+            <div className="truncate pr-1 text-xs print-meta-text leading-snug flex items-center space-x-2">
+              <StickyNote className="w-3 h-3 print:w-3.5 print:h-3.5 flex-shrink-0 text-amber-700" />
+              <span className=" font-medium">{slot.notes}</span>
             </div>
             <button
               type="button"
@@ -566,9 +567,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 handleDeleteSlotNote(slot.id)
               }}
               title={t('calendar.delete_note_title')}
-              className="opacity-0 group-hover:opacity-100 text-amber-700 hover:text-rose-600 text-[9px] px-0.5 flex-shrink-0 transition-opacity print:hidden"
+              className="opacity-0 group-hover:opacity-100 text-amber-700 hover:text-rose-600 text-xs px-0.5 flex-shrink-0 transition-opacity print:hidden"
             >
-              ✕
+              <X className="w-4 h-4" />
             </button>
           </div>
         ) : null}
@@ -577,13 +578,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <>
             <button
               onClick={() => handleOpenAssignModal(slot.id)}
-              className="w-full text-center py-1 sm:py-1 text-[10px] text-slate-400 hover:text-brand-600 hover:bg-slate-100/70 rounded border border-dashed border-slate-200 transition-colors flex items-center justify-center space-x-0.5 cursor-pointer print:hidden"
+              className="w-full text-center py-1 sm:py-1 text-xs text-slate-400 hover:text-brand-600 hover:bg-slate-100/70 rounded-md border border-dashed border-slate-200 transition-colors flex items-center justify-center space-x-0.5 cursor-pointer print:hidden"
               title={t('calendar.add_dish_tooltip')}
             >
-              <Plus className="w-2.5 h-2.5" />
+              <Plus className="w-3 h-3" />
               <span>{t('calendar.btn_dish')}</span>
             </button>
-            <span className="hidden print:inline-block text-xs print-meta-text text-slate-300 italic pl-0.5">-</span>
+            <span className="hidden print:inline-block text-xs print-meta-text text-slate-300 pl-0.5">-</span>
           </>
         ) : (
           slot.dishes.map((d) => {
@@ -597,14 +598,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             return (
               <div
                 key={d.id}
-                className="group relative flex items-center justify-between text-xs py-0.5 px-1 print:py-0.5 print:px-1 rounded hover:bg-slate-100/80 transition-colors"
+                className="group relative flex items-center justify-between text-xs py-0.5 px-1 print:py-0.5 print:px-1 rounded-md hover:bg-slate-100/80 transition-colors"
               >
-                <div className="truncate pr-1 text-[11px] leading-snug flex-1 min-w-0 flex items-center">
+                <div className="truncate pr-1 text-xs leading-snug flex-1 min-w-0 flex items-center">
                   <span className="font-medium text-slate-800 truncate inline-block print:text-slate-900 print-dish-title">
                     • {d.dish_title}
                   </span>
                   {hasAssignedMembers && (
-                    <span className="ml-1 text-[10px] text-amber-700 font-semibold whitespace-nowrap print:italic print-meta-text">
+                    <span className="ml-1 text-xs text-amber-700 font-medium whitespace-nowrap print: print-meta-text">
                       ({namesStr})
                     </span>
                   )}
@@ -617,7 +618,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       handleOpenEditSlotDishModal(slot, d)
                     }}
                     title={t('calendar.edit_dish_assignment_tooltip')}
-                    className="p-0.5 text-slate-400 hover:text-brand-600 hover:bg-slate-200/60 rounded transition-colors cursor-pointer"
+                    className="p-0.5 text-slate-400 hover:text-brand-600 hover:bg-slate-200/60 rounded-md transition-colors cursor-pointer"
                   >
                     <Users className="w-3 h-3" />
                   </button>
@@ -628,7 +629,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       handleOpenDishDetail(d.dish_id)
                     }}
                     title={t('calendar.view_edit_dish_tooltip')}
-                    className="p-0.5 text-slate-400 hover:text-brand-600 hover:bg-slate-200/60 rounded transition-colors cursor-pointer"
+                    className="p-0.5 text-slate-400 hover:text-brand-600 hover:bg-slate-200/60 rounded-md transition-colors cursor-pointer"
                   >
                     <Pencil className="w-3 h-3" />
                   </button>
@@ -639,7 +640,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       onRemoveDish(slot.id, d.dish_id)
                     }}
                     title={t('calendar.remove_dish_tooltip')}
-                    className="p-0.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded transition-colors cursor-pointer"
+                    className="p-0.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -654,12 +655,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <button
             type="button"
             onClick={() => handleOpenAttendanceModal(slot)}
-            className="flex items-center space-x-1 text-slate-500 hover:text-brand-700 hover:bg-slate-100/80 px-1 py-0.5 rounded transition-colors min-w-0 max-w-[62%] truncate group text-left cursor-pointer print:pointer-events-none print:p-0 print:border-none print:bg-transparent print:max-w-none"
+            className="flex items-center space-x-1 text-slate-500 hover:text-brand-700 hover:bg-slate-100/80 px-1 py-0.5 rounded-md transition-colors min-w-0 max-w-[62%] truncate group text-left cursor-pointer print:pointer-events-none print:p-0 print:border-none print:bg-transparent print:max-w-none"
             title={attSummary.fullTooltip || t('calendar.manage_attendance_tooltip')}
           >
             <Users className="w-3 h-3 flex-shrink-0 text-slate-500 group-hover:text-brand-600 print:text-slate-600 print:w-3.5 print:h-3.5" />
             {attSummary.text ? (
-              <span className="truncate text-[9px] print-meta-text font-medium text-slate-600 group-hover:text-brand-700 print:text-slate-700">
+              <span className="truncate text-xs print-meta-text font-medium text-slate-600 group-hover:text-brand-700 print:text-slate-700">
                 {attSummary.text}
               </span>
             ) : null}
@@ -669,20 +670,20 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             {slot.dishes.length > 0 && (
               <button
                 onClick={() => handleOpenAssignModal(slot.id)}
-                className="text-center py-0.5 px-1 text-[9px] text-slate-500 sm:text-slate-400 hover:text-brand-600 hover:bg-slate-100/50 rounded transition-colors flex items-center space-x-0.5 cursor-pointer"
+                className="text-center py-0.5 px-1 text-xs text-slate-500 sm:text-slate-400 hover:text-brand-600 hover:bg-slate-100/50 rounded-md transition-colors flex items-center space-x-0.5 cursor-pointer"
                 title={t('calendar.add_another_dish_tooltip')}
               >
-                <Plus className="w-2.5 h-2.5" />
+                <Plus className="w-3 h-3" />
                 <span>{t('calendar.btn_another_dish')}</span>
               </button>
             )}
             {!slot.notes && (
               <button
                 onClick={() => handleStartEditSlotNote(slot.id, '')}
-                className="px-1 text-center py-0.5 text-[9px] text-slate-500 sm:text-slate-400 hover:text-amber-700 hover:bg-amber-50 rounded transition-colors flex items-center space-x-0.5 cursor-pointer"
+                className="px-1 text-center py-0.5 text-xs text-slate-500 sm:text-slate-400 hover:text-amber-700 hover:bg-amber-50 rounded-md transition-colors flex items-center space-x-0.5 cursor-pointer"
                 title={t('calendar.add_note_tooltip')}
               >
-                <Plus className="w-2.5 h-2.5" />
+                <Plus className="w-3 h-3" />
                 <span>{t('calendar.btn_note')}</span>
               </button>
             )}
@@ -693,27 +694,27 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   }
 
   return (
-    <div className={`space-y-2.5 pb-6 md:pb-4 print:space-y-0 print:p-0 print:m-0 print:overflow-hidden print:flex print:flex-col print:justify-start print-page-box print-scale-${printFontSize}`}>
+    <div className={`space-y-3 pb-6 md:pb-4 print:space-y-0 print:p-0 print:m-0 print:overflow-hidden print:flex print:flex-col print:justify-start print-page-box print-scale-${printFontSize}`}>
       {/* Top Header & Navigation (G002 / Issue #13: mobile compact) */}
-      <div className="bg-white rounded-lg px-3 py-1.5 border border-slate-200 flex flex-col md:flex-row md:items-center md:justify-between gap-2 shadow-2xs print:hidden">
+      <div className="bg-white rounded-lg px-3 py-2 border border-slate-200 flex flex-col md:flex-row md:items-center md:justify-between gap-2 shadow-2xs print:hidden">
         <div>
-          <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center space-x-1.5">
+          <h2 className="text-base sm:text-lg font-semibold text-slate-900 flex items-center space-x-2">
             <CalendarIcon className="w-4 h-4 text-brand-600" />
             <span>{t('calendar.title')}</span>
           </h2>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-xs text-slate-500">
             {t('calendar.subtitle')}
           </p>
         </div>
 
-        <div className="flex items-center space-x-1.5 sm:space-x-2 self-start md:self-auto flex-wrap gap-y-1.5">
+        <div className="flex items-center space-x-2 sm:space-x-2 self-start md:self-auto flex-wrap gap-y-2">
           {/* P004 / Issue #13: Switch 3 modalità (Orizzontale, Verticale, Dettagliata) - icone su mobile, testo da sm: */}
           <div className="flex items-center rounded-md border border-slate-200 bg-slate-100 p-0.5 text-xs">
             <button
               onClick={() => handleToggleViewMode('compact_h')}
-              className={`flex items-center space-x-1 px-1.5 sm:px-2 py-0.5 rounded text-[11px] font-medium transition-all ${
+              className={`flex items-center space-x-1 px-2 sm:px-2 py-0.5 rounded-md text-xs font-medium transition-colors ${
                 viewMode === 'compact_h'
-                  ? 'bg-white text-slate-900 shadow-2xs font-semibold'
+                  ? 'bg-white text-slate-900 shadow-2xs font-medium'
                   : 'text-slate-500 hover:text-slate-800'
               }`}
               title={t('calendar.view_horizontal')}
@@ -723,9 +724,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </button>
             <button
               onClick={() => handleToggleViewMode('compact_v')}
-              className={`flex items-center space-x-1 px-1.5 sm:px-2 py-0.5 rounded text-[11px] font-medium transition-all ${
+              className={`flex items-center space-x-1 px-2 sm:px-2 py-0.5 rounded-md text-xs font-medium transition-colors ${
                 viewMode === 'compact_v'
-                  ? 'bg-white text-slate-900 shadow-2xs font-semibold'
+                  ? 'bg-white text-slate-900 shadow-2xs font-medium'
                   : 'text-slate-500 hover:text-slate-800'
               }`}
               title={t('calendar.view_vertical')}
@@ -735,9 +736,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </button>
             <button
               onClick={() => handleToggleViewMode('detailed')}
-              className={`flex items-center space-x-1 px-1.5 sm:px-2 py-0.5 rounded text-[11px] font-medium transition-all ${
+              className={`flex items-center space-x-1 px-2 sm:px-2 py-0.5 rounded-md text-xs font-medium transition-colors ${
                 viewMode === 'detailed'
-                  ? 'bg-white text-slate-900 shadow-2xs font-semibold'
+                  ? 'bg-white text-slate-900 shadow-2xs font-medium'
                   : 'text-slate-500 hover:text-slate-800'
               }`}
               title={t('calendar.view_detailed')}
@@ -751,20 +752,20 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <button
             type="button"
             onClick={() => setShowPrintModal(true)}
-            className="flex items-center space-x-1 px-2 py-0.5 rounded text-[11px] font-semibold border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-brand-600 transition-colors shadow-2xs cursor-pointer"
+            className="flex items-center space-x-1 px-2 py-0.5 rounded-md text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-brand-600 transition-colors shadow-2xs cursor-pointer"
             title={t('calendar.print_menu_title')}
           >
-            <Printer className="w-3.5 h-3.5 text-brand-600" />
+            <Printer className="w-4 h-4 text-brand-600" />
             <span className="hidden xs:inline">{t('calendar.print_btn')}</span>
           </button>
 
           {/* P005: Scelta giorno inizio settimana */}
-          <div className="flex items-center space-x-1 text-[11px] bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5">
+          <div className="flex items-center space-x-1 text-xs bg-slate-50 border border-slate-200 rounded-md px-2 py-0.5">
             <span className="text-slate-400 font-medium hidden xs:inline">{t('calendar.start_day_from')}</span>
             <select
               value={weekStartDay}
               onChange={(e) => onChangeWeekStartDay(Number(e.target.value))}
-              className="bg-transparent text-slate-700 font-medium focus:outline-hidden cursor-pointer text-[11px]"
+              className="bg-transparent text-slate-700 font-medium focus:outline-hidden cursor-pointer text-xs"
               title={t('calendar.start_day_title')}
             >
               <option value={6}>{t('calendar.day_saturday')}</option>
@@ -782,34 +783,34 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <div className="flex items-center space-x-1">
             <button
               onClick={() => handleShiftDays('prev')}
-              className="p-1 rounded border border-slate-200 hover:bg-slate-50 text-slate-600 transition-colors"
+              className="p-1 rounded-md border border-slate-200 hover:bg-slate-50 text-slate-600 transition-colors"
               title={t('calendar.prev_week')}
             >
-              <ChevronLeft className="w-3.5 h-3.5" />
+              <ChevronLeft className="w-4 h-4" />
             </button>
 
             <button
               onClick={onResetToCurrentWeek}
-              className={`px-1.5 py-0.5 rounded text-[11px] font-medium border transition-colors ${
+              className={`px-2 py-0.5 rounded-md text-xs font-medium border transition-colors ${
                 isCurrentWeek
                   ? 'bg-slate-100 border-slate-200 text-slate-600'
-                  : 'bg-brand-50 border-brand-200 text-brand-700 hover:bg-brand-100 font-semibold'
+                  : 'bg-brand-50 border-brand-200 text-brand-700 hover:bg-brand-100 font-medium'
               }`}
               title={t('calendar.btn_current_week')}
             >
               {t('calendar.today_badge')}
             </button>
 
-            <span className="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 bg-slate-100 rounded text-slate-700 whitespace-nowrap">
-              {startDate} ➔ {endDate}
+            <span className="text-xs sm:text-xs font-medium px-2 sm:px-2 py-0.5 bg-slate-100 rounded-md text-slate-700 whitespace-nowrap">
+              {startDate} <ArrowRight className="inline w-3 h-3" /> {endDate}
             </span>
 
             <button
               onClick={() => handleShiftDays('next')}
-              className="p-1 rounded border border-slate-200 hover:bg-slate-50 text-slate-600 transition-colors"
+              className="p-1 rounded-md border border-slate-200 hover:bg-slate-50 text-slate-600 transition-colors"
               title={t('calendar.next_week')}
             >
-              <ChevronRight className="w-3.5 h-3.5" />
+              <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -878,20 +879,20 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
       {/* Issue #22: Dedicated Clean Print Header */}
       <div className="hidden print:flex print:items-center print:justify-between print:mb-2 print:pb-1.5 border-b-2 border-brand-500 shrink-0">
-        <div className="flex items-center space-x-2.5">
-          <span className="text-xl leading-none">🍽️</span>
+        <div className="flex items-center space-x-3">
+          <Utensils className="w-5 h-5 text-slate-900" />
           <div>
-            <h1 className="text-base font-bold text-slate-900 leading-tight">
+            <h1 className="text-base font-semibold text-slate-900 leading-tight">
               {t('calendar.print_header_title')}
               {householdName ? ` • ${householdName}` : ''}
             </h1>
             <p className="text-xs text-slate-500 font-medium leading-none mt-0.5">
-              {startDate} ➔ {endDate}
+              {startDate} <ArrowRight className="inline w-3 h-3" /> {endDate}
             </p>
           </div>
         </div>
         <div className="text-right">
-          <span className="inline-block text-xs font-bold uppercase px-2.5 py-0.5 rounded bg-brand-50 text-brand-800 border border-brand-200">
+          <span className="inline-block text-xs font-semibold px-3 py-0.5 rounded-md bg-brand-50 text-brand-800 border border-brand-200">
             {printLayout === 'fridge'
               ? t('calendar.print_layout_fridge')
               : viewMode === 'compact_h'
@@ -919,19 +920,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             return (
               <div
                 key={dateStr}
-                className="border-2 border-slate-300 rounded-lg p-2.5 bg-white flex flex-col justify-start print-avoid-break overflow-hidden shadow-none"
+                className="border-2 border-slate-300 rounded-lg p-3 bg-white flex flex-col justify-start print-avoid-break overflow-hidden shadow-none"
               >
                 <div>
                   <div className="flex items-center justify-between border-b border-slate-200 pb-1 mb-2">
-                    <span className="font-bold text-slate-900 uppercase tracking-wide print-day-header">
+                    <span className="font-semibold text-slate-900 print-day-header">
                       {dayName}
                     </span>
-                    <span className="font-bold px-2 py-0.5 rounded bg-brand-50 text-brand-700 border border-brand-200 print-badge-text">
+                    <span className="font-semibold px-2 py-0.5 rounded-md bg-brand-50 text-brand-700 border border-brand-200 print-badge-text">
                       {dayNum} {monthShort}
                     </span>
                   </div>
 
-                  <div className="space-y-2.5">
+                  <div className="space-y-3">
                     {daySlots.map(({ mealType, slot }) => {
                       if (!slot) return null
                       const attSummary = getAttendanceSummary(slot.absent_member_ids)
@@ -939,12 +940,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
                       return (
                         <div key={mealType.id} className="space-y-0.5">
-                          <div className="font-bold uppercase text-slate-500 tracking-wider mb-0.5 print-meal-header">
+                          <div className="font-semibold text-slate-500 mb-0.5 print-meal-header">
                             {getLocalizedMealTypeName(mealType, t)}
                           </div>
 
                           {dishesList.length === 0 ? (
-                            <div className="text-slate-300 italic pl-0.5 print-meta-text">-</div>
+                            <div className="text-slate-300 pl-0.5 print-meta-text">-</div>
                           ) : (
                             <div className="space-y-0.5 pl-0.5">
                               {dishesList.map((d) => {
@@ -956,9 +957,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
                                 return (
                                   <div key={d.id} className="text-slate-900 leading-snug">
-                                    <span className="font-semibold print-dish-title">• {d.dish_title}</span>
+                                    <span className="font-medium print-dish-title">• {d.dish_title}</span>
                                     {hasAssigned && (
-                                      <span className="italic ml-1 font-medium text-amber-800 print-meta-text">
+                                      <span className=" ml-1 font-medium text-amber-800 print-meta-text">
                                         ({namesStr})
                                       </span>
                                     )}
@@ -970,14 +971,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
                           {!attSummary.isAllPresent && attSummary.text && (
                             <div className="text-slate-600 pl-0.5 flex items-center space-x-1 mt-0.5 print-meta-text">
-                              <Users className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                              <Users className="w-4 h-4 text-slate-400 flex-shrink-0" />
                               <span className="font-medium">{attSummary.text}</span>
                             </div>
                           )}
 
                           {slot.notes && (
-                            <div className="text-amber-900 italic bg-amber-50/80 border border-amber-200/70 rounded px-1.5 py-0.5 mt-0.5 print-meta-text">
-                              📝 {slot.notes}
+                            <div className="text-amber-900 bg-amber-50/80 border border-amber-200/70 rounded-md px-2 py-0.5 mt-0.5 print-meta-text">
+                              <StickyNote className="inline w-3 h-3 mr-1" />{slot.notes}
                             </div>
                           )}
                         </div>
@@ -990,10 +991,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           })}
 
           {/* Box 8: Note della Settimana / Promemoria da frigo */}
-          <div className="border-2 border-slate-300 rounded-lg p-2.5 bg-white flex flex-col justify-start print-avoid-break overflow-hidden shadow-none">
+          <div className="border-2 border-slate-300 rounded-lg p-3 bg-white flex flex-col justify-start print-avoid-break overflow-hidden shadow-none">
             <div>
               <div className="flex items-center justify-between border-b border-slate-200 pb-1 mb-2">
-                <span className="font-bold text-slate-900 uppercase tracking-wide flex items-center space-x-1.5 print-day-header">
+                <span className="font-semibold text-slate-900 flex items-center space-x-2 print-day-header">
                   <StickyNote className="w-4 h-4 text-amber-600" />
                   <span>{t('calendar.print_week_notes_title')}</span>
                 </span>
@@ -1017,7 +1018,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <table className="w-full text-left border-collapse table-fixed min-w-[760px] print:min-w-0 print:h-full">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200">
-                  <th className="w-20 sm:w-24 px-2 py-1.5 print:py-2.5 print:px-2 font-bold text-slate-500 uppercase tracking-wider border-r border-slate-200 text-center print-meal-header">
+                  <th className="w-20 sm:w-24 px-2 py-2 print:py-2.5 print:px-2 font-semibold text-slate-500 border-r border-slate-200 text-center print-meal-header">
                     {t('calendar.meal_column')}
                   </th>
                   {weekDates.map((dateStr) => {
@@ -1029,14 +1030,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     return (
                       <th
                         key={dateStr}
-                        className={`px-1.5 py-1 print:py-2.5 print:px-1.5 text-center border-r border-slate-200 last:border-r-0 ${
-                          isToday ? 'bg-brand-50/80 text-brand-900 font-bold' : 'text-slate-700 font-semibold'
+                        className={`px-2 py-1 print:py-2.5 print:px-1.5 text-center border-r border-slate-200 last:border-r-0 ${
+                          isToday ? 'bg-brand-50/80 text-brand-900 font-semibold' : 'text-slate-700 font-medium'
                         }`}
                       >
-                        <div className="capitalize text-xs font-bold leading-tight print-day-header">{dayShort}</div>
-                        <div className="text-[10px] text-slate-500 font-normal print-meta-text">
+                        <div className="capitalize text-xs font-semibold leading-tight print-day-header">{dayShort}</div>
+                        <div className="text-xs text-slate-500 font-normal print-meta-text">
                           {dayNum} {monthShort}
-                          {isToday && <span className="ml-1 text-[9px] text-brand-600 font-bold print-badge-text">• Oggi</span>}
+                          {isToday && <span className="ml-1 text-xs text-brand-600 font-semibold print-badge-text">• Oggi</span>}
                         </div>
                       </th>
                     )
@@ -1047,14 +1048,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 {activeMealTypes.map((mt) => (
                   <tr key={mt.id} className="hover:bg-slate-50/40 transition-colors">
                     {/* Meal Type Row Header (P009) */}
-                    <td className="px-2 py-2 print:py-2.5 print:px-2 font-bold text-[11px] text-slate-700 uppercase bg-slate-50/60 border-r border-slate-200 align-top print-meal-header">
+                    <td className="px-2 py-2 print:py-2.5 print:px-2 font-semibold text-xs text-slate-700 bg-slate-50/60 border-r border-slate-200 align-top print-meal-header">
                       <div className="flex items-center justify-between group">
                         <span className="truncate flex-1 text-center">{getLocalizedMealTypeName(mt, t)}</span>
                         {!hasDishesInWeek(mt.id) && onDeleteMealTypeSlots && (
                           <button
                             type="button"
                             onClick={() => handleDeleteMealType(mt.id, getLocalizedMealTypeName(mt, t))}
-                            className="text-slate-400 hover:text-rose-600 hover:bg-rose-50 p-0.5 rounded transition-colors ml-1 print:hidden"
+                            className="text-slate-400 hover:text-rose-600 hover:bg-rose-50 p-0.5 rounded-md transition-colors ml-1 print:hidden"
                             title={t('calendar.remove_meal_type_title', { name: getLocalizedMealTypeName(mt, t) })}
                           >
                             <X className="w-3 h-3" />
@@ -1071,7 +1072,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       return (
                         <td
                           key={dateStr}
-                          className={`px-1.5 py-1.5 print:py-2 print:px-2 border-r border-slate-200 last:border-r-0 align-top transition-colors ${
+                          className={`px-2 py-2 print:py-2 print:px-2 border-r border-slate-200 last:border-r-0 align-top transition-colors ${
                             isToday ? 'bg-brand-50/25' : ''
                           }`}
                         >
@@ -1080,7 +1081,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           ) : (
                             <button
                               onClick={() => onAddCustomSlot(dateStr, mt.id)}
-                              className="w-full h-full min-h-[32px] flex items-center justify-center text-[10px] text-slate-300 hover:text-brand-600 hover:bg-slate-50 rounded transition-colors print:hidden"
+                              className="w-full h-full min-h-[32px] flex items-center justify-center text-xs text-slate-300 hover:text-brand-600 hover:bg-slate-50 rounded-md transition-colors print:hidden"
                               title={t('calendar.add_slot_for_day', { name: getLocalizedMealTypeName(mt, t) })}
                             >
                               <Plus className="w-3 h-3" />
@@ -1104,13 +1105,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               <table className="w-full text-left border-collapse min-w-[760px] print:min-w-0 print:h-full print:table-fixed">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200">
-                    <th className="w-28 sm:w-36 print:w-28 px-2 py-1.5 print:py-2.5 print:px-2 font-bold text-slate-500 uppercase tracking-wider border-r border-slate-200 text-center print-meal-header">
+                    <th className="w-28 sm:w-36 print:w-28 px-2 py-2 print:py-2.5 print:px-2 font-semibold text-slate-500 border-r border-slate-200 text-center print-meal-header">
                       {t('calendar.day_col')}
                     </th>
                     {activeMealTypes.map((mt) => (
                       <th
                         key={mt.id}
-                        className="px-2 py-1 print:py-2.5 print:px-2 text-center font-bold text-slate-700 uppercase border-r border-slate-200 last:border-r-0 print-meal-header"
+                        className="px-2 py-1 print:py-2.5 print:px-2 text-center font-semibold text-slate-700 border-r border-slate-200 last:border-r-0 print-meal-header"
                       >
                         <div className="flex items-center justify-center space-x-1">
                           <span className="truncate">{getLocalizedMealTypeName(mt, t)}</span>
@@ -1118,10 +1119,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             <button
                               type="button"
                               onClick={() => handleDeleteMealType(mt.id, getLocalizedMealTypeName(mt, t))}
-                              className="text-slate-400 hover:text-rose-600 hover:bg-rose-50 p-0.5 rounded transition-colors cursor-pointer print:hidden"
+                              className="text-slate-400 hover:text-rose-600 hover:bg-rose-50 p-0.5 rounded-md transition-colors cursor-pointer print:hidden"
                               title={t('calendar.remove_meal_type_title', { name: getLocalizedMealTypeName(mt, t) })}
                             >
-                              <X className="w-2.5 h-2.5" />
+                              <X className="w-3 h-3" />
                             </button>
                           )}
                         </div>
@@ -1150,21 +1151,21 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           }`}
                         >
                           <div className="flex flex-col items-center justify-start text-center">
-                            <span className="capitalize font-bold text-xs print-day-header">{dayShort}</span>
-                            <span className="text-[11px] text-slate-600 font-medium print-meta-text">
+                            <span className="capitalize font-semibold text-xs print-day-header">{dayShort}</span>
+                            <span className="text-xs text-slate-600 font-medium print-meta-text">
                               {dayNum} {monthShort}
                             </span>
                             {isToday && (
-                              <span className="mt-0.5 bg-brand-600 text-white text-[8px] font-bold px-1.5 py-0.5 rounded uppercase print-badge-text">
+                              <span className="mt-0.5 bg-brand-600 text-white text-xs font-semibold px-2 py-0.5 rounded-md print-badge-text">
                                 {t('calendar.today_badge')}
                               </span>
                             )}
                             <button
                               onClick={() => setSelectedMealTypeForDate(dateStr)}
-                              className="mt-1.5 flex items-center space-x-0.5 text-[9px] text-slate-500 hover:text-brand-600 border border-slate-200 bg-white hover:bg-slate-50 px-1.5 py-0.5 rounded transition-colors cursor-pointer print:hidden"
+                              className="mt-2 flex items-center space-x-0.5 text-xs text-slate-500 hover:text-brand-600 border border-slate-200 bg-white hover:bg-slate-50 px-2 py-0.5 rounded-md transition-colors cursor-pointer print:hidden"
                               title={`+ ${t('calendar.btn_meal')} (${dayShort} ${dayNum})`}
                             >
-                              <Plus className="w-2.5 h-2.5" />
+                              <Plus className="w-3 h-3" />
                               <span>{t('calendar.btn_meal')}</span>
                             </button>
                           </div>
@@ -1177,14 +1178,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             <td
                               key={mt.id}
                               valign="top"
-                              className="px-2 py-1.5 print:py-2 print:px-2.5 border-r border-slate-200 last:border-r-0 align-top print:align-top min-w-[140px] print:min-w-0"
+                              className="px-2 py-2 print:py-2 print:px-2.5 border-r border-slate-200 last:border-r-0 align-top print:align-top min-w-[140px] print:min-w-0"
                             >
                               {slot ? (
                                 renderCompactSlotBody(slot)
                               ) : (
                                 <button
                                   onClick={() => onAddCustomSlot(dateStr, mt.id)}
-                                  className="w-full h-full min-h-[32px] flex items-center justify-center text-[10px] text-slate-300 hover:text-brand-600 hover:bg-slate-50 rounded transition-colors cursor-pointer print:hidden"
+                                  className="w-full h-full min-h-[32px] flex items-center justify-center text-xs text-slate-300 hover:text-brand-600 hover:bg-slate-50 rounded-md transition-colors cursor-pointer print:hidden"
                                   title={t('calendar.add_slot_for_day', { name: getLocalizedMealTypeName(mt, t) })}
                                 >
                                   <Plus className="w-3 h-3" />
@@ -1213,25 +1214,25 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               return (
                 <div
                   key={dateStr}
-                  className={`bg-white rounded-lg border transition-all overflow-hidden ${
+                  className={`bg-white rounded-lg border transition-colors overflow-hidden ${
                     isToday ? 'border-brand-400 shadow-xs' : 'border-slate-200'
                   }`}
                 >
                   {/* Day Header Bar */}
                   <div
-                    className={`px-3 py-1.5 flex items-center justify-between border-b ${
+                    className={`px-3 py-2 flex items-center justify-between border-b ${
                       isToday
                         ? 'bg-brand-50/80 border-brand-200 text-brand-900'
                         : 'bg-slate-50 border-slate-200 text-slate-800'
                     }`}
                   >
-                    <div className="flex items-center space-x-1.5">
-                      <span className="capitalize font-bold text-xs">{dayShort}</span>
-                      <span className="text-xs font-semibold text-slate-700">
+                    <div className="flex items-center space-x-2">
+                      <span className="capitalize font-semibold text-xs">{dayShort}</span>
+                      <span className="text-xs font-medium text-slate-700">
                         {dayNum} {monthShort}
                       </span>
                       {isToday && (
-                        <span className="bg-brand-600 text-white text-[8px] font-bold px-1.5 py-0.2 rounded uppercase">
+                        <span className="bg-brand-600 text-white text-xs font-semibold px-2 py-0.5 rounded-md">
                           {t('calendar.today_badge')}
                         </span>
                       )}
@@ -1240,7 +1241,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setSelectedMealTypeForDate(dateStr)}
-                      className="flex items-center space-x-1 text-[10px] font-medium text-slate-600 hover:text-brand-600 bg-white border border-slate-200 px-2 py-0.5 rounded transition-colors cursor-pointer"
+                      className="flex items-center space-x-1 text-xs font-medium text-slate-600 hover:text-brand-600 bg-white border border-slate-200 px-2 py-0.5 rounded-md transition-colors cursor-pointer"
                       title={`+ ${t('calendar.btn_meal')}`}
                     >
                       <Plus className="w-3 h-3 text-brand-600" />
@@ -1255,20 +1256,20 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       const localizedMt = getLocalizedMealTypeName(mt, t)
 
                       return (
-                        <div key={mt.id} className="p-2 sm:p-2.5 space-y-1.5">
+                        <div key={mt.id} className="p-2 sm:p-3 space-y-2">
                           {/* Meal Type Title Badge & Delete (if unused) */}
                           <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 bg-slate-100 px-1.5 py-0.2 rounded">
+                            <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
                               {localizedMt}
                             </span>
                             {!hasDishesInWeek(mt.id) && onDeleteMealTypeSlots && (
                               <button
                                 type="button"
                                 onClick={() => handleDeleteMealType(mt.id, localizedMt)}
-                                className="text-slate-400 hover:text-rose-600 p-0.5 rounded transition-colors cursor-pointer"
+                                className="text-slate-400 hover:text-rose-600 p-0.5 rounded-md transition-colors cursor-pointer"
                                 title={t('calendar.remove_meal_type_title', { name: localizedMt })}
                               >
-                                <X className="w-2.5 h-2.5" />
+                                <X className="w-3 h-3" />
                               </button>
                             )}
                           </div>
@@ -1280,10 +1281,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             <button
                               type="button"
                               onClick={() => onAddCustomSlot(dateStr, mt.id)}
-                              className="w-full text-center py-1.5 text-[10px] text-slate-400 hover:text-brand-600 hover:bg-slate-50 rounded border border-dashed border-slate-200 transition-colors flex items-center justify-center space-x-1 cursor-pointer"
+                              className="w-full text-center py-2 text-xs text-slate-400 hover:text-brand-600 hover:bg-slate-50 rounded-md border border-dashed border-slate-200 transition-colors flex items-center justify-center space-x-1 cursor-pointer"
                               title={t('calendar.add_slot_for_day', { name: localizedMt })}
                             >
-                              <Plus className="w-2.5 h-2.5" />
+                              <Plus className="w-3 h-3" />
                               <span>{t('calendar.add_slot_for_day', { name: localizedMt })}</span>
                             </button>
                           )}
@@ -1325,9 +1326,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 }`}
               >
                 <div className="flex items-center space-x-2">
-                  <span className="font-bold capitalize text-xs sm:text-sm print-day-header">{dayTitle}</span>
+                  <span className="font-semibold capitalize text-xs sm:text-sm print-day-header">{dayTitle}</span>
                   {isToday && (
-                    <span className="bg-brand-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full uppercase print-badge-text">
+                    <span className="bg-brand-600 text-white text-xs font-semibold px-2 py-0.5 rounded-full print-badge-text">
                       {t('calendar.today_badge')}
                     </span>
                   )}
@@ -1335,9 +1336,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
                 <button
                   onClick={() => setSelectedMealTypeForDate(dateStr)}
-                  className="flex items-center space-x-1 text-[10px] font-medium text-slate-600 hover:text-brand-600 bg-white border border-slate-200 px-2 py-0.5 rounded transition-colors print:hidden"
+                  className="flex items-center space-x-1 text-xs font-medium text-slate-600 hover:text-brand-600 bg-white border border-slate-200 px-2 py-0.5 rounded-md transition-colors print:hidden"
                 >
-                  <Plus className="w-2.5 h-2.5" />
+                  <Plus className="w-3 h-3" />
                   <span>{t('calendar.add_meal_slot')}</span>
                 </button>
               </div>
@@ -1347,11 +1348,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 {daySlots.map((slot) => (
                   <div
                     key={slot.id}
-                    className="rounded-md border border-slate-200 bg-white p-2 print:p-2 flex flex-col justify-between print:justify-start space-y-1.5 print:space-y-1.5 shadow-2xs print:shadow-none print:border-slate-200"
+                    className="rounded-md border border-slate-200 bg-white p-2 print:p-2 flex flex-col justify-between print:justify-start space-y-2 print:space-y-1.5 shadow-2xs print:shadow-none print:border-slate-200"
                   >
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center space-x-1.5">
-                        <span className="font-bold text-[10px] uppercase px-1.5 py-0.2 print:px-2 print:py-0.5 rounded-full bg-slate-100 text-slate-700 print-meal-header">
+                      <div className="flex items-center space-x-2">
+                        <span className="font-semibold text-xs px-2 py-0.5 print:px-2 print:py-0.5 rounded-full bg-slate-100 text-slate-700 print-meal-header">
                           {getLocalizedMealTypeName(slot.meal_type, t)}
                         </span>
                         {(() => {
@@ -1360,12 +1361,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             <button
                               type="button"
                               onClick={() => handleOpenAttendanceModal(slot)}
-                              className="flex items-center space-x-1 text-[10px] text-slate-500 hover:text-brand-700 bg-slate-100/80 hover:bg-brand-50 border border-slate-200/80 px-1.5 py-0.5 rounded-full transition-colors group cursor-pointer print:pointer-events-none print:bg-transparent print:border-none print:p-0"
+                              className="flex items-center space-x-1 text-xs text-slate-500 hover:text-brand-700 bg-slate-100/80 hover:bg-brand-50 border border-slate-200/80 px-2 py-0.5 rounded-full transition-colors group cursor-pointer print:pointer-events-none print:bg-transparent print:border-none print:p-0"
                               title={attSummary.fullTooltip || t('calendar.manage_attendance_tooltip')}
                             >
                               <Users className="w-3 h-3 text-slate-500 group-hover:text-brand-600 print:text-slate-600" />
                               {attSummary.text && (
-                                <span className="font-semibold text-[10px] text-slate-600 group-hover:text-brand-700 print:text-slate-700 print-meta-text">
+                                <span className="font-medium text-xs text-slate-600 group-hover:text-brand-700 print:text-slate-700 print-meta-text">
                                   {attSummary.text}
                                 </span>
                               )}
@@ -1377,7 +1378,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       <button
                         onClick={() => onDeleteSlot(slot.id)}
                         title={t('common.delete')}
-                        className="text-slate-300 hover:text-rose-500 p-0.5 rounded transition-colors print:hidden"
+                        className="text-slate-300 hover:text-rose-500 p-0.5 rounded-md transition-colors print:hidden"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -1385,14 +1386,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
                     {/* P010: Meal Slot General Note */}
                     {editingSlotNoteId === slot.id ? (
-                      <div className="flex items-center space-x-1 p-1 bg-amber-50/90 rounded border border-amber-300 mb-1 print:hidden">
+                      <div className="flex items-center space-x-1 p-1 bg-amber-50/90 rounded-md border border-amber-300 mb-1 print:hidden">
                         <input
                           type="text"
                           autoFocus
                           value={editSlotNoteValue}
                           onChange={(e) => setEditSlotNoteValue(e.target.value)}
                           placeholder={t('calendar.slot_notes_placeholder_example')}
-                          className="flex-1 px-1.5 py-0.5 text-xs rounded border border-amber-300 bg-white focus:outline-none focus:ring-1 focus:ring-amber-500"
+                          className="flex-1 px-2 py-0.5 text-xs rounded-md border border-amber-300 bg-white focus:outline-none focus:ring-1 focus:ring-amber-500"
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
                               e.preventDefault()
@@ -1405,27 +1406,27 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleSaveSlotNote(slot.id)}
-                          className="px-2 py-0.5 bg-amber-600 text-white font-medium text-xs rounded hover:bg-amber-700"
+                          className="px-2 py-0.5 bg-amber-600 text-white font-medium text-xs rounded-md hover:bg-amber-700"
                         >
                           {t('common.save')}
                         </button>
                         <button
                           type="button"
                           onClick={() => setEditingSlotNoteId(null)}
-                          className="px-1 py-0.5 text-slate-500 hover:bg-amber-100 text-xs rounded"
+                          className="px-1 py-0.5 text-slate-500 hover:bg-amber-100 text-xs rounded-md"
                         >
-                          ✕
+                          <X className="w-4 h-4" />
                         </button>
                       </div>
                     ) : slot.notes ? (
                       <div
-                        className="group relative flex items-start justify-between p-1.5 rounded bg-amber-50/80 border border-amber-200/90 text-amber-900 text-xs shadow-2xs hover:bg-amber-100/70 transition-colors cursor-pointer mb-1 print:shadow-none"
+                        className="group relative flex items-start justify-between p-2 rounded-md bg-amber-50/80 border border-amber-200/90 text-amber-900 text-xs shadow-2xs hover:bg-amber-100/70 transition-colors cursor-pointer mb-1 print:shadow-none"
                         onClick={() => handleStartEditSlotNote(slot.id, slot.notes)}
                         title={t('calendar.edit_note_tooltip')}
                       >
-                        <div className="flex items-start space-x-1.5 pr-2">
-                          <StickyNote className="w-3.5 h-3.5 text-amber-700 flex-shrink-0 mt-0.5" />
-                          <span className="italic font-medium leading-snug break-words">{slot.notes}</span>
+                        <div className="flex items-start space-x-2 pr-2">
+                          <StickyNote className="w-4 h-4 text-amber-700 flex-shrink-0 mt-0.5" />
+                          <span className=" font-medium leading-snug break-words">{slot.notes}</span>
                         </div>
                         <button
                           type="button"
@@ -1434,7 +1435,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             handleDeleteSlotNote(slot.id)
                           }}
                           title={t('calendar.delete_note_title')}
-                          className="opacity-0 group-hover:opacity-100 text-amber-600 hover:text-rose-600 hover:bg-amber-200/50 p-0.5 rounded transition-opacity print:hidden"
+                          className="opacity-0 group-hover:opacity-100 text-amber-600 hover:text-rose-600 hover:bg-amber-200/50 p-0.5 rounded-md transition-opacity print:hidden"
                         >
                           <X className="w-3 h-3" />
                         </button>
@@ -1442,9 +1443,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     ) : null}
 
                     {/* Dishes in this slot */}
-                    <div className="space-y-1.5 flex-1">
+                    <div className="space-y-2 flex-1">
                       {slot.dishes.length === 0 ? (
-                        <p className="text-[10px] text-slate-400 italic py-1">
+                        <p className="text-xs text-slate-400 py-1">
                           {t('calendar.no_dishes_planned')}
                         </p>
                       ) : (
@@ -1461,16 +1462,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           return (
                             <div
                               key={d.id}
-                              className="p-1.5 rounded bg-slate-50 border border-slate-100 text-xs space-y-1"
+                              className="p-2 rounded-md bg-slate-50 border border-slate-100 text-xs space-y-1"
                             >
                               <div className="flex items-start justify-between font-medium text-slate-800">
                                 <div className="min-w-0 flex-1">
-                                  <span className="font-semibold text-xs text-slate-800 block truncate print:no-underline print-dish-title">
+                                  <span className="font-medium text-xs text-slate-800 block truncate print:no-underline print-dish-title">
                                     {d.dish_title}
                                   </span>
                                   {/* P002: Badge for alternative dish */}
                                   {hasAssignedMembers && (
-                                    <span className="text-[9px] text-amber-800 font-medium bg-amber-50 border border-amber-200 px-1 py-0.2 rounded mt-0.5 inline-block print:no-underline print-meta-text">
+                                    <span className="text-xs text-amber-800 font-medium bg-amber-50 border border-amber-200 px-1 py-0.5 rounded-md mt-0.5 inline-block print:no-underline print-meta-text">
                                       {t('calendar.for_diners', { names: assignedMembersList.map((m) => m.name).join(', ') })}
                                     </span>
                                   )}
@@ -1483,9 +1484,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                       handleOpenEditSlotDishModal(slot, d)
                                     }}
                                     title={t('calendar.edit_dish_assignment_tooltip')}
-                                    className="p-1 text-slate-400 hover:text-brand-600 hover:bg-slate-200/60 rounded transition-colors cursor-pointer"
+                                    className="p-1 text-slate-400 hover:text-brand-600 hover:bg-slate-200/60 rounded-md transition-colors cursor-pointer"
                                   >
-                                    <Users className="w-3.5 h-3.5" />
+                                    <Users className="w-4 h-4" />
                                   </button>
                                   <button
                                     type="button"
@@ -1494,9 +1495,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                       handleOpenDishDetail(d.dish_id)
                                     }}
                                     title={t('calendar.view_edit_dish_tooltip')}
-                                    className="p-1 text-slate-400 hover:text-brand-600 hover:bg-slate-200/60 rounded transition-colors cursor-pointer"
+                                    className="p-1 text-slate-400 hover:text-brand-600 hover:bg-slate-200/60 rounded-md transition-colors cursor-pointer"
                                   >
-                                    <Pencil className="w-3.5 h-3.5" />
+                                    <Pencil className="w-4 h-4" />
                                   </button>
                                   <button
                                     type="button"
@@ -1504,40 +1505,31 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                       e.stopPropagation()
                                       onRemoveDish(slot.id, d.dish_id)
                                     }}
-                                    className="p-1 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded transition-colors cursor-pointer"
+                                    className="p-1 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
                                     title={t('common.delete')}
                                   >
-                                    <X className="w-3.5 h-3.5" />
+                                    <X className="w-4 h-4" />
                                   </button>
                                 </div>
                               </div>
 
                               {/* Smart Compatibility Alert */}
                               {d.compatibility.status === 'warning' && (
-                                <div className="flex items-center space-x-1 text-amber-800 font-medium bg-amber-50 p-1 rounded text-[10px]">
-                                  <AlertTriangle className="w-2.5 h-2.5 flex-shrink-0 text-amber-600" />
-                                  <span>{getLocalizedCompatibilityMessage(d.compatibility, t)}</span>
-                                </div>
-                              )}
+<CompatibilityStatus status="warning" message={getLocalizedCompatibilityMessage(d.compatibility, t)} />
+)}
 
                               {d.compatibility.status === 'hit' && (
-                                <div className="flex items-center space-x-1 text-pink-700 font-medium bg-pink-50 p-1 rounded text-[10px]">
-                                  <Star className="w-2.5 h-2.5 flex-shrink-0 fill-pink-500" />
-                                  <span>{getLocalizedCompatibilityMessage(d.compatibility, t)}</span>
-                                </div>
-                              )}
+<CompatibilityStatus status="hit" message={getLocalizedCompatibilityMessage(d.compatibility, t)} />
+)}
 
                               {d.compatibility.status === 'ok' && !d.compatibility.is_conflict && (
-                                <div className="flex items-center space-x-1 text-emerald-600 text-[10px]">
-                                  <CheckCircle className="w-2.5 h-2.5" />
-                                  <span>{t('calendar.dish_liked')}</span>
-                                </div>
-                              )}
+<CompatibilityStatus status="ok" message={t('calendar.dish_liked')} />
+)}
 
                               {/* J002 / J003: Valutazione facoltativa per questo pasto */}
                               <div className="pt-1 border-t border-slate-200/60 space-y-0.5 print:hidden">
-                                <div className="flex items-center justify-between text-[9px] text-slate-400">
-                                  <span className="font-semibold uppercase tracking-wider">
+                                <div className="flex items-center justify-between text-xs text-slate-400">
+                                  <span className="font-medium">
                                     {t('calendar.meal_rating_label')}
                                   </span>
                                 </div>
@@ -1560,7 +1552,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                     return (
                                       <div
                                         key={m.id}
-                                        className={`flex items-center space-x-1 px-1.5 py-0.2 rounded text-[10px] border transition-colors ${
+                                        className={`flex items-center space-x-1 px-2 py-0.5 rounded-md text-xs border transition-colors ${
                                           isThumbsDown
                                             ? 'bg-rose-50/70 border-rose-200 ring-1 ring-rose-100'
                                             : isThumbsUp
@@ -1571,44 +1563,44 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                         }`}
                                       >
                                         <span
-                                          className="w-1.5 h-1.5 rounded-full"
+                                          className="w-2 h-2 rounded-full"
                                           style={{ backgroundColor: m.avatar_color || '#3B82F6' }}
                                         />
                                         <span className="text-slate-700 font-medium">{m.name}:</span>
 
-                                        <div className="flex items-center rounded border border-slate-200 overflow-hidden bg-slate-50">
-                                          {/* Piace (👍 - Blu sfumato) */}
+                                        <div className="flex items-center rounded-md border border-slate-200 overflow-hidden bg-slate-50">
+                                          {/* Piace (like - Blu sfumato) */}
                                           <button
                                             type="button"
                                             onClick={() => handleToggleRating('thumbs_up')}
                                             title={`${m.name}: Piaciuto in questo pasto (tocca per deselezionare)`}
-                                            className={`px-1 py-0.2 transition-all ${
-                                              isThumbsUp ? 'bg-sky-500 text-white font-bold' : 'text-slate-300 hover:text-sky-600'
+                                            className={`px-1 py-0.5 transition-colors ${
+                                              isThumbsUp ? 'bg-sky-500 text-white font-semibold' : 'text-slate-300 hover:text-sky-600'
                                             }`}
                                           >
-                                            <ThumbsUp className="w-2.5 h-2.5" />
+                                            <ThumbsUp className="w-3 h-3" />
                                           </button>
-                                          {/* Neutro (😐 - Verde) */}
+                                          {/* Neutro (neutral - Verde) */}
                                           <button
                                             type="button"
                                             onClick={() => handleToggleRating('neutral')}
                                             title={`${m.name}: Normale / Ok (tocca per deselezionare)`}
-                                            className={`px-1 py-0.2 transition-all ${
-                                              isNeutral ? 'bg-emerald-600 text-white font-bold' : 'text-slate-300 hover:text-emerald-600'
+                                            className={`px-1 py-0.5 transition-colors ${
+                                              isNeutral ? 'bg-emerald-600 text-white font-semibold' : 'text-slate-300 hover:text-emerald-600'
                                             }`}
                                           >
-                                            <Meh className="w-2.5 h-2.5" />
+                                            <Meh className="w-3 h-3" />
                                           </button>
-                                          {/* Non piace (👎 - Rosso sfumato) */}
+                                          {/* Non piace (dislike - Rosso sfumato) */}
                                           <button
                                             type="button"
                                             onClick={() => handleToggleRating('thumbs_down')}
                                             title={`${m.name}: Non piaciuto in questo pasto (tocca per deselezionare)`}
-                                            className={`px-1 py-0.2 transition-all ${
-                                              isThumbsDown ? 'bg-rose-400 text-white font-bold' : 'text-slate-300 hover:text-rose-400'
+                                            className={`px-1 py-0.5 transition-colors ${
+                                              isThumbsDown ? 'bg-rose-400 text-white font-semibold' : 'text-slate-300 hover:text-rose-400'
                                             }`}
                                           >
-                                            <ThumbsDown className="w-2.5 h-2.5" />
+                                            <ThumbsDown className="w-3 h-3" />
                                           </button>
                                         </div>
                                       </div>
@@ -1619,9 +1611,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
                               {/* J001: Notes list and inline add */}
                               <div className="pt-1 border-t border-slate-200/60 space-y-0.5">
-                                <div className="flex items-center justify-between text-[9px] text-slate-400">
+                                <div className="flex items-center justify-between text-xs text-slate-400">
                                   <span className="flex items-center space-x-1">
-                                    <MessageSquare className="w-2.5 h-2.5" />
+                                    <MessageSquare className="w-3 h-3" />
                                     <span>{t('calendar.notes_count', { count: d.notes_list?.length || 0 })}</span>
                                   </span>
                                   {!isAddingNote && (
@@ -1643,7 +1635,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                     {d.notes_list.map((n) => (
                                       <div
                                         key={n.id}
-                                        className="p-1 rounded bg-white border border-slate-200/70 flex items-start justify-between text-[10px]"
+                                        className="p-1 rounded-md bg-white border border-slate-200/70 flex items-start justify-between text-xs"
                                       >
                                         <p className="text-slate-700 whitespace-pre-wrap flex-1">{n.note}</p>
                                         <button
@@ -1652,7 +1644,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                           className="text-slate-400 hover:text-rose-500 ml-1 p-0.5 print:hidden"
                                           title={t('calendar.delete_note_title')}
                                         >
-                                          <X className="w-2.5 h-2.5" />
+                                          <X className="w-3 h-3" />
                                         </button>
                                       </div>
                                     ))}
@@ -1667,7 +1659,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                       value={noteText}
                                       onChange={(e) => setNoteText(e.target.value)}
                                       placeholder={t('calendar.slot_notes_placeholder')}
-                                      className="flex-1 px-1.5 py-0.5 text-[10px] rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                                      className="flex-1 px-2 py-0.5 text-xs rounded-md border border-slate-300 focus:outline-none focus:ring-1 focus:ring-brand-500"
                                       onKeyDown={(e) => {
                                         if (e.key === 'Enter') {
                                           e.preventDefault()
@@ -1678,16 +1670,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => handleSaveNote(slot.id, d.dish_id)}
-                                      className="px-2 py-0.5 bg-brand-600 text-white font-medium text-[10px] rounded hover:bg-brand-700"
+                                      className="px-2 py-0.5 bg-brand-600 text-white font-medium text-xs rounded-md hover:bg-brand-700"
                                     >
                                       {t('common.save')}
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => setActiveNoteDishId(null)}
-                                      className="px-1 py-0.5 text-slate-500 hover:bg-slate-100 text-[10px] rounded"
+                                      className="px-1 py-0.5 text-slate-500 hover:bg-slate-100 text-xs rounded-md"
                                     >
-                                      ✕
+                                      <X className="w-4 h-4" />
                                     </button>
                                   </div>
                                 )}
@@ -1698,10 +1690,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       )}
                     </div>
 
-                    <div className="flex items-center space-x-1.5 print:hidden">
+                    <div className="flex items-center space-x-2 print:hidden">
                       <button
                         onClick={() => handleOpenAssignModal(slot.id)}
-                        className="flex-1 py-1 bg-slate-50 hover:bg-slate-100 text-brand-700 font-medium text-xs rounded border border-slate-200/80 transition-colors flex items-center justify-center space-x-1"
+                        className="flex-1 py-1 bg-slate-50 hover:bg-slate-100 text-brand-700 font-medium text-xs rounded-md border border-slate-200/80 transition-colors flex items-center justify-center space-x-1"
                       >
                         <Plus className="w-3 h-3" />
                         <span>{t('calendar.choose_dish')}</span>
@@ -1709,7 +1701,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       {!slot.notes && (
                         <button
                           onClick={() => handleStartEditSlotNote(slot.id, '')}
-                          className="py-1 px-2.5 bg-slate-50 hover:bg-amber-50 text-amber-800 font-medium text-xs rounded border border-slate-200/80 hover:border-amber-300 transition-colors flex items-center justify-center space-x-1"
+                          className="py-1 px-3 bg-slate-50 hover:bg-amber-50 text-amber-800 font-medium text-xs rounded-md border border-slate-200/80 hover:border-amber-300 transition-colors flex items-center justify-center space-x-1"
                           title={t('calendar.add_note_tooltip')}
                         >
                           <Plus className="w-3 h-3 text-amber-600" />
@@ -1730,7 +1722,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       {selectedMealTypeForDate && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4">
           <div className="bg-white rounded-lg p-4 max-w-sm w-full space-y-3 shadow-xl">
-            <h3 className="font-bold text-sm text-slate-900">{t('calendar.add_meal_type')}</h3>
+            <h3 className="font-semibold text-sm text-slate-900">{t('calendar.add_meal_type')}</h3>
             <p className="text-xs text-slate-500">
               {selectedMealTypeForDate}:
             </p>
@@ -1738,7 +1730,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <select
               value={newSlotMealTypeId}
               onChange={(e) => setNewSlotMealTypeId(Number(e.target.value))}
-              className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs sm:text-sm bg-white"
+              className="w-full px-3 py-2 border border-slate-300 rounded-md text-xs sm:text-sm bg-white"
             >
               {mealTypes.map((mt) => (
                 <option key={mt.id} value={mt.id}>
@@ -1750,7 +1742,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <div className="flex justify-end space-x-2 pt-1">
               <button
                 onClick={() => setSelectedMealTypeForDate(null)}
-                className="px-3 py-1 rounded text-xs text-slate-600 hover:bg-slate-100"
+                className="px-3 py-1 rounded-md text-xs text-slate-600 hover:bg-slate-100"
               >
                 {t('common.cancel')}
               </button>
@@ -1759,7 +1751,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   onAddCustomSlot(selectedMealTypeForDate, newSlotMealTypeId)
                   setSelectedMealTypeForDate(null)
                 }}
-                className="px-3 py-1 rounded text-xs font-semibold bg-brand-600 text-white hover:bg-brand-700 shadow-2xs"
+                className="px-3 py-1 rounded-md text-xs font-medium bg-brand-600 text-white hover:bg-brand-700 shadow-2xs"
               >
                 {t('common.confirm')}
               </button>
@@ -1772,13 +1764,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       {selectedSlotForDish !== null && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4">
           <div
-            className={`bg-white rounded-lg p-4 max-w-lg w-full space-y-2.5 shadow-xl transition-all ${
+            className={`bg-white rounded-lg p-4 max-w-lg w-full space-y-3 shadow-xl transition-colors ${
               isCreatingDish ? 'h-auto max-h-[92vh] overflow-y-auto' : 'max-h-[88vh] flex flex-col'
             }`}
           >
-            <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
-              <h3 className="font-bold text-sm text-slate-900 flex items-center space-x-1.5">
-                <Utensils className="w-3.5 h-3.5 text-brand-600" />
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <h3 className="font-semibold text-sm text-slate-900 flex items-center space-x-2">
+                <Utensils className="w-4 h-4 text-brand-600" />
                 <span>{isCreatingDish ? t('calendar.new_dish_btn') : t('calendar.select_dish_placeholder')}</span>
               </h3>
               <div className="flex items-center space-x-1">
@@ -1786,7 +1778,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleStartCreateDish()}
-                    className="flex items-center space-x-1 text-[11px] font-semibold text-brand-700 bg-brand-50 hover:bg-brand-100 border border-brand-200 px-2 py-0.5 rounded transition-colors"
+                    className="flex items-center space-x-1 text-xs font-medium text-brand-700 bg-brand-50 hover:bg-brand-100 border border-brand-200 px-2 py-0.5 rounded-md transition-colors"
                   >
                     <Plus className="w-3 h-3" />
                     <span>{t('calendar.new_dish_btn')}</span>
@@ -1796,15 +1788,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   onClick={() => setSelectedSlotForDish(null)}
                   className="text-slate-400 hover:text-slate-600 text-xs p-1"
                 >
-                  ✕
+                  <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
             {/* P002: Option to target specific diners (alternative dish) */}
-            <div className="p-2 rounded bg-slate-50 border border-slate-200/80 space-y-1.5 text-xs">
+            <div className="p-2 rounded-md bg-slate-50 border border-slate-200/80 space-y-2 text-xs">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-slate-700 flex items-center space-x-1 text-[11px]">
+                <span className="font-medium text-slate-700 flex items-center space-x-1 text-xs">
                   <Users className="w-3 h-3 text-brand-600" />
                   <span>{t('calendar.alternative_dish')}</span>
                 </span>
@@ -1818,7 +1810,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       setSelectedMemberIdsForDish([])
                     }
                   }}
-                  className="text-[10px] font-medium text-brand-600 hover:text-brand-700 underline"
+                  className="text-xs font-medium text-brand-600 hover:text-brand-700 underline"
                 >
                   {assignForSpecificMembers ? t('common.all') : t('calendar.alternative_dish_help')}
                 </button>
@@ -1826,7 +1818,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
               {assignForSpecificMembers ? (
                 <div className="space-y-1">
-                  <span className="text-[10px] text-slate-500 block">
+                  <span className="text-xs text-slate-500 block">
                     {t('calendar.select_diners')}
                   </span>
                   <div className="flex flex-wrap gap-1 pt-0.5">
@@ -1837,14 +1829,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           type="button"
                           key={m.id}
                           onClick={() => handleToggleMemberForDish(m.id)}
-                          className={`flex items-center space-x-1 px-1.5 py-0.2 rounded-full text-[11px] transition-all border ${
+                          className={`flex items-center space-x-1 px-2 py-0.5 rounded-full text-xs transition-colors border ${
                             isSelected
-                              ? 'bg-brand-50 text-brand-800 border-brand-300 font-semibold'
+                              ? 'bg-brand-50 text-brand-800 border-brand-300 font-medium'
                               : 'bg-white text-slate-500 border-slate-200'
                           }`}
                         >
                           <span
-                            className="w-1.5 h-1.5 rounded-full"
+                            className="w-2 h-2 rounded-full"
                             style={{ backgroundColor: m.avatar_color || '#3B82F6' }}
                           />
                           <span>{m.name}</span>
@@ -1854,7 +1846,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   </div>
                 </div>
               ) : (
-                <p className="text-[10px] text-slate-500 italic">
+                <p className="text-xs text-slate-500">
                   {t('calendar.alternative_dish_help')}
                 </p>
               )}
@@ -1862,15 +1854,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
             {isCreatingDish ? (
               /* P008: Inline Quick Create Dish Form */
-              <form onSubmit={handleQuickCreateDishSubmit} className="space-y-2.5">
+              <form onSubmit={handleQuickCreateDishSubmit} className="space-y-3">
                 {createDishError && (
-                  <div className="p-2 text-xs bg-rose-50 border border-rose-200 text-rose-700 rounded">
+                  <div className="p-2 text-xs bg-rose-50 border border-rose-200 text-rose-700 rounded-md">
                     {createDishError}
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
                     {t('dishes.dish_title')} <span className="text-rose-500">*</span>
                   </label>
                   <input
@@ -1881,12 +1873,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     onChange={(e) => setNewDishTitle(e.target.value)}
                     onBlur={() => setNewDishTitle((prev) => prev.trim())}
                     placeholder={t('dishes.dish_title_placeholder')}
-                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded focus:ring-1 focus:ring-brand-500 focus:outline-hidden"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md focus:ring-1 focus:ring-brand-500 focus:outline-hidden"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
                     {t('dishes.dish_courses')}
                   </label>
                   <div className="flex flex-wrap gap-1">
@@ -1897,9 +1889,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           type="button"
                           key={c.id}
                           onClick={() => handleToggleCourseForNewDish(c.id)}
-                          className={`text-[11px] px-2 py-0.5 rounded border transition-colors ${
+                          className={`text-xs px-2 py-0.5 rounded-md border transition-colors ${
                             isSelected
-                              ? 'bg-brand-600 text-white border-brand-600 font-semibold'
+                              ? 'bg-brand-600 text-white border-brand-600 font-medium'
                               : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                           }`}
                         >
@@ -1911,7 +1903,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
                     {t('dishes.dish_description')}
                   </label>
                   <textarea
@@ -1919,12 +1911,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     value={newDishDescription}
                     onChange={(e) => setNewDishDescription(e.target.value)}
                     placeholder={t('dishes.dish_description_placeholder')}
-                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded focus:ring-1 focus:ring-brand-500 focus:outline-hidden resize-none"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md focus:ring-1 focus:ring-brand-500 focus:outline-hidden resize-none"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
                     {t('dishes.dish_notes')}
                   </label>
                   <textarea
@@ -1932,7 +1924,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     value={newDishNotes}
                     onChange={(e) => setNewDishNotes(e.target.value)}
                     placeholder={t('dishes.dish_notes_placeholder')}
-                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded focus:ring-1 focus:ring-brand-500 focus:outline-hidden resize-none"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md focus:ring-1 focus:ring-brand-500 focus:outline-hidden resize-none"
                   />
                 </div>
 
@@ -1950,14 +1942,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       setIsCreatingDish(false)
                       setCreateDishError(null)
                     }}
-                    className="px-3 py-1 rounded text-xs text-slate-600 hover:bg-slate-100"
+                    className="px-3 py-1 rounded-md text-xs text-slate-600 hover:bg-slate-100"
                   >
                     {t('common.cancel')}
                   </button>
                   <button
                     type="submit"
                     disabled={isSavingDish}
-                    className="px-3 py-1 rounded text-xs font-semibold bg-brand-600 text-white hover:bg-brand-700 transition-colors shadow-2xs flex items-center space-x-1"
+                    className="px-3 py-1 rounded-md text-xs font-medium bg-brand-600 text-white hover:bg-brand-700 transition-colors shadow-2xs flex items-center space-x-1"
                   >
                     {isSavingDish && <span className="animate-spin mr-1">⏳</span>}
                     <span>{t('calendar.assign')}</span>
@@ -1967,10 +1959,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             ) : (
               /* P007: Search, Course Filter, and Dish List */
               <>
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   {/* Search input */}
                   <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={dishSearch}
@@ -1980,7 +1972,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         if (e.key === 'Enter') setDishSearch((prev) => prev.trim())
                       }}
                       placeholder={t('calendar.select_dish_placeholder')}
-                      className="w-full pl-8 pr-7 py-1 text-xs border border-slate-300 rounded focus:ring-1 focus:ring-brand-500 focus:outline-hidden"
+                      className="w-full pl-8 pr-7 py-1 text-xs border border-slate-300 rounded-md focus:ring-1 focus:ring-brand-500 focus:outline-hidden"
                     />
                     {dishSearch && (
                       <button
@@ -1988,20 +1980,20 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         onClick={() => setDishSearch('')}
                         className="text-slate-400 hover:text-slate-600 absolute right-2 top-1/2 -translate-y-1/2 text-xs"
                       >
-                        ✕
+                        <X className="w-4 h-4" />
                       </button>
                     )}
                   </div>
 
                   {/* Course type filter chips */}
                   {courses.length > 0 && (
-                    <div className="flex items-center gap-1 overflow-x-auto pb-0.5 text-[10px]">
+                    <div className="flex items-center gap-1 overflow-x-auto pb-0.5 text-xs">
                       <button
                         type="button"
                         onClick={() => setSelectedCourseFilter(null)}
-                        className={`px-2 py-0.5 rounded-full whitespace-nowrap border transition-all ${
+                        className={`px-2 py-0.5 rounded-full whitespace-nowrap border transition-colors ${
                           selectedCourseFilter === null
-                            ? 'bg-brand-600 text-white border-brand-600 font-semibold'
+                            ? 'bg-brand-600 text-white border-brand-600 font-medium'
                             : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                         }`}
                       >
@@ -2015,9 +2007,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             type="button"
                             key={c.id}
                             onClick={() => setSelectedCourseFilter(isSelected ? null : c.id)}
-                            className={`px-2 py-0.5 rounded-full whitespace-nowrap border transition-all ${
+                            className={`px-2 py-0.5 rounded-full whitespace-nowrap border transition-colors ${
                               isSelected
-                                ? 'bg-brand-600 text-white border-brand-600 font-semibold'
+                                ? 'bg-brand-600 text-white border-brand-600 font-medium'
                                 : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                             }`}
                           >
@@ -2030,17 +2022,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
                   {/* Tag filter chips (AND logic) */}
                   {calendarAvailableTags.length > 0 && (
-                    <div className="flex items-center gap-1 overflow-x-auto pb-0.5 text-[10px] flex-wrap">
-                      <span className="text-slate-400 font-medium px-1 text-[9px] flex items-center">
-                        <TagIcon className="w-2.5 h-2.5 mr-0.5 text-brand-600" /> {t('tags.filter_by_tags', 'Tag (AND)')}:
+                    <div className="flex items-center gap-1 overflow-x-auto pb-0.5 text-xs flex-wrap">
+                      <span className="text-slate-400 font-medium px-1 text-xs flex items-center">
+                        <TagIcon className="w-3 h-3 mr-0.5 text-brand-600" /> {t('tags.filter_by_tags', 'Tag (AND)')}:
                       </span>
                       {selectedCalendarTagFilters.length > 0 && (
                         <button
                           type="button"
                           onClick={() => setSelectedCalendarTagFilters([])}
-                          className="px-1.5 py-0.2 rounded-full whitespace-nowrap bg-slate-200 text-slate-700 hover:bg-slate-300 text-[9px] font-medium"
+                          className="px-2 py-0.5 rounded-full whitespace-nowrap bg-slate-200 text-slate-700 hover:bg-slate-300 text-xs font-medium"
                         >
-                          ✕ {t('common.clear', 'Azzera')}
+                          <X className="w-3 h-3" />{t('common.clear', 'Azzera')}
                         </button>
                       )}
                       {calendarAvailableTags.map((tItem) => {
@@ -2059,7 +2051,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   : [...prev, tItem.name]
                               )
                             }
-                            className={`px-2 py-0.5 rounded-full whitespace-nowrap border transition-all text-[9px] font-semibold flex items-center space-x-1 ${
+                            className={`px-2 py-0.5 rounded-full whitespace-nowrap border transition-colors text-xs font-medium flex items-center space-x-1 ${
                               isSelected
                                 ? 'text-white shadow-2xs'
                                 : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
@@ -2067,7 +2059,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             style={isSelected ? { backgroundColor: tagColor, borderColor: tagColor } : {}}
                           >
                             <span
-                              className="w-1.5 h-1.5 rounded-full"
+                              className="w-2 h-2 rounded-full"
                               style={{ backgroundColor: isSelected ? '#ffffff' : tagColor }}
                             />
                             <span>{tItem.name}</span>
@@ -2091,9 +2083,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleStartCreateDish(dishSearch.trim())}
-                          className="inline-flex items-center space-x-1 text-xs font-semibold text-brand-700 bg-brand-50 hover:bg-brand-100 border border-brand-200 px-2.5 py-1 rounded transition-colors"
+                          className="inline-flex items-center space-x-1 text-xs font-medium text-brand-700 bg-brand-50 hover:bg-brand-100 border border-brand-200 px-3 py-1 rounded-md transition-colors"
                         >
-                          <Plus className="w-3.5 h-3.5" />
+                          <Plus className="w-4 h-4" />
                           <span>
                             {dishSearch.trim()
                               ? t('calendar.create_dish_as_new', { name: dishSearch.trim() })
@@ -2107,21 +2099,21 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       <div
                         key={dish.id}
                         onClick={() => handleSelectDishForSlot(dish.id)}
-                        className="p-2 rounded border border-slate-200 hover:border-brand-500 hover:bg-brand-50/50 cursor-pointer transition-all flex items-center justify-between"
+                        className="p-2 rounded-md border border-slate-200 hover:border-brand-500 hover:bg-brand-50/50 cursor-pointer transition-colors flex items-center justify-between"
                       >
                         <div className="pr-2">
-                          <h4 className="font-semibold text-slate-900 text-xs">{dish.title}</h4>
+                          <h4 className="font-medium text-slate-900 text-xs">{dish.title}</h4>
                           {dish.description && (
-                            <p className="text-[10px] text-slate-500 truncate max-w-xs">{dish.description}</p>
+                            <p className="text-xs text-slate-500 truncate max-w-xs">{dish.description}</p>
                           )}
                           {!dish.description && dish.notes && (
-                            <p className="text-[10px] text-slate-400 italic truncate max-w-xs">{dish.notes}</p>
+                            <p className="text-xs text-slate-400 truncate max-w-xs">{dish.notes}</p>
                           )}
                           <div className="flex flex-wrap gap-1 mt-0.5">
                             {dish.courses.map((c) => (
                               <span
                                 key={c.id}
-                                className="text-[9px] bg-slate-100 text-slate-600 px-1 py-0.2 rounded font-medium"
+                                className="text-xs bg-slate-100 text-slate-600 px-1 py-0.5 rounded-md font-medium"
                               >
                                 {getLocalizedCourseName(c.name, t)}
                               </span>
@@ -2129,7 +2121,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             {dish.tags && dish.tags.map((tg) => (
                               <span
                                 key={tg.id || tg.name}
-                                className="text-[9px] text-white px-1.5 py-0.2 rounded-full font-semibold shadow-2xs"
+                                className="text-xs text-white px-2 py-0.5 rounded-full font-medium shadow-2xs"
                                 style={{ backgroundColor: tg.color || '#16a34a' }}
                               >
                                 {tg.name}
@@ -2138,7 +2130,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           </div>
                         </div>
                         <span
-                          className="text-[9px] font-semibold px-1.5 py-0.2 rounded-full whitespace-nowrap"
+                          className="text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap"
                           style={{
                             backgroundColor: `${dish.status.color}15`,
                             color: dish.status.color,
@@ -2158,7 +2150,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
       {/* P011 / Issue #8: Meal Attendance Modal */}
       {attendanceModalSlot && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-lg shadow-xl border border-slate-200 max-w-md w-full overflow-hidden animate-in fade-in duration-150">
             {/* Modal Header */}
             <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
@@ -2167,10 +2159,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   <Users className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-sm text-slate-900">
+                  <h3 className="font-semibold text-sm text-slate-900">
                     {t('calendar.manage_attendance_title')}
                   </h3>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs text-slate-500">
                     {t('calendar.manage_attendance_subtitle', {
                       meal_type: getLocalizedMealTypeName(attendanceModalSlot.meal_type, t),
                       date: new Intl.DateTimeFormat(currentLocale, {
@@ -2214,7 +2206,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         }
                         setDraftAbsentIds(next)
                       }}
-                      className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
+                      className={`flex items-center space-x-2 px-3 py-2 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                         !isAbsent
                           ? 'bg-brand-50 text-brand-800 border border-brand-300 hover:bg-brand-100 shadow-2xs'
                           : 'bg-slate-100 text-slate-400 line-through border border-dashed border-slate-300 hover:bg-slate-200/70'
@@ -2226,9 +2218,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       />
                       <span>{m.name}</span>
                       {isAbsent ? (
-                        <UserX className="w-3.5 h-3.5 text-slate-400" />
+                        <UserX className="w-4 h-4 text-slate-400" />
                       ) : (
-                        <Check className="w-3.5 h-3.5 text-brand-600" />
+                        <Check className="w-4 h-4 text-brand-600" />
                       )}
                     </button>
                   )
@@ -2239,12 +2231,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               {(() => {
                 const draftSummary = getAttendanceSummary(Array.from(draftAbsentIds))
                 return (
-                  <div className="mt-2 p-2.5 bg-slate-50 rounded-md border border-slate-200/80 flex items-center space-x-2 text-xs">
+                  <div className="mt-2 p-3 bg-slate-50 rounded-md border border-slate-200/80 flex items-center space-x-2 text-xs">
                     <span className="text-slate-500 font-medium">
                       {t('calendar.attendance_summary_label')}:
                     </span>
-                    <div className="flex items-center space-x-1.5 font-bold text-slate-800">
-                      <Users className="w-3.5 h-3.5 text-slate-600" />
+                    <div className="flex items-center space-x-2 font-semibold text-slate-800">
+                      <Users className="w-4 h-4 text-slate-600" />
                       <span>{draftSummary.text || t('calendar.all_present')}</span>
                     </div>
                   </div>
@@ -2257,7 +2249,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               <button
                 type="button"
                 onClick={() => setAttendanceModalSlot(null)}
-                className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer"
+                className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer"
               >
                 {t('calendar.cancel')}
               </button>
@@ -2279,7 +2271,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     setIsSavingAttendance(false)
                   }
                 }}
-                className="px-3 py-1.5 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-50 rounded-md transition-colors shadow-2xs cursor-pointer"
+                className="px-3 py-2 text-xs font-medium text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-50 rounded-md transition-colors shadow-2xs cursor-pointer"
               >
                 {isSavingAttendance ? '...' : t('calendar.save_attendance')}
               </button>
@@ -2312,19 +2304,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
       {/* Issue #22: Print Weekly Menu Modal */}
       {showPrintModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-3 print:hidden">
+        <div className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-3 print:hidden">
           <div className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             {/* Header */}
             <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center space-x-2">
-                <div className="p-1.5 rounded-lg bg-brand-50 text-brand-600 border border-brand-200">
+                <div className="p-2 rounded-lg bg-brand-50 text-brand-600 border border-brand-200">
                   <Printer className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">
+                  <h3 className="text-sm font-semibold text-slate-900">
                     {t('calendar.print_modal_title')}
                   </h3>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-xs text-slate-500">
                     {t('calendar.print_modal_subtitle')}
                   </p>
                 </div>
@@ -2342,7 +2334,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <div className="p-4 space-y-3">
               {/* Option 1: Vista corrente */}
               <label
-                className={`flex items-start space-x-3 p-3 rounded-lg border-2 cursor-pointer transition-all ${
+                className={`flex items-start space-x-3 p-3 rounded-lg border-2 cursor-pointer transition-colors ${
                   printLayout === 'current'
                     ? 'border-brand-500 bg-brand-50/30 shadow-2xs'
                     : 'border-slate-200 hover:border-slate-300 bg-white'
@@ -2358,7 +2350,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-bold text-slate-800">
+                    <span className="text-xs font-semibold text-slate-800">
                       {t('calendar.print_layout_current', {
                         viewName:
                           viewMode === 'compact_h'
@@ -2368,13 +2360,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             : t('calendar.view_detailed'),
                       })}
                     </span>
-                    <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
+                    <span className="text-xs font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
                       {viewMode === 'compact_h'
                         ? t('calendar.print_orientation_landscape')
                         : t('calendar.print_orientation_portrait')}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                  <p className="text-xs text-slate-500 mt-0.5 leading-snug">
                     {t('calendar.print_layout_current_desc')}
                   </p>
                 </div>
@@ -2382,7 +2374,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
               {/* Option 2: Planner da Frigo */}
               <label
-                className={`flex items-start space-x-3 p-3 rounded-lg border-2 cursor-pointer transition-all ${
+                className={`flex items-start space-x-3 p-3 rounded-lg border-2 cursor-pointer transition-colors ${
                   printLayout === 'fridge'
                     ? 'border-brand-500 bg-brand-50/30 shadow-2xs'
                     : 'border-slate-200 hover:border-slate-300 bg-white'
@@ -2398,17 +2390,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-bold text-slate-800 flex items-center space-x-1.5">
+                    <span className="text-xs font-semibold text-slate-800 flex items-center space-x-2">
                       <span>{t('calendar.print_layout_fridge')}</span>
-                      <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">
+                      <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">
                         {t('calendar.print_badge_recommended')}
                       </span>
                     </span>
-                    <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
+                    <span className="text-xs font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
                       {t('calendar.print_orientation_landscape')}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                  <p className="text-xs text-slate-500 mt-0.5 leading-snug">
                     {t('calendar.print_layout_fridge_desc')}
                   </p>
                 </div>
@@ -2416,14 +2408,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
               {/* Dimensione Caratteri Stampa */}
               <div className="pt-2 border-t border-slate-200">
-                <label className="text-xs font-bold text-slate-700 block mb-1.5">
+                <label className="text-xs font-semibold text-slate-700 block mb-2">
                   {t('calendar.print_font_size_label')}
                 </label>
                 <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => setPrintFontSize('normal')}
-                    className={`py-1.5 px-2 rounded-lg text-xs font-semibold border transition-all cursor-pointer text-center ${
+                    className={`py-2 px-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer text-center ${
                       printFontSize === 'normal'
                         ? 'bg-brand-50 border-brand-500 text-brand-700 shadow-2xs ring-1 ring-brand-500'
                         : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
@@ -2434,7 +2426,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setPrintFontSize('large')}
-                    className={`py-1.5 px-2 rounded-lg text-xs font-semibold border transition-all cursor-pointer text-center ${
+                    className={`py-2 px-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer text-center ${
                       printFontSize === 'large'
                         ? 'bg-brand-50 border-brand-500 text-brand-700 shadow-2xs ring-1 ring-brand-500'
                         : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
@@ -2445,7 +2437,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setPrintFontSize('xlarge')}
-                    className={`py-1.5 px-2 rounded-lg text-xs font-semibold border transition-all cursor-pointer text-center ${
+                    className={`py-2 px-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer text-center ${
                       printFontSize === 'xlarge'
                         ? 'bg-brand-50 border-brand-500 text-brand-700 shadow-2xs ring-1 ring-brand-500'
                         : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
@@ -2457,13 +2449,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </div>
 
               {/* Info Badges */}
-              <div className="flex items-center space-x-2 pt-1 text-[10px] text-slate-500">
-                <span className="inline-flex items-center space-x-1 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 font-medium">
-                  <span>📄</span>
+              <div className="flex items-center space-x-2 pt-1 text-xs text-slate-500">
+                <span className="inline-flex items-center space-x-1 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200 font-medium">
+                  <FileText className="w-3 h-3" />
                   <span>{t('calendar.print_format_badge')}</span>
                 </span>
-                <span className="inline-flex items-center space-x-1 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 font-medium">
-                  <span>🎨</span>
+                <span className="inline-flex items-center space-x-1 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200 font-medium">
+                  <Palette className="w-3 h-3" />
                   <span>{t('calendar.print_palette_badge')}</span>
                 </span>
               </div>
@@ -2474,16 +2466,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowPrintModal(false)}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 font-medium text-xs transition-colors cursor-pointer"
+                className="px-3 py-2 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 font-medium text-xs transition-colors cursor-pointer"
               >
                 {t('common.cancel')}
               </button>
               <button
                 type="button"
                 onClick={() => handleTriggerPrint(printLayout)}
-                className="px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white font-semibold text-xs shadow-xs transition-colors flex items-center space-x-1.5 cursor-pointer"
+                className="px-3 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white font-medium text-xs shadow-xs transition-colors flex items-center space-x-2 cursor-pointer"
               >
-                <Printer className="w-3.5 h-3.5" />
+                <Printer className="w-4 h-4" />
                 <span>{t('calendar.print_confirm_btn')}</span>
               </button>
             </div>

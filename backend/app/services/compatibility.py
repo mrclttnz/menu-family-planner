@@ -56,7 +56,7 @@ def evaluate_dish_compatibility(
         return {
             "status": "warning",
             "severity": "warning",
-            "message": f"Attenzione: a {disliking_names} non piace questo piatto!",
+            "message": f"A {disliking_names} non piace questo piatto",
             "disliking_members": disliking,
             "loving_members": loving,
             "attendee_count": len(target_members),
@@ -66,7 +66,7 @@ def evaluate_dish_compatibility(
         return {
             "status": "hit",
             "severity": "success",
-            "message": "⭐ Piatto amato da tutti i commensali a cui è destinato!",
+            "message": "Piatto amato da tutti i commensali a cui è destinato",
             "disliking_members": [],
             "loving_members": loving,
             "attendee_count": len(target_members),
@@ -76,7 +76,7 @@ def evaluate_dish_compatibility(
         return {
             "status": "ok",
             "severity": "info",
-            "message": "Piatto gradito a tavola.",
+            "message": "Piatto gradito a tavola",
             "disliking_members": [],
             "loving_members": loving,
             "attendee_count": len(target_members),

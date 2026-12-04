@@ -1,0 +1,34 @@
+# UI Design Guidelines (`docs/UI_DESIGN.md`)
+## Project: Menu Design
+
+Result of the UI polish pass (Slice S43, "unslop" method): every size, color, word and icon is deliberate, features and layout are unchanged. The rules below are enforced where possible by `frontend/src/designRules.test.ts`.
+
+## 1. Direction
+- **Product**: weekly meal planning for a family, based on tastes and attendance.
+- **Character**: warm, orderly, readable at a glance (also from a phone, in the kitchen).
+- **World**: home kitchen, notebook of recipes. It shows in the warm neutral ramp, not in tinted surfaces.
+- **Moments (where color lives)**: the user-chosen brand color (accent), dish tags and status chips, the compatibility indicator. Everything else is neutral.
+- **Signature**: the compatibility status dot (`CompatibilityStatus.tsx`): amber = a diner dislikes the dish, green = loved by all, grey = fine. Used only for compatibility.
+
+## 2. Tokens
+| Area | Rule |
+| :--- | :--- |
+| Neutrals | Tailwind `slate` is overridden in `frontend/tailwind.config.js` with a warm neutral ramp (50 `#f9f8f6` … 950 `#12110f`). Three text roles: `slate-900` primary, `slate-600/500` secondary, `slate-400` muted. |
+| Accent | `brand-*` CSS variables (user theme, S19). Used for the primary action, the selection and links, not for chrome or icons. |
+| Font | Figtree Variable (`@fontsource-variable/figtree`, self-hosted, bundled by Vite; no external request), system font fallback. Tabular figures on by default (`index.css`). |
+| Type scale | Minimum 12px (`text-xs`). Weights 400/500; 600 (`font-semibold`) only for titles. No uppercase or tracked labels, no italic, no `bold`. |
+| Spacing | 4px grid: use Tailwind steps `0.5, 1, 2, 3, 4, 5, 6, 8…`; no `1.5/2.5/3.5` steps and no off-grid `[Npx]` paddings. The `print:` variants keep their own print sizes. |
+| Icons | `lucide-react` only, 16px (`w-4 h-4`) in controls, 12px inline in dense meta text, text color of the surrounding role. No emoji or text glyphs (`✕ ✓ ➔ >>`) as icons, in code or in i18n strings. |
+| Radius | Controls `rounded-md`, cards `rounded-lg`/`rounded-xl`, pills `rounded-full`. Inner radius = outer radius − padding. |
+| Surfaces | White cards on `slate-50`, hairline borders (`slate-200`). No hue gradients, no colored shadows, no backdrop blur. |
+| Motion | `transition-colors` (or a named property list) only; no `transition-all`, no `hover:scale-*`, no looping animation except the loading spinner. |
+| Copy | No exclamation marks, no emoji, no trailing period on short labels. Messages sent by the backend (`services/compatibility.py`) follow the same rule. |
+
+## 3. How to verify a change
+1. `cd frontend && npm test` (includes `designRules.test.ts`), `npm run typecheck`, `npm run lint`.
+2. Look at it in the browser: Today's Table, Meal Plan, Recipe Catalog, Family, at 1440px and 390px; check print preview of the Meal Plan after touching `print:` classes.
+
+## 4. Out of scope (possible follow-ups)
+- Replacing the repeated inline class strings with shared components (Button, Badge, Card): `CalendarView.tsx` (2.5k lines) and `DishesView.tsx` still repeat them.
+- Dark theme.
+- Accessibility audit (keyboard focus rings, contrast of user-chosen brand colors): see #75.

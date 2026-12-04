@@ -70,7 +70,7 @@ export const EditSlotDishModal: React.FC<EditSlotDishModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-900/40 animate-in fade-in duration-150"
       onClick={() => !isSaving && onClose()}
     >
       <div
@@ -78,10 +78,10 @@ export const EditSlotDishModal: React.FC<EditSlotDishModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div className="flex items-center space-x-2">
             <Utensils className="w-4 h-4 text-brand-600" />
-            <h3 className="text-sm font-semibold text-slate-800">
+            <h3 className="text-sm font-medium text-slate-800">
               {t('calendar.edit_dish_assignment_title')}
             </h3>
           </div>
@@ -96,11 +96,11 @@ export const EditSlotDishModal: React.FC<EditSlotDishModalProps> = ({
         </div>
 
         {/* Dish & Slot Info */}
-        <div className="bg-slate-50 p-2.5 rounded-md border border-slate-200/80 space-y-1">
-          <div className="text-xs font-semibold text-slate-900">
+        <div className="bg-slate-50 p-3 rounded-md border border-slate-200/80 space-y-1">
+          <div className="text-xs font-medium text-slate-900">
             {dishTitle}
           </div>
-          <div className="text-[11px] text-slate-500">
+          <div className="text-xs text-slate-500">
             {new Intl.DateTimeFormat(currentLocale, {
               weekday: 'short',
               day: 'numeric',
@@ -112,8 +112,8 @@ export const EditSlotDishModal: React.FC<EditSlotDishModalProps> = ({
         {/* Diners Assignment Section */}
         <div className="space-y-2 border border-slate-200/80 rounded-md p-3 bg-white">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-700 flex items-center space-x-1.5">
-              <Users className="w-3.5 h-3.5 text-slate-500" />
+            <span className="text-xs font-medium text-slate-700 flex items-center space-x-2">
+              <Users className="w-4 h-4 text-slate-500" />
               <span>{t('calendar.dish_diners_label')}</span>
             </span>
             <button
@@ -131,7 +131,7 @@ export const EditSlotDishModal: React.FC<EditSlotDishModalProps> = ({
                   setEditSelectedMemberIds([])
                 }
               }}
-              className="text-[11px] font-medium text-brand-600 hover:text-brand-700 underline cursor-pointer"
+              className="text-xs font-medium text-brand-600 hover:text-brand-700 underline cursor-pointer"
             >
               {editAssignForSpecific ? t('calendar.assign_all_diners') : t('calendar.alternative_dish_help')}
             </button>
@@ -139,10 +139,10 @@ export const EditSlotDishModal: React.FC<EditSlotDishModalProps> = ({
 
           {editAssignForSpecific ? (
             <div className="space-y-2 pt-1">
-              <span className="text-[11px] text-slate-500 block">
+              <span className="text-xs text-slate-500 block">
                 {t('calendar.select_diners')}
               </span>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {members.map((m) => {
                   const isSelected = editSelectedMemberIds.includes(m.id)
                   return (
@@ -150,9 +150,9 @@ export const EditSlotDishModal: React.FC<EditSlotDishModalProps> = ({
                       type="button"
                       key={m.id}
                       onClick={() => handleToggleMember(m.id)}
-                      className={`flex items-center space-x-1.5 px-2 py-1 rounded-full text-xs transition-all border cursor-pointer ${
+                      className={`flex items-center space-x-2 px-2 py-1 rounded-full text-xs transition-colors border cursor-pointer ${
                         isSelected
-                          ? 'bg-brand-50 text-brand-800 border-brand-300 font-semibold shadow-xs'
+                          ? 'bg-brand-50 text-brand-800 border-brand-300 font-medium shadow-xs'
                           : 'bg-white text-slate-500 border-slate-200 hover:border-slate-300'
                       }`}
                     >
@@ -166,13 +166,13 @@ export const EditSlotDishModal: React.FC<EditSlotDishModalProps> = ({
                 })}
               </div>
               {editSelectedMemberIds.length === 0 && (
-                <p className="text-[11px] text-rose-500 italic">
+                <p className="text-xs text-rose-500">
                   {t('calendar.select_at_least_one_diner')}
                 </p>
               )}
             </div>
           ) : (
-            <p className="text-[11px] text-slate-500 italic pt-0.5">
+            <p className="text-xs text-slate-500 pt-0.5">
               {t('calendar.assigned_to_all_diners')}
             </p>
           )}
@@ -184,7 +184,7 @@ export const EditSlotDishModal: React.FC<EditSlotDishModalProps> = ({
             type="button"
             onClick={onClose}
             disabled={isSaving}
-            className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer"
+            className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer"
           >
             {t('common.cancel')}
           </button>
@@ -192,7 +192,7 @@ export const EditSlotDishModal: React.FC<EditSlotDishModalProps> = ({
             type="button"
             onClick={handleSave}
             disabled={isSaving || (editAssignForSpecific && editSelectedMemberIds.length === 0)}
-            className="px-3 py-1.5 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-md transition-colors shadow-2xs cursor-pointer"
+            className="px-3 py-2 text-xs font-medium text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-md transition-colors shadow-2xs cursor-pointer"
           >
             {isSaving ? '...' : t('common.save')}
           </button>
