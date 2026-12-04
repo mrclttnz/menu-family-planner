@@ -128,7 +128,7 @@ cd frontend && npm run typecheck   -> OK;  npm run lint -> 0 errors, 20 warnings
 cd frontend && npm run build       -> OK
 cd backend  && pytest -q           -> 219 passed;  ruff check . -> All checks passed
 ```
-Note: `npm audit` reports 1 critical advisory on the transitive `cross-spawn` (7.0.0 - 7.1.0), present in the lockfile before S43 (not introduced by `@fontsource-variable/figtree`); to be handled separately.
+Note: `npm audit` reported 1 critical advisory on the transitive `cross-spawn` (7.0.0 - 7.1.0), already in the lockfile before S43; fixed in this slice with `npm update cross-spawn` (lockfile only), `npm audit` now reports 0 vulnerabilities.
 
 ### Frontend TypeScript & Vite Build Evidence
 ```text
