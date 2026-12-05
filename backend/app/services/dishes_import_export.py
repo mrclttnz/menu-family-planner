@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -389,7 +390,7 @@ def _normalize_header(h: str) -> str:
 
 def _detect_csv_delimiter(text: str) -> str:
     """Picks the delimiter of a CSV from its header line: ',' (default), ';' (Italian Excel) or tab."""
-    header_line = text.split("\n", 1)[0]
+    header_line = re.sub(r'"[^"]*"', "", text.split("\n", 1)[0])  # delimiters inside quotes do not count
     counts = {d: header_line.count(d) for d in (",", ";", "\t")}
     best = max(counts, key=lambda d: counts[d])
     return best if counts[best] > counts[","] else ","

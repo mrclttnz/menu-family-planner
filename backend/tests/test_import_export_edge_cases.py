@@ -236,6 +236,11 @@ def test_a_semicolon_inside_a_comma_csv_value_does_not_change_the_delimiter(clie
     assert _dishes(client, auth_headers)[0]["notes"] == "a; b; c"
 
 
+def test_delimiters_inside_quoted_header_names_do_not_count(client, auth_headers):
+    content = '"a;b;c;d;e;f",title,status,courses\nx,Pasta,OK,Primo\n'
+    assert _import(client, auth_headers, content).json()["created"] == 1
+
+
 def test_italian_headers_are_recognized(client, auth_headers):
     content = ("titolo,descrizione,note,stato,fonte,portate,etichette,riferimento,link\n"
                "Pasta,Buona,Al dente,OK,Famiglia,Primo,Veloce,Nonna,example.org/p\n")
@@ -347,6 +352,13 @@ def test_existing_courses_and_sources_are_not_reported(client, auth_headers):
     # "Primo" and "Sito Web" are default entries of every household, matched case-insensitively
     body = _import(client, auth_headers, "title,status,courses,source_type\nPasta,OK,PRIMO,sito web\n").json()
     assert body["created"] == 1 and body["created_courses"] == [] and body["created_sources"] == []
+
+
+def test_a_course_created_for_a_skipped_row_is_still_reported(client, auth_headers):
+    # The course is persisted even though the dish already exists and the row is skipped, so the notice lists it.
+    _import(client, auth_headers, "title,status,courses\nPasta,OK,Primo\n")
+    body = _import(client, auth_headers, "title,status,courses\nPasta,OK,Piattino\n").json()
+    assert body["skipped"] == 1 and body["created_courses"] == ["Piattino"]
 
 
 def test_courses_and_sources_of_rejected_rows_are_not_reported(client, auth_headers):
