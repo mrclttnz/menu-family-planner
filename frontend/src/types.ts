@@ -188,5 +188,7 @@ export interface DishImportResult {
   updated: number;
   skipped: number;
   errors: DishImportRowError[];
+  created_courses: string[];
+  created_sources: string[];
 }
 

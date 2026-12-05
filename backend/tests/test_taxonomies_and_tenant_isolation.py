@@ -60,13 +60,20 @@ def test_course_and_source_create_validate_payload(client, auth_headers):
     assert client.post(f"{TAX}/sources", headers=auth_headers, json={"name": "x", "bogus": 1}).status_code == 422
 
 
-# pins #53
-def test_whitespace_only_course_name_is_currently_accepted_as_empty_name(client, auth_headers):
-    """Characterization / FINDING: min_length=1 passes for '   ' and the router strips it afterwards, so a
-    course with an empty name is created. Logged as a separate issue, not fixed here."""
-    res = client.post(f"{TAX}/courses", headers=auth_headers, json={"name": "   "})
-    assert res.status_code == 201
-    assert res.json()["name"] == ""
+# fixes #53
+@pytest.mark.parametrize("kind", ["courses", "sources"])
+@pytest.mark.parametrize("name", ["   ", "\t", " \n "])
+def test_whitespace_only_course_or_source_name_is_rejected(client, auth_headers, kind, name):
+    before = client.get(f"{TAX}/{kind}", headers=auth_headers).json()
+    assert client.post(f"{TAX}/{kind}", headers=auth_headers, json={"name": name}).status_code == 422
+    assert client.get(f"{TAX}/{kind}", headers=auth_headers).json() == before
+
+
+@pytest.mark.parametrize("kind", ["courses", "sources"])
+def test_course_or_source_name_is_stored_trimmed(client, auth_headers, kind):
+    res = client.post(f"{TAX}/{kind}", headers=auth_headers, json={"name": "  Novita  "})
+    assert res.status_code == 201 and res.json()["name"] == "Novita"
+    assert client.post(f"{TAX}/{kind}", headers=auth_headers, json={"name": "novita"}).status_code == 409
 
 
 def test_source_type_create_defaults_icon_and_rejects_duplicates(client, auth_headers):

@@ -86,7 +86,8 @@ def test_empty_file_reports_a_parse_error_without_creating_anything(client, auth
 
 def test_header_only_csv_imports_nothing_without_errors(client, auth_headers):
     body = _import(client, auth_headers, HEADER).json()
-    assert body == {"total_rows": 0, "created": 0, "updated": 0, "skipped": 0, "errors": []}
+    assert body == {"total_rows": 0, "created": 0, "updated": 0, "skipped": 0, "errors": [],
+                    "created_courses": [], "created_sources": []}
 
 
 def test_malformed_xlsx_reports_error(client, auth_headers):
@@ -202,23 +203,67 @@ def test_utf8_bom_csv_is_supported(client, auth_headers):
     assert _dishes(client, auth_headers)[0]["title"] == "Crème brûlée"
 
 
-# pins #54
-def test_semicolon_delimited_csv_is_currently_not_supported(client, auth_headers):
-    """Characterization: Italian Excel exports use ';' but the parser only splits on ','. The whole header
-    collapses into a single unknown column, so every row fails the mandatory 'title' check."""
-    content = "title;description;notes;status;source_type;courses\nPasta;;;OK;;Primo\n"
+# fixes #54: the CSV delimiter is detected from the header line
+def test_semicolon_delimited_csv_is_supported(client, auth_headers):
+    content = "title;description;notes;status;source_type;courses\nPasta;Buona;;OK;;Primo\n"
     body = _import(client, auth_headers, content).json()
-    assert body["created"] == 0
-    assert body["total_rows"] == 1
-    assert "obbligatorio" in body["errors"][0]["error"]
+    assert body["created"] == 1 and body["errors"] == []
+    dish = _dishes(client, auth_headers)[0]
+    assert dish["title"] == "Pasta" and dish["description"] == "Buona"
 
 
-# pins #54
-def test_italian_headers_are_currently_not_recognized(client, auth_headers):
-    content = "titolo,descrizione,stato,portate\nPasta,Buona,OK,Primo\n"
+def test_semicolon_csv_keeps_commas_inside_values(client, auth_headers):
+    content = 'titolo;stato;portate;tag\n"Pasta, fagioli";OK;Primo;Veloce, Light\n'
+    assert _import(client, auth_headers, content).json()["created"] == 1
+    dish = _dishes(client, auth_headers)[0]
+    assert dish["title"] == "Pasta, fagioli"
+    assert sorted(t["name"] for t in dish["tags"]) == ["Light", "Veloce"]
+
+
+def test_tab_delimited_file_is_supported(client, auth_headers):
+    content = "title\tstatus\tcourses\nPasta\tOK\tPrimo\n"
+    assert _import(client, auth_headers, content, filename="d.tsv").json()["created"] == 1
+
+
+def test_comma_remains_the_default_delimiter(client, auth_headers):
+    body = _import(client, auth_headers, "title,status,courses\nPasta,OK,Primo\n").json()
+    assert body["created"] == 1
+
+
+def test_a_semicolon_inside_a_comma_csv_value_does_not_change_the_delimiter(client, auth_headers):
+    content = 'title,status,courses,notes\nPasta,OK,Primo,"a; b; c"\n'
+    assert _import(client, auth_headers, content).json()["created"] == 1
+    assert _dishes(client, auth_headers)[0]["notes"] == "a; b; c"
+
+
+def test_delimiters_inside_quoted_header_names_do_not_count(client, auth_headers):
+    content = '"a;b;c;d;e;f",title,status,courses\nx,Pasta,OK,Primo\n'
+    assert _import(client, auth_headers, content).json()["created"] == 1
+
+
+def test_italian_headers_are_recognized(client, auth_headers):
+    content = ("titolo,descrizione,note,stato,fonte,portate,etichette,riferimento,link\n"
+               "Pasta,Buona,Al dente,OK,Famiglia,Primo,Veloce,Nonna,example.org/p\n")
     body = _import(client, auth_headers, content).json()
-    assert body["created"] == 0
-    assert "obbligatorio" in body["errors"][0]["error"]
+    assert body["created"] == 1 and body["errors"] == []
+    dish = _dishes(client, auth_headers)[0]
+    assert (dish["title"], dish["description"], dish["notes"]) == ("Pasta", "Buona", "Al dente")
+    assert dish["source"]["source_reference"] == "Nonna" and dish["source"]["source_url"] == "https://example.org/p"
+    assert [t["name"] for t in dish["tags"]] == ["Veloce"]
+
+
+def test_italian_headers_work_in_json_too(client, auth_headers):
+    items = json.dumps([{"titolo": "Pasta", "stato": "OK", "portate": ["Primo"], "etichette": ["Veloce", "Light"]}])
+    assert _import(client, auth_headers, items, filename="t.json").json()["created"] == 1
+    assert sorted(t["name"] for t in _dishes(client, auth_headers)[0]["tags"]) == ["Light", "Veloce"]
+
+
+def test_an_exported_file_is_imported_back_with_a_semicolon_delimiter(client, auth_headers):
+    _import(client, auth_headers, "title,status,courses\nPasta,OK,Primo\n")
+    exported = client.get("/api/v1/dishes/export?format=csv", headers=auth_headers).content.decode("utf-8-sig")
+    semicolon = "\n".join(";".join(f'"{c}"' for c in row) for row in csv.reader(io.StringIO(exported)))
+    body = _import(client, auth_headers, semicolon).json()
+    assert body["skipped"] == 1 and body["errors"] == []
 
 
 def test_header_aliases_case_spaces_and_dashes_are_normalized(client, auth_headers):
@@ -280,22 +325,46 @@ def test_status_can_be_matched_by_code_by_name_and_by_custom_label(client, auth_
     assert body["created"] == 4, body["errors"]
 
 
-# pins #54
-def test_unknown_course_is_currently_auto_created_as_a_household_course(client, auth_headers):
-    """Characterization: a typo in 'courses' silently creates a new custom course type."""
+# fixes #54: still created, but reported in the result so a typo is visible
+def test_unknown_course_is_created_and_reported_in_the_result(client, auth_headers):
     body = _import(client, auth_headers, "title,status,courses\nPasta,OK,Piattino\n").json()
     assert body["created"] == 1 and body["errors"] == []
+    assert body["created_courses"] == ["Piattino"] and body["created_sources"] == []
     courses = client.get("/api/v1/taxonomies/courses", headers=auth_headers).json()
-    created = next(c for c in courses if c["name"] == "Piattino")
-    assert created["is_custom"] is True
+    assert next(c for c in courses if c["name"] == "Piattino")["is_custom"] is True
 
 
-# pins #54
-def test_unknown_source_type_is_currently_auto_created_as_a_household_source(client, auth_headers):
-    _import(client, auth_headers, "title,status,courses,source_type\nPasta,OK,Primo,Rivista di cucina\n")
+def test_unknown_source_type_is_created_and_reported_in_the_result(client, auth_headers):
+    body = _import(client, auth_headers, "title,status,courses,source_type\nPasta,OK,Primo,Rivista di cucina\n").json()
+    assert body["created_sources"] == ["Rivista di cucina"] and body["created_courses"] == []
     sources = client.get("/api/v1/taxonomies/sources", headers=auth_headers).json()
     created = next(s for s in sources if s["name"] == "Rivista di cucina")
     assert created["is_custom"] is True and created["icon"] == "book"
+
+
+def test_a_new_course_used_by_several_rows_is_reported_once(client, auth_headers):
+    content = "title,status,courses\nA,OK,Piattino\nB,OK,piattino\nC,OK,Primo\n"
+    body = _import(client, auth_headers, content).json()
+    assert body["created"] == 3 and body["created_courses"] == ["Piattino"]
+
+
+def test_existing_courses_and_sources_are_not_reported(client, auth_headers):
+    # "Primo" and "Sito Web" are default entries of every household, matched case-insensitively
+    body = _import(client, auth_headers, "title,status,courses,source_type\nPasta,OK,PRIMO,sito web\n").json()
+    assert body["created"] == 1 and body["created_courses"] == [] and body["created_sources"] == []
+
+
+def test_a_course_created_for_a_skipped_row_is_still_reported(client, auth_headers):
+    # The course is persisted even though the dish already exists and the row is skipped, so the notice lists it.
+    _import(client, auth_headers, "title,status,courses\nPasta,OK,Primo\n")
+    body = _import(client, auth_headers, "title,status,courses\nPasta,OK,Piattino\n").json()
+    assert body["skipped"] == 1 and body["created_courses"] == ["Piattino"]
+
+
+def test_courses_and_sources_of_rejected_rows_are_not_reported(client, auth_headers):
+    content = f"title,status,courses,source_type\nA,NOPE,Novita,NuovaFonte\nB,OK,Primo,{'s' * 51}\n"
+    body = _import(client, auth_headers, content).json()
+    assert body["created"] == 0 and body["created_courses"] == [] and body["created_sources"] == []
 
 
 def test_course_and_source_matching_is_case_insensitive_and_reuses_existing_records(client, auth_headers):

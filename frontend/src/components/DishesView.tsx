@@ -33,6 +33,7 @@ import {
   Tag as TagIcon,
 } from 'lucide-react'
 import { Tag } from '../types'
+import { ImportNewItems } from './ImportNewItems'
 import { DishModal } from './DishModal'
 
 interface DishesViewProps {
@@ -872,6 +873,8 @@ export const DishesView: React.FC<DishesViewProps> = ({
                       </div>
                     </div>
                   </div>
+
+                  <ImportNewItems courses={importResult.created_courses ?? []} sources={importResult.created_sources ?? []} />
 
                   {importResult.errors.length > 0 && (
                     <div className="p-3 bg-amber-50 rounded-lg border border-amber-200 space-y-2">
