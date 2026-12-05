@@ -44,6 +44,7 @@ export const FridgePlanner: React.FC<FridgePlannerProps> = ({
             const boxLines = fridgeDayLines(
               presentSlots.map(({ slot }) => {
                 const att = getAttendanceSummary(slot!.absent_member_ids)
+                // Mirrors the rendered text of a dish line (title plus assigned members) for the wrap estimate below.
                 const dishLines = (slot!.dishes || []).map((d) => {
                   const names = members.filter((m) => d.assigned_member_ids?.includes(m.id)).map((m) => m.name).join(', ')
                   return names ? `${d.dish_title} (${names})` : d.dish_title

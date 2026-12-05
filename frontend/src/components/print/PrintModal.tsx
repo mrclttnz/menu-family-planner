@@ -140,39 +140,20 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   {t('calendar.print_font_size_label')}
                 </label>
                 <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPrintFontSize('normal')}
-                    className={`py-2 px-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer text-center ${
-                      printFontSize === 'normal'
-                        ? 'bg-brand-50 border-brand-500 text-brand-700 shadow-2xs ring-1 ring-brand-500'
-                        : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
-                    }`}
-                  >
-                    {t('calendar.print_font_size_normal')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPrintFontSize('large')}
-                    className={`py-2 px-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer text-center ${
-                      printFontSize === 'large'
-                        ? 'bg-brand-50 border-brand-500 text-brand-700 shadow-2xs ring-1 ring-brand-500'
-                        : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
-                    }`}
-                  >
-                    {t('calendar.print_font_size_large')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPrintFontSize('xlarge')}
-                    className={`py-2 px-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer text-center ${
-                      printFontSize === 'xlarge'
-                        ? 'bg-brand-50 border-brand-500 text-brand-700 shadow-2xs ring-1 ring-brand-500'
-                        : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
-                    }`}
-                  >
-                    {t('calendar.print_font_size_xlarge')}
-                  </button>
+                  {(['normal', 'large', 'xlarge'] as const).map((size) => (
+                    <button
+                      key={size}
+                      type="button"
+                      onClick={() => setPrintFontSize(size)}
+                      className={`py-2 px-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer text-center ${
+                        printFontSize === size
+                          ? 'bg-brand-50 border-brand-500 text-brand-700 shadow-2xs ring-1 ring-brand-500'
+                          : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'
+                      }`}
+                    >
+                      {t(`calendar.print_font_size_${size}`)}
+                    </button>
+                  ))}
                 </div>
               </div>
 
