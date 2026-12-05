@@ -726,3 +726,101 @@ def test_courses_sources_and_tags_created_by_import_are_not_visible_to_other_hou
     assert "Piattino" not in [c["name"] for c in client.get("/api/v1/taxonomies/courses", headers=other).json()]
     assert "Rivista X" not in [s["name"] for s in client.get("/api/v1/taxonomies/sources", headers=other).json()]
     assert client.get("/api/v1/taxonomies/tags", headers=other).json() == []
+
+
+# --- #95: two headers of one file pointing at the same column ---
+
+@pytest.mark.parametrize("header", ["titolo,title", "title,name", "title,status,source,fonte", "title,note,nota"])
+def test_conflicting_headers_in_a_csv_are_rejected_with_a_clear_error(client, auth_headers, header):
+    cols = header.split(",")
+    content = header + "\n" + ",".join("x" for _ in cols) + "\n"
+    body = _import(client, auth_headers, content).json()
+    assert body["created"] == 0 and len(body["errors"]) == 1
+    assert body["errors"][0]["row"] == 0 and "stesso campo" in body["errors"][0]["error"]
+    assert _dishes(client, auth_headers) == []
+
+
+def test_exported_source_type_and_source_columns_together_are_rejected(client, auth_headers):
+    body = _import(client, auth_headers, "title,source_type,source\nPasta,Famiglia,Nonna\n").json()
+    assert body["created"] == 0 and "source_type" in body["errors"][0]["error"]
+
+
+def test_conflicting_headers_in_json_and_xlsx_are_rejected(client, auth_headers):
+    items = json.dumps([{"title": "Pasta", "titolo": "Pizza"}])
+    body = _import(client, auth_headers, items, filename="d.json").json()
+    assert body["created"] == 0 and "stesso campo" in body["errors"][0]["error"]
+    xlsx = _xlsx_bytes([["title", "nome"], ["Pasta", "Pizza"]])
+    body = _import(client, auth_headers, xlsx, filename="d.xlsx").json()
+    assert body["created"] == 0 and "stesso campo" in body["errors"][0]["error"]
+
+
+def test_blank_headers_do_not_count_as_conflicts(client, auth_headers):
+    assert _import(client, auth_headers, "title,,,status,courses\nPasta,,,OK,Primo\n").json()["created"] == 1
+
+
+# --- #92: tag of exactly 50 characters starting with a formula trigger ---
+
+def test_fifty_character_tag_with_a_trigger_prefix_does_not_create_a_duplicate(client, auth_headers):
+    name = "-" + "a" * 49
+    client.post("/api/v1/taxonomies/tags", headers=auth_headers, json={"name": name, "color": "#112233"})
+    for _ in range(2):
+        body = _import(client, auth_headers, f"title,status,courses,tags\nPasta,OK,Primo,{name}\n", mode="update").json()
+        assert body["errors"] == []
+    tags = client.get("/api/v1/taxonomies/tags", headers=auth_headers).json()
+    assert [t["name"] for t in tags] == [name]
+
+
+def test_new_fifty_character_trigger_tag_is_not_duplicated_on_reimport(client, auth_headers):
+    name = "-" + "b" * 49
+    for _ in range(3):
+        _import(client, auth_headers, f"title,status,courses,tags\nPasta,OK,Primo,{name}\n", mode="update")
+    tags = client.get("/api/v1/taxonomies/tags", headers=auth_headers).json()
+    assert len(tags) == 1 and len(tags[0]["name"]) <= 50
+
+
+def test_repeated_unknown_columns_are_still_ignored(client, auth_headers):
+    assert _import(client, auth_headers, "title,extra,extra,status,courses\nPasta,a,b,OK,Primo\n").json()["created"] == 1
+
+
+def test_a_repeated_known_header_is_rejected_with_its_own_message(client, auth_headers):
+    body = _import(client, auth_headers, "title,title,status\nPasta,x,OK\n").json()
+    assert body["created"] == 0 and "più di una volta" in body["errors"][0]["error"]
+
+
+def test_two_trigger_tags_differing_only_at_character_50_in_one_row_do_not_crash(client, auth_headers):
+    a, b = "-" + "a" * 48 + "X", "-" + "a" * 48 + "Y"
+    body = _import(client, auth_headers, f'title,status,courses,tags\nD,OK,Primo,"{a},{b}"\n').json()
+    assert body["created"] == 1 and body["errors"] == []
+    assert len(_dishes(client, auth_headers)[0]["tags"]) == 1
+
+
+# --- #92: exact stored form wins over the quote-insensitive match ---
+
+@pytest.mark.parametrize("order", [("-x", "'-x"), ("'-x", "-x")])
+def test_dishes_differing_only_by_the_neutralizing_quote_are_updated_separately(client, auth_headers, order):
+    for title in order:  # the old "last loaded wins" made the outcome depend on this order
+        _create_dish_via_api(client, auth_headers, title)
+    # The neutralized form "'-x" hits the exact entry; the raw "-x" is not touched by this row.
+    for _ in range(2):
+        body = _import(client, auth_headers, "title,status,courses,notes\n'-x,OK,Primo,nota\n", mode="update").json()
+        assert body["updated"] == 1 and body["created"] == 0 and body["errors"] == []
+    notes = {d["title"]: d["notes"] for d in _dishes(client, auth_headers)}
+    assert set(notes) == {"-x", "'-x"} and notes["'-x"] == "nota" and not notes["-x"]
+
+
+def test_fifty_character_trigger_tag_is_not_merged_with_a_different_49_character_tag(client, auth_headers):
+    short = "-" + "c" * 48
+    long = "-" + "c" * 49
+    client.post("/api/v1/taxonomies/tags", headers=auth_headers, json={"name": short, "color": "#112233"})
+    assert _import(client, auth_headers, f"title,status,courses,tags\nPasta,OK,Primo,{long}\n").json()["created"] == 1
+    names = sorted(t["name"] for t in client.get("/api/v1/taxonomies/tags", headers=auth_headers).json())
+    assert len(names) == 2 and short in names
+    assert [t["name"] for t in _dishes(client, auth_headers)[0]["tags"]] != [short]
+
+
+def test_too_long_title_with_a_trigger_prefix_explains_the_199_limit(client, auth_headers):
+    title = "-" + "t" * 199
+    body = _import(client, auth_headers, f"title,status,courses\n{title},OK,Primo\n").json()
+    assert body["created"] == 0 and "199" in body["errors"][0]["error"]
+    plain = _import(client, auth_headers, f"title,status,courses\n{'t' * 201},OK,Primo\n").json()
+    assert "199" not in plain["errors"][0]["error"]
