@@ -776,3 +776,19 @@ def test_new_fifty_character_trigger_tag_is_not_duplicated_on_reimport(client, a
         _import(client, auth_headers, f"title,status,courses,tags\nPasta,OK,Primo,{name}\n", mode="update")
     tags = client.get("/api/v1/taxonomies/tags", headers=auth_headers).json()
     assert len(tags) == 1 and len(tags[0]["name"]) <= 50
+
+
+def test_repeated_unknown_columns_are_still_ignored(client, auth_headers):
+    assert _import(client, auth_headers, "title,extra,extra,status,courses\nPasta,a,b,OK,Primo\n").json()["created"] == 1
+
+
+def test_a_repeated_known_header_is_rejected_with_its_own_message(client, auth_headers):
+    body = _import(client, auth_headers, "title,title,status\nPasta,x,OK\n").json()
+    assert body["created"] == 0 and "più di una volta" in body["errors"][0]["error"]
+
+
+def test_two_trigger_tags_differing_only_at_character_50_in_one_row_do_not_crash(client, auth_headers):
+    a, b = "-" + "a" * 48 + "X", "-" + "a" * 48 + "Y"
+    body = _import(client, auth_headers, f'title,status,courses,tags\nD,OK,Primo,"{a},{b}"\n').json()
+    assert body["created"] == 1 and body["errors"] == []
+    assert len(_dishes(client, auth_headers)[0]["tags"]) == 1

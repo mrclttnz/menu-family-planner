@@ -389,18 +389,27 @@ def _normalize_header(h: str) -> str:
 
 
 def _header_conflict_error(headers: List[str]) -> Optional[str]:
-    """Error message if two different headers of the same file map to the same canonical column, else None."""
+    """Error message if two headers of the same file map to the same known column, else None.
+
+    Unknown columns are ignored by the importer, so repeating them is harmless and not reported.
+    """
+    known = set(_HEADER_ALIASES.values())
     seen: Dict[str, str] = {}
     for h in headers:
-        if not str(h).strip():
+        label = str(h).strip()
+        if not label:
             continue
-        canonical = _normalize_header(str(h))
+        canonical = _normalize_header(label)
+        if canonical not in known:
+            continue
         if canonical in seen:
+            if seen[canonical] == label:
+                return f"La colonna '{label}' compare più di una volta: lasciane una sola."
             return (
-                f"Le colonne '{seen[canonical]}' e '{str(h).strip()}' corrispondono allo stesso campo "
+                f"Le colonne '{seen[canonical]}' e '{label}' corrispondono allo stesso campo "
                 f"('{canonical}'): lasciane una sola."
             )
-        seen[canonical] = str(h).strip()
+        seen[canonical] = label
     return None
 
 
@@ -762,7 +771,8 @@ def import_dishes_from_bytes(
 
             existing_tag = tag_map.get(t_key) or tag_map.get(stored_key)
             if existing_tag is not None:
-                matched_tags.append(existing_tag)
+                if not any(existing_tag is m for m in matched_tags):  # two keys of one row may resolve to one tag
+                    matched_tags.append(existing_tag)
             else:
                 new_tag = Tag(
                     household_id=household_id,
