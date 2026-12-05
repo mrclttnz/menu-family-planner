@@ -8,6 +8,7 @@ check pass vacuously.
 A new route with path parameters that is not in `ROUTE_BODIES` (nor in `EXEMPT`, with a reason) fails
 `test_every_id_route_is_covered`: add it to the registry, or justify it in `EXEMPT`.
 """
+import re
 from datetime import date
 
 import pytest
@@ -108,7 +109,6 @@ def ids_a(client, auth_headers):
 
 
 def _call(client, headers, method, template, ids):
-    import re
     url = API + re.sub(r"\{(\w+)\}", lambda m: str(ids[PARAM_IDS[m.group(1)]]), template)
     body = ROUTE_BODIES[(method, template)]
     kwargs = {"json": body(ids)} if body else {}
