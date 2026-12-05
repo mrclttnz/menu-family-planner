@@ -17,6 +17,13 @@ from app.schemas.dish import DishImportResult, DishImportRowError
 # Security: formula injection triggers
 DANGEROUS_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
+FILE_TOO_LARGE_MESSAGE = "Il file supera la dimensione massima consentita di 5 MB."
+
+# Column limits of the `dishes` and taxonomy tables (PostgreSQL enforces them, SQLite does not)
+MAX_TITLE_LENGTH = 200
+MAX_SOURCE_REFERENCE_LENGTH = 255
+MAX_SOURCE_URL_LENGTH = 1000
+MAX_TAXONOMY_NAME_LENGTH = 50
 
 # Canonical English headers for consistency across Excel, CSV and JSON
 HEADER_COLUMNS = [
@@ -30,6 +37,17 @@ HEADER_COLUMNS = [
     "source_reference",
     "source_url",
 ]
+
+
+def file_too_large_result() -> DishImportResult:
+    """Import result returned when the uploaded file exceeds MAX_FILE_SIZE."""
+    return DishImportResult(
+        total_rows=0,
+        created=0,
+        updated=0,
+        skipped=0,
+        errors=[DishImportRowError(row=0, error=FILE_TOO_LARGE_MESSAGE)],
+    )
 
 
 def format_tags_field(tags: List[Any]) -> str:
@@ -49,17 +67,20 @@ def sanitize_for_export(val: Optional[str]) -> str:
 
 
 def sanitize_from_import(val: Optional[str]) -> Optional[str]:
-    """Sanitizes text extracted from import file."""
+    """Sanitizes text extracted from import file.
+
+    The canonical stored form of a value that starts with a formula trigger is the neutralized one (leading
+    single quote). A value already neutralized by our own export is un-escaped first and then neutralized again,
+    so importing an exported file yields the same stored value (idempotent round-trip).
+    """
     if val is None:
         return None
     s = str(val).strip()
     if not s:
         return None
-    # Strip leading quote if it was added solely to escape formula injection
     if s.startswith("'") and len(s) > 1 and s[1] in DANGEROUS_FORMULA_PREFIXES:
         s = s[1:]
-    # Neutralize dangerous formula execution attempts if present
-    elif s.startswith(DANGEROUS_FORMULA_PREFIXES):
+    if s.startswith(DANGEROUS_FORMULA_PREFIXES):
         s = f"'{s}"
     return s.strip()
 
@@ -382,6 +403,8 @@ def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[
                     norm_k = _normalize_header(str(k))
                     if norm_k == "courses" and isinstance(v, list):
                         row_dict["courses"] = json.dumps([str(x) for x in v], ensure_ascii=False)
+                    elif norm_k == "tags" and isinstance(v, list):
+                        row_dict["tags"] = [str(x) for x in v]
                     elif v is not None:
                         row_dict[norm_k] = str(v).strip()
                     else:
@@ -449,13 +472,7 @@ def import_dishes_from_bytes(
 ) -> DishImportResult:
     """Parses, validates, and imports dishes into the current household catalog."""
     if len(file_bytes) > MAX_FILE_SIZE:
-        return DishImportResult(
-            total_rows=0,
-            created=0,
-            updated=0,
-            skipped=0,
-            errors=[DishImportRowError(row=0, error="Il file supera la dimensione massima consentita di 5 MB.")],
-        )
+        return file_too_large_result()
 
     rows, parse_errors = _parse_rows_from_bytes(file_bytes, filename)
     if parse_errors:
@@ -527,6 +544,40 @@ def import_dishes_from_bytes(
             errors.append(DishImportRowError(row=row_num, dish_title="", error="Il campo 'title' non può essere vuoto."))
             continue
 
+        if len(clean_title) > MAX_TITLE_LENGTH:
+            errors.append(
+                DishImportRowError(
+                    row=row_num,
+                    dish_title=clean_title[:MAX_TITLE_LENGTH],
+                    error=f"Il titolo supera i {MAX_TITLE_LENGTH} caratteri consentiti.",
+                )
+            )
+            continue
+
+        # Source reference and URL: validated before anything is created for the row (taxonomies, tags)
+        clean_source_ref = sanitize_from_import(r.get("source_reference", ""))
+        clean_source_url = sanitize_from_import(r.get("source_url", ""))
+        if clean_source_url and not (clean_source_url.startswith("http://") or clean_source_url.startswith("https://")):
+            clean_source_url = f"https://{clean_source_url}"
+        if clean_source_ref and len(clean_source_ref) > MAX_SOURCE_REFERENCE_LENGTH:
+            errors.append(
+                DishImportRowError(
+                    row=row_num,
+                    dish_title=clean_title,
+                    error=f"Il riferimento della fonte supera i {MAX_SOURCE_REFERENCE_LENGTH} caratteri consentiti.",
+                )
+            )
+            continue
+        if clean_source_url and len(clean_source_url) > MAX_SOURCE_URL_LENGTH:
+            errors.append(
+                DishImportRowError(
+                    row=row_num,
+                    dish_title=clean_title,
+                    error=f"L'URL della fonte supera i {MAX_SOURCE_URL_LENGTH} caratteri consentiti.",
+                )
+            )
+            continue
+
         # Mandatory validation 2: Status
         raw_status = str(r.get("status", "")).strip()
         matched_status: Optional[DishStatus] = None
@@ -564,6 +615,17 @@ def import_dishes_from_bytes(
             )
             continue
 
+        too_long_course = next((c for c in parsed_courses if len(c.strip()) > MAX_TAXONOMY_NAME_LENGTH), None)
+        if too_long_course is not None:
+            errors.append(
+                DishImportRowError(
+                    row=row_num,
+                    dish_title=clean_title,
+                    error=f"Il nome della portata supera i {MAX_TAXONOMY_NAME_LENGTH} caratteri consentiti.",
+                )
+            )
+            continue
+
         matched_courses: List[CourseType] = []
         for c_name in parsed_courses:
             key = c_name.strip().lower()
@@ -583,6 +645,15 @@ def import_dishes_from_bytes(
 
         # Optional Source Type
         raw_source_type = str(r.get("source_type", "")).strip()
+        if len(raw_source_type) > MAX_TAXONOMY_NAME_LENGTH:
+            errors.append(
+                DishImportRowError(
+                    row=row_num,
+                    dish_title=clean_title,
+                    error=f"Il nome della fonte supera i {MAX_TAXONOMY_NAME_LENGTH} caratteri consentiti.",
+                )
+            )
+            continue
         matched_source: Optional[SourceType] = None
         if raw_source_type:
             s_key = raw_source_type.lower()
@@ -640,10 +711,6 @@ def import_dishes_from_bytes(
 
         clean_desc = sanitize_from_import(r.get("description", ""))
         clean_notes = sanitize_from_import(r.get("notes", ""))
-        clean_source_ref = sanitize_from_import(r.get("source_reference", ""))
-        clean_source_url = sanitize_from_import(r.get("source_url", ""))
-        if clean_source_url and not (clean_source_url.startswith("http://") or clean_source_url.startswith("https://")):
-            clean_source_url = f"https://{clean_source_url}"
 
         title_key = clean_title.lower()
         existing_dish = dish_map.get(title_key)
@@ -662,6 +729,9 @@ def import_dishes_from_bytes(
                 existing_dish.source_url = clean_source_url
                 existing_dish.updated_at = datetime.now(timezone.utc)
 
+                # A duplicate title inside the same file: flush what the previous row queued so the DELETEs below
+                # see it and the last row wins instead of merging courses and tags.
+                db.flush()
                 db.query(DishCourse).filter(DishCourse.dish_id == existing_dish.id).delete()
                 for c in matched_courses:
                     db.add(DishCourse(dish_id=existing_dish.id, course_type_id=c.id))
