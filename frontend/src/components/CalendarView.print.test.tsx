@@ -175,13 +175,13 @@ describe('print modal', () => {
 })
 
 describe('fridge planner data shaping', () => {
-  it('renders 7 day boxes plus the notes box with 5 reminder lines', () => {
+  it('renders 7 day boxes plus the notes box with a ruled handwriting area', () => {
     const { container } = render(<CalendarView {...baseProps} />)
     const grid = fridge(container)
     expect(grid.children).toHaveLength(8)
     const notesBox = grid.children[7] as HTMLElement
     expect(notesBox).toHaveTextContent('Notes & Reminders')
-    expect(notesBox.querySelectorAll('.border-dashed')).toHaveLength(5)
+    expect(notesBox.querySelector('.print-writing-lines')).not.toBeNull()
   })
 
   it('titles each day with weekday and "day month" in the active locale', () => {
@@ -232,5 +232,52 @@ describe('fridge planner data shaping', () => {
       <CalendarView {...baseProps} slots={slots.filter((s) => s.meal_type.id === 1)} />,
     )
     expect(fridge(container)).not.toHaveTextContent('Dinner')
+  })
+})
+
+describe('S32: fridge fit and ink saver', () => {
+  it('each day box carries its own line and meal counts for the CSS fit', () => {
+    const { container } = render(<CalendarView {...baseProps} />)
+    const [monday, tuesday, , thursday, , saturday] = Array.from(fridge(container).children) as HTMLElement[]
+    // Monday: lunch (header + 1 + 2 lines for "Insalata (Anna, Sara)" + note = 5) + dinner (header + empty + "no Luca" = 3)
+    expect(monday.style.getPropertyValue('--print-box-lines')).toBe('8')
+    expect(monday.style.getPropertyValue('--print-box-meals')).toBe('2')
+    // Tuesday: lunch with 2 absent = header + empty + attendance = 3
+    expect(tuesday.style.getPropertyValue('--print-box-lines')).toBe('3')
+    // Thursday: one 120 character title wraps over 7 lines at 18 characters per line, plus the header
+    expect(thursday.style.getPropertyValue('--print-box-lines')).toBe('8')
+    // Saturday has no slot: floor of 3 lines, 0 meals
+    expect(saturday.style.getPropertyValue('--print-box-lines')).toBe('3')
+    expect(saturday.style.getPropertyValue('--print-box-meals')).toBe('0')
+  })
+
+  it('every meal is a card', () => {
+    const { container } = render(<CalendarView {...baseProps} />)
+    expect((fridge(container).children[0] as HTMLElement).querySelectorAll('.print-meal-card')).toHaveLength(2)
+  })
+
+  it('enables the fridge fit only for the fridge layout', () => {
+    const { container } = render(<CalendarView {...baseProps} />)
+    const box = container.querySelector('.print-page-box') as HTMLElement
+    expect(box).not.toHaveClass('print-fit-f')
+    fireEvent.click(screen.getByTitle('Print or export weekly menu to PDF'))
+    fireEvent.click(screen.getByText('Fridge Planner'))
+    expect(box).toHaveClass('print-fit-f')
+  })
+
+  it('the ink saver option toggles the print-mono class and is off by default', () => {
+    const { container } = render(<CalendarView {...baseProps} />)
+    const box = container.querySelector('.print-page-box') as HTMLElement
+    expect(box).not.toHaveClass('print-mono')
+    fireEvent.click(screen.getByTitle('Print or export weekly menu to PDF'))
+    fireEvent.click(screen.getByLabelText(/Ink saver/))
+    expect(box).toHaveClass('print-mono')
+    fireEvent.click(screen.getByLabelText(/Ink saver/))
+    expect(box).not.toHaveClass('print-mono')
+  })
+
+  it('the monochrome rules forbid colors and fills in print', () => {
+    const { container } = render(<CalendarView {...baseProps} />)
+    expect(css(container)).toMatch(/\.print-mono, \.print-mono \* \{[^}]*color: #000 !important[^}]*background-color: #fff !important/)
   })
 })

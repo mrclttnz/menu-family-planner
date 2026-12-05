@@ -195,7 +195,9 @@
     "print_font_size_label": "Text Size",
     "print_font_size_normal": "Normal",
     "print_font_size_large": "Large (Recommended)",
-    "print_font_size_xlarge": "Extra Large"
+    "print_font_size_xlarge": "Extra Large",
+    "print_mono_label": "Ink saver (black and white)",
+    "print_mono_desc": "High contrast, no colors or backgrounds: ideal for monochrome laser or home inkjet printers."
   },
   "dishes": {
     "catalog_title": "Recipe Catalog",
