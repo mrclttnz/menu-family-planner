@@ -33,12 +33,13 @@ Order is the recommended execution order. "Sec" = security-sensitive.
 | 11 | `S34` | Migrations tooling implementation (Alembic) | N/A | DOC-1 follow-up | S29, S30 | M | Yes (schema) | DONE |
 | 12 | `S35` | User management I: identity model split and auth refactor | #5 | GH#5 | S24, S34, S30 | M | Yes | BLOCKED: questions to ask just before coding |
 | 13 | `S36` | User management II: manage users in a household (UI and API) | #5 | GH#5 AC | S35 | M | Yes | BLOCKED: questions before coding |
+| 14 | `S41` | DB utilities container: scheduled PostgreSQL backup that survives NAS reboots | #72 | OPS-1 (follow-up: #71 read-only backup role) | none | M | Partly (DB credentials, container hardening) | IN REVIEW |
 | - | `S37` | Guest attendance in planned meals | #3 | not defined | - | - | - | BLOCKED: needs spec |
 | - | `S38` | Automatic weekly menu suggestion | #4 | not defined | - | - | - | BLOCKED: needs spec |
 | - | `S39` | Recipe scraping from source URL | #6 | not defined | - | - | Yes (SSRF) | BLOCKED: needs spec |
 | - | `S40` | Native Android / iOS apps | #14, #15 | not defined | - | - | - | OUT OF SCOPE (epic only) |
 
-Dependency graph (no cycles): S24, S25, S26, S29 are roots. S27 <- S26. S28 <- S26, S27. S30 <- S24, S25. S31 <- S27. S32 <- S31. S33 <- S29, S30, S34. S34 <- S29, S30. S35 <- S24, S30, S34. S36 <- S35.
+Dependency graph (no cycles): S24, S25, S26, S29 are roots. S27 <- S26. S28 <- S26, S27. S30 <- S24, S25. S31 <- S27. S32 <- S31. S33 <- S29, S30, S34. S34 <- S29, S30. S35 <- S24, S30, S34. S36 <- S35. S41 is a root (independent of the others).
 
 Parallelism: S24, S26, S29 can run in parallel (different files). S25 touches `backend/app/main.py`; run it after or together with S24 to avoid conflicts.
 
@@ -171,6 +172,21 @@ Parallelism: S24, S26, S29 can run in parallel (different files). S25 touches `b
 - **Draft scope**: API and UI to list/add/deactivate users, change own password, role enforcement on user-management endpoints only; IT/EN strings.
 - **Definition of Done (draft)**: AC from issue; authorization tests (non-owner cannot manage users, cannot escalate role, cannot touch other households); last owner cannot be removed; rate limit and audit-friendly logging without secrets.
 
+### S41 - DB utilities container: scheduled PostgreSQL backup (GH #72)
+- **Goal**: the daily database backup on the QNAP must survive NAS reboots. A cron line does not (the QNAP crontab is in RAM and `/etc/config/crontab` persistence is firmware dependent), so the backup moves into the compose stack, which Container Station restarts with the rest.
+- **Scope**: new service `db-utilities` (`container_name: menu-design-db-utilities`), image built from `db-utilities/` (based on `postgres:16-alpine`, same major as the DB, non-root UID/GID 10002), on `db_net` only, no published ports, read-only root filesystem, `cap_drop: ALL`, `no-new-privileges`. Built and pushed by `scripts/build_and_push_dockerhub.sh` together with the app image. Designed to host future service jobs (one script in `bin/`, one call in the scheduler loop).
+- **Decisions**:
+  - Own image instead of a third-party backup image (no extra supply-chain dependency).
+  - Scheduler is a small shell loop (daily at `BACKUP_TIME`, local time in `TZ`), not `crond`: BusyBox `crond` does not execute jobs unless it runs as root (verified, with and without capabilities), and the container must stay non-root. Trade-off: a daily `HH:MM` instead of a full cron expression.
+  - Plain `.sql` output (same format the restore procedure already documents), written to a `.partial` file and renamed only after `pg_dump` succeeded and the dump footer is present.
+  - Retention default 90 days (`BACKUP_RETENTION_DAYS`), applied only after a successful backup and only to `backup_*.sql`.
+  - Healthcheck: scheduler heartbeat plus age of the last successful backup (36 h).
+  - Uses the application DB credentials for now; a dedicated read-only role is tracked in #71.
+- **Definition of Done**: acceptance criteria of #72; compose example, env example, build script and runbooks updated; Release Prerequisite `RP-03` recorded.
+- **Evidence (manual, local Docker; there is no automated test harness for container scripts)**: scheduled run fires at the configured time and computes the next run for the following day; `backup-now` via `docker compose exec`; dump restored into an empty database (rows verified); wrong password gives exit code 1 and no file; retention deletes only a `backup_*.sql` older than 90 days (other files and recent dumps kept; a failed run deletes nothing); stale `.partial` cleaned; healthcheck turns `unhealthy` with an old `.last_success`; invalid `BACKUP_TIME`/`TZ`/retention, missing password and unwritable folder stop the container with a clear error; runs as UID 10002; `docker-compose.prod.yml.example` brings `postgres` + `db-utilities` up `healthy` (read-only rootfs, `cap_drop ALL`, `db_net` only); shellcheck clean; `scripts/security-scan.sh . forge` PASS.
+- **Not verified**: pushing the images to Docker Hub (multi-arch build), and anything on the real QNAP (`RP-03`).
+- **Gates still to run**: code review and security review (Gate 6).
+
 ### S37 - Guest attendance in planned meals (GH #3) - BLOCKED: needs spec
 Do not slice further until a spec exists. Questions:
 1. What is a guest: a named person, an anonymous count ("+2"), or a reusable guest profile?
@@ -244,4 +260,4 @@ Every in-scope item belongs to exactly one slice (#5 is intentionally split acro
 - [x] No application code or `docs/PROJECT_STATE.md` modified.
 
 ## Issue Map (created 2026-11-21)
-S24 #24 · S25 #25 · S26 #26 · S27 #27 · S28 #28 · S29 #29 · S30 #30 · S31 #31 · S34 #32 · S32 #23 · S33 #11 · S35/S36 #5 · S37 #3 · S38 #4 · S39 #6 · S40 #14/#15
+S24 #24 · S25 #25 · S26 #26 · S27 #27 · S28 #28 · S29 #29 · S30 #30 · S31 #31 · S34 #32 · S32 #23 · S33 #11 · S35/S36 #5 · S37 #3 · S38 #4 · S39 #6 · S40 #14/#15 · S41 #72 (follow-up #71)

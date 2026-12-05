@@ -122,6 +122,51 @@ services:
           cpus: "0.50"
           memory: 256M
 
+  # --- 4. DB utilities (scheduled database backup; future maintenance jobs) ---
+  # Same PostgreSQL major as `postgres` (pg_dump must not be older than the server).
+  # Image built from ./db-utilities and published by scripts/build_and_push_dockerhub.sh.
+  # One-off on the NAS before the first start (the container runs as uid/gid 10002):
+  #   mkdir -p /share/Container/menu-design/db_backup
+  #   chown 10002:10002 /share/Container/menu-design/db_backup
+  db-utilities:
+    image: ${DB_UTILITIES_IMAGE:?DB_UTILITIES_IMAGE must be configured in .env.production (e.g. user/menu-design-db-utilities:latest)}
+    container_name: menu-design-db-utilities
+    restart: unless-stopped
+    init: true
+    environment:
+      - PGHOST=postgres
+      - PGDATABASE=${POSTGRES_DB:-menu_design}
+      - PGUSER=${POSTGRES_USER:-menu_user}
+      - PGPASSWORD=${POSTGRES_PASSWORD:?Database password required in .env.production}
+      - TZ=${BACKUP_TZ:-Europe/Rome}
+      - BACKUP_TIME=${BACKUP_TIME:-03:00}
+      - BACKUP_RETENTION_DAYS=${BACKUP_RETENTION_DAYS:-90}
+    volumes:
+      - ${BACKUP_DIR:-/share/Container/menu-design/db_backup}:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - db_net
+    # Hardening: nothing to write except /backups and /tmp, no privileges needed.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 128M
+
 networks:
   db_net:
     driver: bridge

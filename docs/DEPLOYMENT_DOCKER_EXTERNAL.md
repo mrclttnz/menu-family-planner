@@ -21,9 +21,11 @@ flowchart TD
             Tunnel["tunnel (cloudflare/cloudflared:2026.10.7)\nFixed IP 172.29.20.3 on tunnel_net\nSecure outbound tunnel to Cloudflare"]
             App["app (FastAPI + React SPA)\nPort 8000 internal only (not published) + tunnel_net"]
             DB["postgres (postgres:16-alpine)\nPort 5432 (LAN only) + db_net"]
+            Utils["db-utilities (menu-design-db-utilities)\nDaily pg_dump backup + retention\ndb_net only, non-root"]
         end
 
         Vol[("Persistent Volume\nmenu_design_postgres_data")]
+        BackupDir[("Backup folder\n/share/Container/menu-design/db_backup")]
         LANClient["Internal LAN Client\n(DBeaver / pgAdmin / LAN IP)"]
     end
 
@@ -32,6 +34,8 @@ flowchart TD
     Tunnel -->|"HTTP app:8000 (tunnel_net)"| App
     App -->|"db_net (PostgreSQL Protocol)"| DB
     DB --> Vol
+    Utils -->|"pg_dump (db_net)"| DB
+    Utils --> BackupDir
     LANClient -.->|"Direct LAN access :5432"| DB
 ```
 
@@ -41,6 +45,7 @@ flowchart TD
 3. **Non-root container**: The application image runs as an unprivileged Linux user (`appuser:appgroup`, UID 10001).
 4. **Lightweight build distributed via Docker Hub**: The NAS does not run Node/Python builds; it receives the already-built image from Docker Hub.
 5. **Guaranteed persistence**: PostgreSQL data lives in a native Docker volume (`menu_design_postgres_data`) allocated in the QNAP storage pool.
+6. **Automatic backups that survive reboots**: the `db-utilities` container runs the daily database backup. Being part of the compose stack (`restart: unless-stopped`) it comes back with Container Station after every NAS reboot, with no dependency on the QNAP crontab (which is not persistent).
 
 ---
 
@@ -74,7 +79,7 @@ From the project root folder on your development PC:
    ```bash
    ./scripts/build_and_push_dockerhub.sh <your-dockerhub-username> latest
    ```
-   *Note: the script automatically creates a multi-architecture image (`linux/amd64` and `linux/arm64`) compatible with any QNAP processor.*
+   *Note: the script builds and pushes two images, `menu-design-app` and `menu-design-db-utilities` (backup/service container, built from `db-utilities/`), both multi-architecture (`linux/amd64` and `linux/arm64`) and compatible with any QNAP processor.*
 
 ---
 
@@ -104,6 +109,12 @@ Log in to the QNAP via SSH (or use QNAP File Station):
    cp .env.production.example .env.production
    chmod 600 .env.production
    nano .env.production
+   ```
+
+5. Create the backup folder and give it to the user the `db-utilities` container runs as (UID/GID `10002`), otherwise the container refuses to start with "not a writable directory":
+   ```bash
+   mkdir -p /share/Container/menu-design/db_backup
+   chown 10002:10002 /share/Container/menu-design/db_backup
    ```
 
 ---
@@ -141,6 +152,13 @@ TRUSTED_PROXY_IPS=172.29.20.3/32
 
 # Cloudflare Zero Trust token (obtained from the Cloudflare Dashboard)
 TUNNEL_TOKEN=eyJhIjoi...your_full_cloudflare_token...
+
+# Backup container (menu-design-db-utilities)
+DB_UTILITIES_IMAGE=<your-dockerhub-username>/menu-design-db-utilities:latest
+BACKUP_DIR=/share/Container/menu-design/db_backup   # host folder, owned by 10002:10002
+BACKUP_TIME=03:00                                   # daily, HH:MM (24h) in BACKUP_TZ
+BACKUP_TZ=Europe/Rome
+BACKUP_RETENTION_DAYS=90                            # older dumps are deleted after a successful backup
 ```
 
 ---
@@ -201,9 +219,10 @@ In the **Cloudflare Zero Trust** dashboard:
    *Expected output:*
    ```text
    NAME                   IMAGE                                STATUS                    PORTS
-   menu-design-app        myuser/menu-design-app:latest        Up (healthy)              8000/tcp
-   menu-design-postgres   postgres:16-alpine                   Up (healthy)              0.0.0.0:5432->5432/tcp
-   menu-design-tunnel     cloudflare/cloudflared:2026.10.7     Up                        
+   menu-design-app           myuser/menu-design-app:latest              Up (healthy)              8000/tcp
+   menu-design-db-utilities  myuser/menu-design-db-utilities:latest     Up (healthy)              
+   menu-design-postgres      postgres:16-alpine                         Up (healthy)              0.0.0.0:5432->5432/tcp
+   menu-design-tunnel        cloudflare/cloudflared:2026.10.7           Up                        
    ```
 
 2. **HTTP healthcheck test**:
@@ -227,6 +246,13 @@ In the **Cloudflare Zero Trust** dashboard:
    - User: `menu_user`
    - Password: `<POSTGRES_PASSWORD>`
 
+5. **Backup test**:
+   ```bash
+   docker compose -f docker-compose.prod.yml exec -T db-utilities backup-now
+   ls -l /share/Container/menu-design/db_backup/
+   ```
+   A new `backup_YYYYMMDD_HHMMSS.sql` file must appear and the log must end with `OK: ... bytes`. `docker compose -f docker-compose.prod.yml logs db-utilities` also shows the time of the next scheduled backup.
+
 ---
 
 ## 5. Operations and Maintenance (Day-2 Operations)
@@ -241,9 +267,10 @@ When you release a new version of the code:
 2. On the QNAP via SSH:
    ```bash
    cd /share/Container/menu-design
-   docker compose -f docker-compose.prod.yml pull app
-   docker compose -f docker-compose.prod.yml --env-file .env.production up -d app
+   docker compose -f docker-compose.prod.yml pull app db-utilities
+   docker compose -f docker-compose.prod.yml --env-file .env.production up -d app db-utilities
    ```
+   (`db-utilities` rarely changes; if you did not touch `db-utilities/`, pulling and restarting `app` alone is enough.)
 
 ### Database migrations (Alembic)
 
@@ -262,26 +289,42 @@ docker compose -f docker-compose.prod.yml logs -f postgres
 
 # Cloudflare tunnel logs
 docker compose -f docker-compose.prod.yml logs -f tunnel
+
+# Backup container logs (schedule, each backup, retention, errors)
+docker compose -f docker-compose.prod.yml logs -f db-utilities
 ```
 
 ### PostgreSQL Database Backup
-To take a safe dump of the database on the QNAP:
+The backup is done by the `db-utilities` container (`menu-design-db-utilities`), started with the rest of the stack. Nothing to schedule on the QNAP: do **not** use `crontab` for this (the QNAP crontab does not reliably survive a reboot).
+
+- **When**: every day at `BACKUP_TIME` (default `03:00`) in `BACKUP_TZ` (default `Europe/Rome`).
+- **What**: a plain SQL dump (`pg_dump`) written to `/share/Container/menu-design/db_backup/backup_YYYYMMDD_HHMMSS.sql`. The files are created with mode `0600` and owned by UID `10002`: read them as `admin`/root.
+- **Failures**: the dump is written to a temporary file and renamed only when `pg_dump` succeeded and the file is complete, so a failed run never leaves a truncated backup. The error is in the container log, and the container turns `unhealthy` if there has been no successful backup for 36 hours.
+- **Retention**: dumps older than `BACKUP_RETENTION_DAYS` (default `90`) are deleted, only after a successful backup. Only `backup_*.sql` files in that folder are ever deleted.
+- **Credentials**: it uses the same database user as the application (read-only dedicated role: GitHub issue #71).
+
+Day-to-day commands (from `/share/Container/menu-design`):
 ```bash
-docker compose -f docker-compose.prod.yml exec -T postgres pg_dump -U menu_user menu_design > /share/Container/menu-design/backup_$(date +%Y%m%d_%H%M%S).sql
+# Take a backup right now (e.g. before a release)
+docker compose -f docker-compose.prod.yml exec -T db-utilities backup-now
+
+# Last backups, next scheduled run, health
+ls -lh /share/Container/menu-design/db_backup/ | tail
+docker compose -f docker-compose.prod.yml logs --tail 20 db-utilities
+docker inspect --format '{{.State.Health.Status}}' menu-design-db-utilities
 ```
 
-For a scheduled backup, do it as the admin user and add a line like this to its crontab:
-```bash
-0 3 * * * cd /share/CACHEDEV1_DATA/Container/menu-design && /share/CACHEDEV1_DATA/.qpkg/container-station/bin/docker compose -f docker-compose.prod.yml exec -T postgres pg_dump -U menu_user menu_design > /share/Container/menu-design/db_backup/backup_$(date +%Y%m%d_%H%M%S).sql
-```
+To change time, time zone or retention, edit `.env.production` and run `docker compose -f docker-compose.prod.yml --env-file .env.production up -d db-utilities`.
 
-Use `-T` (no pseudo-TTY) whenever the output is redirected to a file or the command runs from cron: with `-t` cron fails ("the input device is not a TTY") and carriage returns can corrupt the dump.
+**Migrating from the old cron-based backup**: remove the old `pg_dump` line from the QNAP crontab (`/etc/config/crontab`, then `crontab /etc/config/crontab`), otherwise you get two backups per day.
+
+The backups sit on the same NAS as the database: copy the `db_backup` folder to another device or cloud storage (e.g. QNAP Hybrid Backup Sync) to be protected against NAS failure or loss.
 
 ### Restore a PostgreSQL Backup
 The dump is a plain SQL file, so restoring it over a database that already has tables would fail with "already exists" errors. Restore into a freshly recreated database, with the app stopped:
 ```bash
 cd /share/Container/menu-design
-BACKUP=/share/Container/menu-design/backup_YYYYMMDD_HHMMSS.sql   # the file to restore
+BACKUP=/share/Container/menu-design/db_backup/backup_YYYYMMDD_HHMMSS.sql   # the file to restore (run as admin/root: the dumps are 0600, owner UID 10002)
 
 # 1. Stop the app (keep postgres running) so nothing writes during the restore
 docker compose -f docker-compose.prod.yml stop app
