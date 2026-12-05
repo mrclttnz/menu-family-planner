@@ -58,16 +58,16 @@ export const DatePickerModal: React.FC<DatePickerModalProps> = ({ value, todaySt
             type="button"
             onClick={() => shiftMonth(-1)}
             aria-label={t('today.prev_month')}
-            className="p-1 rounded hover:bg-slate-100"
+            className="p-1 rounded-md hover:bg-slate-100"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <span className="text-sm font-semibold capitalize">{monthLabel}</span>
+          <span className="text-sm font-medium capitalize">{monthLabel}</span>
           <button
             type="button"
             onClick={() => shiftMonth(1)}
             aria-label={t('today.next_month')}
-            className="p-1 rounded hover:bg-slate-100"
+            className="p-1 rounded-md hover:bg-slate-100"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -75,12 +75,12 @@ export const DatePickerModal: React.FC<DatePickerModalProps> = ({ value, todaySt
             type="button"
             onClick={onClose}
             aria-label={t('today.close')}
-            className="p-1 rounded hover:bg-slate-100 ml-1"
+            className="p-1 rounded-md hover:bg-slate-100 ml-1"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="grid grid-cols-7 gap-0.5 text-center text-[10px] font-semibold uppercase text-slate-400 mb-1">
+        <div className="grid grid-cols-7 gap-0.5 text-center text-xs font-medium text-slate-400 mb-1">
           {weekdays.map((w) => (
             <span key={w}>{w}</span>
           ))}
@@ -96,11 +96,11 @@ export const DatePickerModal: React.FC<DatePickerModalProps> = ({ value, todaySt
                 onClick={() => onSelect(cell)}
                 aria-pressed={cell === value}
                 aria-label={cell}
-                className={`py-1 text-xs rounded ${
+                className={`py-1 text-xs rounded-md ${
                   cell === value
-                    ? 'bg-brand-600 text-white font-bold'
+                    ? 'bg-brand-600 text-white font-semibold'
                     : cell === todayStr
-                      ? 'border border-brand-400 text-brand-700 font-semibold hover:bg-brand-50'
+                      ? 'border border-brand-400 text-brand-700 font-medium hover:bg-brand-50'
                       : 'text-slate-700 hover:bg-slate-100'
                 }`}
               >

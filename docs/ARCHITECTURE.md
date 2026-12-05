@@ -369,6 +369,10 @@ To make "Oggi a Tavola" (`TodayView.tsx`) a complete, high-information kitchen d
 - **Data loading**: if `selectedDate` is inside the loaded range, slots come from `calendarSlots`; otherwise `App.tsx` fetches `GET /api/v1/calendar?start_date=d&end_date=d` into `outsideDay` and refetches it whenever `calendarSlots` changes (every mutation handler refreshes it). Responses for a stale date are discarded. No backend or schema change.
 - The empty state reads "no meals for this day" when the selected day is not today.
 
+### 7.6 UI Design System (Slice S43)
+
+Visual rules live in `docs/UI_DESIGN.md`. Architecture-relevant points: the neutral ramp and font family are defined once in `frontend/tailwind.config.js` (Tailwind `slate` is overridden, so existing `slate-*` classes pick it up) and `frontend/src/index.css`; the font is the self-hosted npm package `@fontsource-variable/figtree` (no third-party request at runtime); `components/CompatibilityStatus.tsx` renders the compatibility state in Today's Table and the Meal Planner; `frontend/src/designRules.test.ts` scans the component sources and the i18n files for forbidden patterns. The compatibility messages returned by `services/compatibility.py` no longer carry emoji or exclamation marks.
+
 ## 11. Print Engine & Fridge Planner Architecture (`Issue #22`)
 
 The application incorporates a zero-dependency, native browser print engine designed for paper and PDF export:
@@ -380,6 +384,7 @@ The application incorporates a zero-dependency, native browser print engine desi
 - **Dynamic `@page` Orientation**:
   - `compact_h` and `Planner da Frigo` automatically configure `@page { size: A4 landscape; margin: 6mm; }`.
   - `compact_v` and `detailed` automatically configure `@page { size: A4 portrait; margin: 8mm; }`.
+- **Vertical grid always fits one page (S43)**: `compact_v` (current layout) gets the `print-fit-v` class. `printFit.ts#maxPrintLines` counts the lines of the busiest cell (dishes, attendance line, slot note) and passes it as `--print-lines`; the print CSS makes the page box a size container and shrinks dish/meta text (never below 8px) only when the 7 rows would not fit in `100cqh`. Other views are unchanged.
 - **Theme Palette & Visual Fidelity**:
   - Leverages `-webkit-print-color-adjust: exact` and `print-color-adjust: exact` in `frontend/src/index.css`.
   - Accurately renders dynamic CSS variables (`--color-brand-*`), course badges, member attendance pills, and category accents on printed paper.

@@ -146,6 +146,11 @@ Parallelism: S24, S26, S29 can run in parallel (different files). S25 touches `b
 - **Definition of Done**: fresh DB and a copy of a legacy DB both reach `head` with identical schema; S30 migration characterization tests converted to revision tests; rollback procedure written; a backup step precedes the first prod migration; Docker image tested end to end.
 - **Sec**: schema/privilege change in the DB startup path; review by `code-reviewer` and `security-engineer` (DB credentials handling).
 
+### S43 - UI polish (unslop) (GH #77)
+- **Scope**: frontend-only visual pass, no feature, layout order or API change: 12px minimum text, 400/500/600 weights, no uppercase tracked labels, 4px spacing grid, warm neutral ramp replacing `slate`, Figtree font, flat logo and no hue gradients, lucide icons instead of emoji/glyphs, calm copy (no `!`, no emoji, also in the backend compatibility messages), compatibility status dot, transitions limited to colors, navbar 48/56px.
+- **Definition of Done**: `designRules.test.ts` guards the rules; typecheck, lint baseline, frontend and backend tests, build pass; before/after screenshots on desktop and mobile; docs synced (`docs/UI_DESIGN.md`, ARCHITECTURE, PRD NFR-03, TEST_PLAN); manual print preview check by the user.
+- **Not in scope**: shared Button/Badge/Card components, dark theme, accessibility audit.
+
 ### S35 - User management I: identity model split and auth refactor (GH #5)
 - **Status**: BLOCKED: the questions below will be asked to the user just before coding starts (user decision 2026-11-21: too early now).
 - **AC from issue #5**: (1) an email and password can be entered for each family member; (2) a user can change their own password; (3) each family member authenticates with their own email/password and all users of the same household access the whole household's data.

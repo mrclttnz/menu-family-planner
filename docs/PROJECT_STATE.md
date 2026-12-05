@@ -31,6 +31,7 @@
 - **ADR-0001 (Alembic adoption)**: `docs/adr/0001-adopt-alembic-for-migrations.md` — `[Accepted; implemented in S34]`
 - **Deployment Runbook**: `docs/DEPLOYMENT_RUNBOOK.md` — `[Approved - Gate 7 (Ready)]`
 - **External Docker Runbook (QNAP & Docker Hub)**: `docs/DEPLOYMENT_DOCKER_EXTERNAL.md` — `[Production Ready]`
+- **UI Design Guidelines**: `docs/UI_DESIGN.md` — `[Created in S43; rules enforced by frontend/src/designRules.test.ts]`
 - **Delivery Plan**: `docs/DELIVERY_PLAN.md` — `[Approved - Gate B]`
 - **Onboarding Report**: `docs/ONBOARDING_REPORT.md` — `[Approved - Gate B]`
 - **Dynamic Work-Item Backlog**: GitHub Issues ([mrclttnz/menu-family-planner/issues](https://github.com/mrclttnz/menu-family-planner/issues)) — `[Active Backlog]`
@@ -84,6 +85,7 @@ S1–S23 were delivered before the per-slice gate columns existed: their Gate 4/
 | `S39` | `#6` | Recipe scraping from source URL | — | — | `—` | yes (SSRF) | `BLOCKED: needs spec` | `N/A` | `TODO` | `TODO` | `TODO` | `TODO` |
 | `S40` | `#14, #15` | Native Android / iOS apps | — | — | `—` | — | `OUT OF SCOPE (epic only)` | `N/A` | `TODO` | `TODO` | `TODO` | `TODO` |
 | `S42` | `#73` | Today's Table: day navigation (previous, next, date picker modal, today); frontend only | GH#73 (AC derived: prev/next day, calendar picker, back to today, days outside the loaded week load their own slots) | — | `S` | no | `IN REVIEW` | `N/A` | `DONE` | `DONE` | `PASS (10 frontend tests incl. 3 new, typecheck, lint baseline; manual browser check done by the user; docs synced)` | `APPROVE_WITH_NITS (docs blockers fixed; nits tracked as #75, #76)` |
+| `S43` | `#77` | UI polish (unslop): type scale, warm neutral ramp, Figtree font, flat logo, icons instead of emoji, calm copy, compatibility status dot, design-rules test; no feature or API change | UI design audit of 2026-12-05 | — | `M` | no | `IN REVIEW` | `N/A` | `DONE` | `DONE` | `PASS ( 219 backend, typecheck, lint baseline 20, build; 30 frontend tests, vertical print grid fit added; desktop + mobile screenshots compared before/after on demo data; manual print preview check done by the user 2026-12-05)` | `APPROVE_WITH_NITS (code-reviewer, 2026-12-05; must-fix accessible names of icon-only close buttons fixed; nits in backlog)` |
 
 ## Release Prerequisites
 Actions that must be done in an environment before (or during) the next release. Whoever introduces one adds a row in the same task (e.g. a production variable with no safe default, an external setup step, a one-off data migration, a secret to rotate). Gate 7 can't pass while a row for the target environment is `OPEN`.

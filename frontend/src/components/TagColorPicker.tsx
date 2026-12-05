@@ -82,17 +82,17 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 animate-in fade-in duration-150">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-sm border border-slate-200 overflow-hidden">
         {/* Header */}
         <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center space-x-2">
             <Palette className="w-4 h-4 text-brand-600" />
-            <h3 className="text-xs sm:text-sm font-bold text-slate-900">
+            <h3 className="text-xs sm:text-sm font-semibold text-slate-900">
               {tagName ? t('tags.color_for_tag', { tag: tagName }) : t('tags.select_color')}
             </h3>
           </div>
-          <button
+          <button aria-label={t('common.close')}
             type="button"
             onClick={onClose}
             className="text-slate-400 hover:text-slate-600 p-1 rounded-lg transition-colors cursor-pointer"
@@ -103,7 +103,7 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
 
         <div className="p-4 space-y-4">
           {/* Live Preview */}
-          <div className="flex items-center space-x-3 p-2.5 rounded-lg border border-slate-200 bg-slate-50/50">
+          <div className="flex items-center space-x-3 p-3 rounded-lg border border-slate-200 bg-slate-50/50">
             <div
               className="w-10 h-10 rounded-lg shadow-2xs border border-white/60 flex items-center justify-center flex-shrink-0"
               style={{ backgroundColor: selectedColor }}
@@ -111,11 +111,11 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
               <Check className="w-5 h-5 text-white drop-shadow-xs" />
             </div>
             <div className="flex-1 min-w-0">
-              <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
+              <span className="text-xs font-medium text-slate-500 block">
                 {t('tags.preview')}
               </span>
               <span
-                className="inline-block mt-0.5 px-2.5 py-0.5 rounded-full text-xs font-semibold text-white shadow-2xs truncate"
+                className="inline-block mt-0.5 px-3 py-0.5 rounded-full text-xs font-medium text-white shadow-2xs truncate"
                 style={{ backgroundColor: selectedColor }}
               >
                 {tagName || 'Tag Preview'}
@@ -125,7 +125,7 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
 
           {/* Preset Swatches */}
           <div>
-            <label className="text-[11px] font-semibold text-slate-700 block mb-1.5">
+            <label className="text-xs font-medium text-slate-700 block mb-2">
               {t('tags.preset_colors')}
             </label>
             <div className="grid grid-cols-6 gap-2">
@@ -137,12 +137,12 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
                     type="button"
                     onClick={() => handlePresetSelect(preset.hex)}
                     title={preset.name}
-                    className={`h-7 w-full rounded-md shadow-2xs transition-all relative flex items-center justify-center cursor-pointer ${
-                      isSelected ? 'ring-2 ring-brand-500 ring-offset-1 scale-105' : 'hover:scale-105'
+                    className={`h-7 w-full rounded-md shadow-2xs transition-colors relative flex items-center justify-center cursor-pointer ${
+                      isSelected ? 'ring-2 ring-brand-500 ring-offset-1' : ''
                     }`}
                     style={{ backgroundColor: preset.hex }}
                   >
-                    {isSelected && <Check className="w-3.5 h-3.5 text-white drop-shadow-xs" />}
+                    {isSelected && <Check className="w-4 h-4 text-white drop-shadow-xs" />}
                   </button>
                 )
               })}
@@ -151,7 +151,7 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
 
           {/* Custom Hex Code & Slider / Matrix Dialog */}
           <div className="space-y-2 pt-1 border-t border-slate-100">
-            <label className="text-[11px] font-semibold text-slate-700 block">
+            <label className="text-xs font-medium text-slate-700 block">
               {t('tags.custom_color_or_matrix')}
             </label>
             <div className="flex items-center space-x-2">
@@ -162,7 +162,7 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
                   onChange={handleHexChange}
                   maxLength={7}
                   placeholder="#16a34a"
-                  className={`w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border focus:outline-hidden ${
+                  className={`w-full px-3 py-2 text-xs font-mono rounded-lg border focus:outline-hidden ${
                     error
                       ? 'border-red-400 focus:ring-1 focus:ring-red-500'
                       : 'border-slate-300 focus:ring-1 focus:ring-brand-500'
@@ -173,10 +173,10 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
               {/* Native Matrix & Sliders Input trigger */}
               <label
                 title={t('tags.open_matrix_sliders')}
-                className="relative inline-flex items-center justify-center px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 cursor-pointer transition-colors shadow-2xs space-x-1"
+                className="relative inline-flex items-center justify-center px-3 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-xs font-medium text-slate-700 cursor-pointer transition-colors shadow-2xs space-x-1"
               >
-                <Palette className="w-3.5 h-3.5 text-slate-600" />
-                <span className="text-[11px]">{t('tags.matrix_picker')}</span>
+                <Palette className="w-4 h-4 text-slate-600" />
+                <span className="text-xs">{t('tags.matrix_picker')}</span>
                 <input
                   type="color"
                   value={selectedColor.startsWith('#') && selectedColor.length === 7 ? selectedColor : '#16a34a'}
@@ -185,7 +185,7 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
                 />
               </label>
             </div>
-            {error && <p className="text-[11px] text-red-500">{error}</p>}
+            {error && <p className="text-xs text-red-500">{error}</p>}
           </div>
 
           {/* Reset to UI Default */}
@@ -193,7 +193,7 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
             <button
               type="button"
               onClick={handleResetDefault}
-              className="inline-flex items-center space-x-1 text-[11px] text-slate-500 hover:text-brand-600 transition-colors cursor-pointer"
+              className="inline-flex items-center space-x-1 text-xs text-slate-500 hover:text-brand-600 transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" />
               <span>{t('tags.reset_to_default')}</span>
@@ -206,14 +206,14 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-200/60 rounded-lg transition-colors cursor-pointer"
+            className="px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-200/60 rounded-lg transition-colors cursor-pointer"
           >
             {t('common.cancel')}
           </button>
           <button
             type="button"
             onClick={handleApply}
-            className="px-3.5 py-1.5 text-xs font-semibold bg-brand-600 text-white hover:bg-brand-700 rounded-lg shadow-2xs transition-all cursor-pointer"
+            className="px-4 py-2 text-xs font-medium bg-brand-600 text-white hover:bg-brand-700 rounded-lg shadow-2xs transition-colors cursor-pointer"
           >
             {t('common.apply')}
           </button>

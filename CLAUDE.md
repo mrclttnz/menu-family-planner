@@ -30,6 +30,7 @@ Family meal-planning web app (dish catalog, per-member preferences, exception-ba
 - Tests are isolated by default: `tests/conftest.py` forces `DATABASE_URL` to a throwaway SQLite before importing `app.*` and migrates it to Alembic head (the app lifespan then only checks the schema version and seeds); it asserts the engine is the throwaway one. Keep that block above any `app` import.
 - Every query is scoped by household (anti-IDOR); Pydantic schemas use `extra="forbid"`.
 - Frontend tests: colocated `*.test.ts(x)` next to the source file; explicit `vitest` imports (no globals); `src/test/setup.ts` forces English and cleans up per test. Toolchain: vite 8, `@vitejs/plugin-react` 6, Vitest 5, `@testing-library/jest-dom` 8 (bumped together in S28; Vitest 5 is required to clear the vitest/tinypool advisories).
+- UI visual rules (type scale, neutral ramp, icons, copy) are in `docs/UI_DESIGN.md` and enforced by `frontend/src/designRules.test.ts`; no emoji, no `!`, no text below 12px.
 - UI strings go through i18n (`frontend/src/locales/{it,en}.json`), no hardcoded text.
 - Commits: Conventional Commits (`feat(scope): ...`), referencing the GitHub Issue `#ID`.
 

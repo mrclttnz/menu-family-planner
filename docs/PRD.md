@@ -221,6 +221,9 @@ Planning daily meals for a family is a recurring source of friction and mental e
 - Time-to-Interactive (TTI) < 1.0s on standard mobile 4G connections.
 - Instant calendar slot updates and filtering (<150ms UI response).
 
+### `NFR-03`: Visual Consistency & Readability (S43)
+- Text is never smaller than 12px on screen; hierarchy comes from size and color (weights 400/500, 600 for titles); one icon set, no emoji in the UI or in messages; one accent (the household theme color) on a warm neutral palette. Rules and verification in `docs/UI_DESIGN.md`.
+
 ### `NFR-02`: Reliability & Extensibility
 - Clean optimistic UI updates with automatic recovery if network drops.
 - Normalized relational design for configurable lookups (`course_types`, `dish_statuses`, `source_types`, `dish_course_types`, `dish_member_preferences`).

@@ -1,5 +1,6 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
+import '@fontsource-variable/figtree'
 import './i18n'
 import { initTheme } from './themeUtils'
 import App from './App.tsx'
