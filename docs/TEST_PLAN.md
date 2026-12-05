@@ -2,7 +2,7 @@
 ## Project: Menu Design
 
 > **Bottega Profile**: `forge` (MVP / Standard Application / Moderate-Risk)  
-> **Status**: Verified — 219 backend tests passing (S34) + 7 frontend tests; per-slice evidence in `docs/PROJECT_STATE.md`  
+> **Status**: Verified — 261 backend tests passing (S44) + 96 frontend tests (S31); per-slice evidence in `docs/PROJECT_STATE.md`  
 > **Author**: Bottega QA Engineer (`qa-engineer`)
 
 ---
@@ -50,6 +50,8 @@ The testing strategy ensures high test confidence without brittle mocks:
 | **`US-22` Prevent Duplicate Dish Name (`S17` / Issue #17)** | `backend/tests/test_dishes_and_preferences.py`, `frontend/` build | Case-insensitive and trimmed duplicate rejection on creation (400) and title rename (400); identical title allowed across different households (multi-tenant isolation); client-side instant validation on both catalog modal and quick create form. | **PASS** |
 | **`QF-4` Frontend test harness (`S27` / Issue #27)** | `frontend/src/dateUtils.test.ts`, `frontend/src/components/TagColorPicker.test.tsx` | Vitest + React Testing Library + jsdom run by `npm test` locally and in CI; smoke tests: pure util (date range/format) and i18n-rendered component (language switch, localized validation error). Characterization coverage follows in S31. | **PASS** |
 | **`US-04` AC7 Today's Table day navigation (`S42` / Issue #73)** | `frontend/src/components/DatePickerModal.test.tsx`; manual browser check | Previous/next day, picker selection and month navigation, "Today" button disabled on today, empty-state text for other days; month grid padding. Outside-week loading in `App.tsx` verified manually only (no automated test, see backlog). | **PASS** |
+| **`TG-4` Frontend util characterization (`S31` / Issue #31)** | `frontend/src/{dateUtils,themeUtils,errorUtils,taxonomyUtils}.test.ts` | Pins current behavior, no production change. Dates: Monday/Saturday/Sunday/"today" week starts, month/year/DST edges, locale mapping. Theme: hex normalization and fallback, RGB/HSL conversions, 10-shade ramp anchored at 600, CSS variables and localStorage persistence. Errors: Pydantic item and API error mapping, status fallbacks, IT and EN. Taxonomies: localized names with fallback to the stored name, compatibility message by status. Quirk pinned: with a light base color (default `#4884e5`) shade 600 is lighter than 500, so the ramp is not monotonic. | **PASS** |
+| **`TG-5` i18n parity and print engine characterization (`S31` / Issue #31)** | `frontend/src/locales.test.ts`, `frontend/src/components/CalendarView.print.test.tsx` | IT/EN same keys, no empty values, same `{{placeholders}}`, 20+ print keys, fallback to `it`. Print (before the S32 refactor): header (title, household, range, view badge), `@page` size/height per view, text scale classes, `--print-lines`, print modal (layout, text size, `window.print` after 150 ms), fridge planner (7 day boxes + notes box with 5 lines, dishes, assigned members, slot notes, attendance summary, empty slots, long titles, meal order). Not covered: real print geometry (manual preview). | **PASS** (manual print preview is part of the S32 DoD) |
 | **`UI-2` Print: vertical grid on one page (`S43` / Issue #77)** | `frontend/src/printFit.test.ts`; manual print preview | `maxPrintLines` (minimum 3, dishes + attendance line + note). Print geometry measured in headless Chromium at A4 (3 meal types, 4 dishes and a note per cell, all three font sizes): table height 1076px on a 1077px page box (was 1128-1327px before the fit). | **PASS** (print preview checked by the user 2026-12-05) |
 | **`UI-1` UI design rules (`S43` / Issue #77)** | `frontend/src/designRules.test.ts`, `frontend/src/components/CompatibilityStatus.test.tsx`, `backend/tests/test_calendar_and_attendance.py` | Every icon-only X button has an accessible name (aria-label or title); component sources contain no text below 12px, hue gradients, `transition-all`, backdrop blur, uppercase/tracked labels, bold/italic, off-grid half-step spacing, hover scale, text-glyph icons or emoji (print variants excluded); i18n files (IT/EN) contain no emoji and no `!`; compatibility indicator renders each state with a decorative dot; backend compatibility messages carry no emoji or `!`. Manual: desktop/mobile screenshots, print preview of the Meal Plan. | **PASS** (manual print check done by the user 2026-12-05) |
 | **`NPM-AUDIT` Frontend toolchain upgrade (`S28` / Issue #28)** | `frontend/` lint, typecheck, `npm test`, build, `npm audit`, Docker build | vite 8 / vitest 5 upgrade: `npm audit` 0 vulnerabilities, 7 frontend tests pass, production build and Docker image build OK, CI audit step enforcing. Manual browser check of print/theme/i18n done by the user on 2026-11-22: OK. | **PASS** |
@@ -125,7 +127,7 @@ Production code untouched: the diff of S30 is limited to `backend/tests/` and do
 
 ### S43 Evidence (2026-12-05)
 ```text
-cd frontend && npm test            -> 27 passed (10 before S43)
+cd frontend && npm test            -> 96 passed (S31; 30 before)
 cd frontend && npm run typecheck   -> OK;  npm run lint -> 0 errors, 20 warnings (baseline)
 cd frontend && npm run build       -> OK
 cd backend  && pytest -q           -> 219 passed;  ruff check . -> All checks passed
