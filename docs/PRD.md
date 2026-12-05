@@ -153,6 +153,7 @@ Planning daily meals for a family is a recurring source of friction and mental e
   4. **Edge Case**: *Given* all members marked away for a meal, *Then* the slot indicates "Nessun commensale previsto" (0 commensali).
   5. **Planner Matrix Attendance Indicator (Issue #8 / Slice S11)**: *Given* horizontal (`compact_h`) or vertical (`compact_v`) matrix views, *When* viewing meal cells, *Then* a concise attendance indicator is displayed in the bottom-left corner with a static `Users` icon. If all members are present, only the icon is displayed; if present < absent, text displays `"solo {names}"`; if absent $\le$ present, text displays `"no {names}"`. In detailed view, the indicator replaces the static `"X a tavola"` badge in the slot header.
   6. **Planner Attendance Modal Dialog**: *Given* any planner view, *When* clicking the attendance indicator icon or text, *Then* a modal dialog opens displaying all household members as interactive pills matching `TodayView` styling. Users can toggle attendance in a local draft, observe live summary preview text, and choose to "Salva" (persisting changes via API and refreshing calendar compatibility alerts) or "Annulla" (discarding draft edits without network requests).
+  7. **Today's Table Day Navigation (Issue #73 / Slice S42)**: *Given* the "Oggi a Tavola" page, *When* using previous / next day, the date picker (modal calendar) or "Oggi", *Then* the page shows the meals of the chosen day (even outside the week loaded in the planner, without changing the planner's week) and all edits (attendance, dishes, notes) keep working on that day. *(Criteria derived by the team: the issue had none.)*
 
 ### `US-05`: Smart Meal Schedule Calendar & Preference-Attendance Compatibility
 - **Story**: As a meal planner, I want to assign dishes to meal slots and be alerted if someone present dislikes the dish, while freely cooking it when they are away, so that mealtime avoids complaints.
@@ -219,6 +220,9 @@ Planning daily meals for a family is a recurring source of friction and mental e
 ### `NFR-01`: Performance & Usability
 - Time-to-Interactive (TTI) < 1.0s on standard mobile 4G connections.
 - Instant calendar slot updates and filtering (<150ms UI response).
+
+### `NFR-03`: Visual Consistency & Readability (S43)
+- Text is never smaller than 12px on screen; hierarchy comes from size and color (weights 400/500, 600 for titles); one icon set, no emoji in the UI or in messages; one accent (the household theme color) on a warm neutral palette. Rules and verification in `docs/UI_DESIGN.md`.
 
 ### `NFR-02`: Reliability & Extensibility
 - Clean optimistic UI updates with automatic recovery if network drops.

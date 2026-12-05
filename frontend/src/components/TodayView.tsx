@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MealSlot, Member, Dish, CourseType, DishStatus, SourceType, Tag, DishPayload } from '../types'
+import { CompatibilityStatus } from './CompatibilityStatus'
 import {
   getLocalizedMealTypeName,
   getLocalizedCompatibilityMessage,
@@ -8,12 +9,11 @@ import {
   getLocalizedStatusName,
   getLocalizedSourceName,
 } from '../taxonomyUtils'
+import { formatDate, parseDate } from '../dateUtils'
+import { DatePickerModal } from './DatePickerModal'
 import { DishModal } from './DishModal'
 import { EditSlotDishModal } from './EditSlotDishModal'
 import {
-  AlertTriangle,
-  Star,
-  CheckCircle,
   Plus,
   Users,
   UserX,
@@ -24,6 +24,9 @@ import {
   ThumbsUp,
   ThumbsDown,
   Pencil,
+  ChevronLeft,
+  ChevronRight,
+  CalendarDays,
   FileText,
   Trash2,
   Book,
@@ -32,6 +35,9 @@ import {
 
 interface TodayViewProps {
   slots: MealSlot[]
+  selectedDate: string // YYYY-MM-DD
+  todayStr: string
+  onSelectedDateChange: (date: string) => void
   members: Member[]
   dishes?: Dish[]
   statuses?: DishStatus[]
@@ -53,6 +59,9 @@ interface TodayViewProps {
 
 export const TodayView: React.FC<TodayViewProps> = ({
   slots,
+  selectedDate,
+  todayStr,
+  onSelectedDateChange,
   members,
   dishes = [],
   statuses = [],
@@ -74,6 +83,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
   const { t, i18n } = useTranslation()
   const [activeNoteDishId, setActiveNoteDishId] = useState<{ slotId: number; dishId: number } | null>(null)
   const [noteText, setNoteText] = useState('')
+  const [pickerOpen, setPickerOpen] = useState(false)
 
   // Slot notes edit state
   const [editingSlotId, setEditingSlotId] = useState<number | null>(null)
@@ -141,7 +151,14 @@ export const TodayView: React.FC<TodayViewProps> = ({
     weekday: 'long',
     day: 'numeric',
     month: 'long',
-  }).format(new Date())
+  }).format(parseDate(selectedDate))
+  const isToday = selectedDate === todayStr
+
+  const shiftDay = (delta: number) => {
+    const d = parseDate(selectedDate)
+    d.setDate(d.getDate() + delta)
+    onSelectedDateChange(formatDate(d))
+  }
 
   const handleSaveNote = (slotId: number, dishId: number) => {
     if (!noteText.trim()) return
@@ -153,25 +170,73 @@ export const TodayView: React.FC<TodayViewProps> = ({
   return (
     <div className="space-y-2 pb-6 md:pb-3">
       {/* Header Banner (G002: super compact) */}
-      <div className="bg-gradient-to-r from-brand-600 to-brand-800 text-white rounded-lg px-3 py-1.5 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+      <div className="bg-white border border-slate-200 rounded-lg px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
         <div>
-          <div className="flex items-center space-x-1 text-brand-100 text-[10px] font-semibold uppercase tracking-wider">
+          <div className="flex items-center space-x-1 text-slate-500 text-xs">
             <Clock className="w-3 h-3" />
             <span>{t('today.banner_title')}</span>
           </div>
-          <h1 className="text-sm sm:text-base font-bold capitalize leading-tight">
+          <h1 className="text-base sm:text-lg font-semibold text-slate-900 capitalize leading-tight">
             {todayFormatted}
           </h1>
         </div>
-        <p className="text-[11px] text-brand-100">
+        <p className="text-xs text-slate-500">
           {t('today.banner_subtitle')}
         </p>
       </div>
 
+      {/* Day navigation: previous, next, date picker, today */}
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => shiftDay(-1)}
+          aria-label={t('today.prev_day')}
+          className="flex items-center px-2 py-1 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => shiftDay(1)}
+          aria-label={t('today.next_day')}
+          className="flex items-center px-2 py-1 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setPickerOpen(true)}
+          aria-label={t('today.pick_date')}
+          className="flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
+        >
+          <CalendarDays className="w-4 h-4" />
+          <span>{selectedDate}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onSelectedDateChange(todayStr)}
+          disabled={isToday}
+          className="px-2 py-1 rounded-md border border-brand-200 bg-white text-xs font-medium text-brand-700 hover:bg-brand-50 disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          {t('today.go_today')}
+        </button>
+      </div>
+      {pickerOpen && (
+        <DatePickerModal
+          value={selectedDate}
+          todayStr={todayStr}
+          onSelect={(d) => {
+            onSelectedDateChange(d)
+            setPickerOpen(false)
+          }}
+          onClose={() => setPickerOpen(false)}
+        />
+      )}
+
       {/* Meals Grid */}
       {slots.length === 0 ? (
         <div className="bg-white rounded-lg p-5 text-center border border-slate-200">
-          <p className="text-slate-500 text-xs">{t('today.no_meals')}</p>
+          <p className="text-slate-500 text-xs">{isToday ? t('today.no_meals') : t('today.no_meals_day')}</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
@@ -183,12 +248,12 @@ export const TodayView: React.FC<TodayViewProps> = ({
                 className="bg-white rounded-lg border border-slate-200 shadow-2xs overflow-hidden flex flex-col justify-between"
               >
                 {/* Slot Header */}
-                <div className="px-3 py-1.5 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between">
+                <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between">
                   <div className="flex items-center space-x-2">
-                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-brand-100 text-brand-800">
+                    <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-brand-100 text-brand-800">
                       {getLocalizedMealTypeName(slot.meal_type, t)}
                     </span>
-                    <span className="flex items-center text-[11px] font-medium text-slate-500">
+                    <span className="flex items-center text-xs font-medium text-slate-500">
                       <Users className="w-3 h-3 mr-1" />
                       {slot.attendee_count} {t('today.at_table')}
                     </span>
@@ -196,7 +261,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
                   <button
                     onClick={() => onAssignDish(slot.id)}
-                    className="flex items-center space-x-1 text-[11px] font-semibold text-brand-600 hover:text-brand-700 bg-white border border-brand-200 hover:border-brand-300 px-2 py-0.5 rounded shadow-2xs transition-colors"
+                    className="flex items-center space-x-1 text-xs font-medium text-brand-600 hover:text-brand-700 bg-white border border-brand-200 hover:border-brand-300 px-2 py-0.5 rounded-md shadow-2xs transition-colors"
                   >
                     <Plus className="w-3 h-3" />
                     <span>{t('today.add_dish')}</span>
@@ -204,9 +269,9 @@ export const TodayView: React.FC<TodayViewProps> = ({
                 </div>
 
                 {/* Diners Attendance Pills (Exception-based) & Slot Note Trigger */}
-                <div className="px-3 py-1.5 bg-slate-50/40 border-b border-slate-100 flex items-center justify-between flex-wrap gap-1.5">
+                <div className="px-3 py-2 bg-slate-50/40 border-b border-slate-100 flex items-center justify-between flex-wrap gap-2">
                   <div className="flex items-center space-x-2 flex-wrap gap-y-1">
-                    <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider flex-shrink-0">
+                    <span className="text-xs font-medium text-slate-400 flex-shrink-0">
                       {t('today.attendance')}
                     </span>
                     <div className="flex flex-wrap gap-1">
@@ -216,19 +281,19 @@ export const TodayView: React.FC<TodayViewProps> = ({
                           <button
                             key={m.id}
                             onClick={() => onToggleAttendance(slot.id, m.id, isAbsent)}
-                            className={`flex items-center space-x-1 px-1.5 py-0.2 rounded-full text-[10px] font-medium transition-all ${
+                            className={`flex items-center space-x-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
                               !isAbsent
                                 ? 'bg-brand-50 text-brand-800 border border-brand-200 hover:bg-brand-100'
                                 : 'bg-slate-100 text-slate-400 line-through border border-dashed border-slate-300'
                             }`}
                           >
                             <span
-                              className="w-1.5 h-1.5 rounded-full"
+                              className="w-2 h-2 rounded-full"
                               style={{ backgroundColor: m.avatar_color || '#3B82F6' }}
                             />
                             <span>{m.name}</span>
                             {isAbsent ? (
-                              <UserX className="w-2.5 h-2.5 text-slate-400" />
+                              <UserX className="w-3 h-3 text-slate-400" />
                             ) : null}
                           </button>
                         )
@@ -240,10 +305,10 @@ export const TodayView: React.FC<TodayViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleStartEditSlotNote(slot.id, '')}
-                      className="flex items-center space-x-1 text-[10px] font-medium text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200/80 px-2 py-0.5 rounded transition-colors cursor-pointer"
+                      className="flex items-center space-x-1 text-xs font-medium text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200/80 px-2 py-0.5 rounded-md transition-colors cursor-pointer"
                       title={t('today.slot_notes_placeholder')}
                     >
-                      <FileText className="w-2.5 h-2.5" />
+                      <FileText className="w-3 h-3" />
                       <span>{t('today.add_slot_note')}</span>
                     </button>
                   )}
@@ -251,15 +316,15 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
                 {/* Meal Slot Note Editor or Display */}
                 {editingSlotId === slot.id ? (
-                  <div className="px-3 py-1.5 bg-amber-50/80 border-b border-amber-200 flex items-center space-x-1.5 text-xs">
-                    <FileText className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <div className="px-3 py-2 bg-amber-50/80 border-b border-amber-200 flex items-center space-x-2 text-xs">
+                    <FileText className="w-4 h-4 text-amber-600 shrink-0" />
                     <input
                       type="text"
                       autoFocus
                       value={slotNoteText}
                       onChange={(e) => setSlotNoteText(e.target.value)}
                       placeholder={t('today.slot_notes_placeholder')}
-                      className="flex-1 px-2 py-0.5 text-xs rounded border border-amber-300 focus:outline-none focus:ring-1 focus:ring-brand-500 bg-white"
+                      className="flex-1 px-2 py-0.5 text-xs rounded-md border border-amber-300 focus:outline-none focus:ring-1 focus:ring-brand-500 bg-white"
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault()
@@ -272,25 +337,25 @@ export const TodayView: React.FC<TodayViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleSaveSlotNote(slot.id)}
-                      className="px-2 py-0.5 bg-amber-600 hover:bg-amber-700 text-white font-medium text-[11px] rounded transition-colors cursor-pointer"
+                      className="px-2 py-0.5 bg-amber-600 hover:bg-amber-700 text-white font-medium text-xs rounded-md transition-colors cursor-pointer"
                     >
                       {t('today.save')}
                     </button>
-                    <button
+                    <button aria-label={t('common.close')}
                       type="button"
                       onClick={() => setEditingSlotId(null)}
-                      className="px-1.5 py-0.5 text-slate-500 hover:bg-slate-200/60 text-[11px] rounded cursor-pointer"
+                      className="px-2 py-0.5 text-slate-500 hover:bg-slate-200/60 text-xs rounded-md cursor-pointer"
                     >
-                      ✕
+                      <X className="w-4 h-4" />
                     </button>
                   </div>
                 ) : slot.notes ? (
-                  <div className="px-3 py-1.5 bg-amber-50/70 border-b border-amber-200/70 flex items-start justify-between text-xs text-amber-950">
-                    <div className="flex items-start space-x-1.5 flex-1 min-w-0">
-                      <FileText className="w-3.5 h-3.5 text-amber-600 mt-0.5 shrink-0" />
-                      <div className="text-[11px] leading-snug break-words">
-                        <span className="font-semibold text-amber-900 mr-1">{t('today.slot_notes_title')}:</span>
-                        <span className="italic">{slot.notes}</span>
+                  <div className="px-3 py-2 bg-amber-50/70 border-b border-amber-200/70 flex items-start justify-between text-xs text-amber-950">
+                    <div className="flex items-start space-x-2 flex-1 min-w-0">
+                      <FileText className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
+                      <div className="text-xs leading-snug break-words">
+                        <span className="font-medium text-amber-900 mr-1">{t('today.slot_notes_title')}:</span>
+                        <span className="">{slot.notes}</span>
                       </div>
                     </div>
                     {onUpdateSlotNotes && (
@@ -299,7 +364,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                           type="button"
                           onClick={() => handleStartEditSlotNote(slot.id, slot.notes)}
                           title={t('today.edit_slot_note')}
-                          className="p-1 text-amber-700 hover:text-amber-900 hover:bg-amber-100 rounded transition-colors cursor-pointer"
+                          className="p-1 text-amber-700 hover:text-amber-900 hover:bg-amber-100 rounded-md transition-colors cursor-pointer"
                         >
                           <Pencil className="w-3 h-3" />
                         </button>
@@ -307,7 +372,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                           type="button"
                           onClick={() => handleDeleteSlotNote(slot.id)}
                           title={t('today.delete_slot_note')}
-                          className="p-1 text-amber-700 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors cursor-pointer"
+                          className="p-1 text-amber-700 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
@@ -317,7 +382,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                 ) : null}
 
                 {/* Dishes in this Slot */}
-                <div className="p-2.5 space-y-2 flex-1">
+                <div className="p-3 space-y-2 flex-1">
                   {slot.dishes.length === 0 ? (
                     <div className="text-center py-4 text-slate-400 text-xs">
                       {t('today.no_dishes')}
@@ -338,24 +403,24 @@ export const TodayView: React.FC<TodayViewProps> = ({
                       return (
                         <div
                           key={dishAssign.id}
-                          className="p-2.5 rounded-md border border-slate-200/80 hover:border-slate-300 bg-white transition-all space-y-2 text-xs"
+                          className="p-3 rounded-md border border-slate-200/80 hover:border-slate-300 bg-white transition-colors space-y-2 text-xs"
                         >
                           <div className="flex items-start justify-between">
                             <div className="space-y-1 flex-1 min-w-0 pr-1">
-                              <div className="flex items-center space-x-1.5 flex-wrap">
-                                <h4 className="font-semibold text-slate-900 text-xs sm:text-sm">
+                              <div className="flex items-center space-x-2 flex-wrap">
+                                <h4 className="font-medium text-slate-900 text-xs sm:text-sm">
                                   {dishAssign.dish_title}
                                 </h4>
                                 {/* P002: Badge for alternative dish */}
                                 {hasAssignedMembers && (
-                                  <span className="text-[9px] font-medium bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.2 rounded">
+                                  <span className="text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-md">
                                     {t('today.alternative_for')}{' '}
                                     {assignedMembersList.map((m) => m.name).join(', ')}
                                   </span>
                                 )}
                               </div>
                               {dishAssign.notes && (
-                                <p className="text-[10px] text-slate-500 italic">
+                                <p className="text-xs text-slate-500">
                                   {dishAssign.notes}
                                 </p>
                               )}
@@ -365,14 +430,14 @@ export const TodayView: React.FC<TodayViewProps> = ({
                                 {fullDish?.courses && fullDish.courses.map((c) => (
                                   <span
                                     key={c.id}
-                                    className="text-[9px] font-medium bg-slate-100 text-slate-700 px-1.5 py-0.2 rounded"
+                                    className="text-xs font-medium bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md"
                                   >
                                     {getLocalizedCourseName(c.name, t)}
                                   </span>
                                 ))}
                                 {fullDish?.status && (
                                   <span
-                                    className="text-[9px] font-semibold px-1.5 py-0.2 rounded-full border"
+                                    className="text-xs font-medium px-2 py-0.5 rounded-full border"
                                     style={{
                                       borderColor: fullDish.status.color || '#94a3b8',
                                       backgroundColor: `${fullDish.status.color || '#94a3b8'}15`,
@@ -385,7 +450,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                                 {fullDish?.tags && fullDish.tags.map((tg) => (
                                   <span
                                     key={tg.id || tg.name}
-                                    className="text-[9px] font-semibold text-white px-1.5 py-0.2 rounded-full shadow-2xs"
+                                    className="text-xs font-medium text-white px-2 py-0.5 rounded-full shadow-2xs"
                                     style={{ backgroundColor: tg.color || '#16a34a' }}
                                   >
                                     {tg.name}
@@ -399,50 +464,50 @@ export const TodayView: React.FC<TodayViewProps> = ({
                                 type="button"
                                 onClick={() => handleOpenEditSlotDishModal(slot, dishAssign)}
                                 title={t('calendar.edit_dish_assignment_tooltip')}
-                                className="p-1 text-slate-400 hover:text-brand-600 hover:bg-slate-100 rounded transition-colors cursor-pointer"
+                                className="p-1 text-slate-400 hover:text-brand-600 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
                               >
-                                <Users className="w-3.5 h-3.5" />
+                                <Users className="w-4 h-4" />
                               </button>
                               {/* Pulsante 2: Visualizza / Modifica Dettagli Piatto */}
                               <button
                                 type="button"
                                 onClick={() => handleOpenDishDetail(dishAssign.dish_id)}
                                 title={t('calendar.view_edit_dish_tooltip')}
-                                className="p-1 text-slate-400 hover:text-brand-600 hover:bg-slate-100 rounded transition-colors cursor-pointer"
+                                className="p-1 text-slate-400 hover:text-brand-600 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
                               >
-                                <Pencil className="w-3.5 h-3.5" />
+                                <Pencil className="w-4 h-4" />
                               </button>
                               {/* Rimuovi piatto */}
-                              <button
+                              <button aria-label={t('common.close')}
                                 type="button"
                                 onClick={() => onRemoveDish(slot.id, dishAssign.dish_id)}
-                                className="p-1 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded transition-colors cursor-pointer"
+                                className="p-1 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
                                 title={t('today.remove_dish_title')}
                               >
-                                <X className="w-3.5 h-3.5" />
+                                <X className="w-4 h-4" />
                               </button>
                             </div>
                           </div>
 
                           {/* Dish Description from Catalog */}
                           {fullDish?.description && (
-                            <div className="p-1.5 rounded bg-slate-50 border border-slate-100 text-slate-700 text-[11px] leading-relaxed">
+                            <div className="p-2 rounded-md bg-slate-50 border border-slate-100 text-slate-700 text-xs leading-relaxed">
                               <p className="whitespace-pre-wrap">{fullDish.description}</p>
                             </div>
                           )}
 
                           {/* Permanent Dish Recipe Notes from Catalog */}
                           {fullDish?.notes && (
-                            <div className="p-1.5 rounded bg-amber-50/50 border border-amber-200/60 text-amber-900 text-[11px] leading-relaxed">
-                              <p className="italic whitespace-pre-wrap">{fullDish.notes}</p>
+                            <div className="p-2 rounded-md bg-amber-50/50 border border-amber-200/60 text-amber-900 text-xs leading-relaxed">
+                              <p className=" whitespace-pre-wrap">{fullDish.notes}</p>
                             </div>
                           )}
 
                           {/* Recipe Source Link / Reference */}
                           {fullDish?.source && (fullDish.source.source_reference || fullDish.source.source_url) && (
-                            <div className="p-1.5 rounded bg-slate-50 border border-slate-200/70 flex items-center justify-between text-xs text-slate-600">
-                              <div className="flex items-center space-x-1.5 truncate text-[11px]">
-                                <Book className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                            <div className="p-2 rounded-md bg-slate-50 border border-slate-200/70 flex items-center justify-between text-xs text-slate-600">
+                              <div className="flex items-center space-x-2 truncate text-xs">
+                                <Book className="w-4 h-4 text-slate-400 flex-shrink-0" />
                                 <span className="font-medium text-slate-700">{t('today.recipe_source')}:</span>
                                 <span className="truncate">
                                   {fullDish.source.source_reference || (fullDish.source.source_type_name ? getLocalizedSourceName(fullDish.source.source_type_name, t) : '')}
@@ -453,10 +518,10 @@ export const TodayView: React.FC<TodayViewProps> = ({
                                   href={fullDish.source.source_url}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="flex items-center space-x-0.5 text-brand-600 hover:text-brand-700 font-semibold ml-1.5 flex-shrink-0 text-[11px]"
+                                  className="flex items-center space-x-0.5 text-brand-600 hover:text-brand-700 font-medium ml-2 flex-shrink-0 text-xs"
                                 >
                                   <span>{t('today.recipe_link')}</span>
-                                  <ExternalLink className="w-2.5 h-2.5" />
+                                  <ExternalLink className="w-3 h-3" />
                                 </a>
                               )}
                             </div>
@@ -464,8 +529,8 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
                           {/* Family Preferences Summary */}
                           {fullDish?.preferences && fullDish.preferences.length > 0 && (
-                            <div className="flex items-center space-x-1.5 flex-wrap text-[10px] text-slate-500 pt-0.5">
-                              <span className="font-semibold text-slate-600 uppercase tracking-wider text-[9px]">
+                            <div className="flex items-center space-x-2 flex-wrap text-xs text-slate-500 pt-0.5">
+                              <span className="font-medium text-slate-600 text-xs">
                                 {t('today.family_preferences')}:
                               </span>
                               <div className="flex flex-wrap gap-1">
@@ -475,7 +540,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                                   return (
                                     <span
                                       key={p.member_id}
-                                      className={`inline-flex items-center space-x-1 px-1.5 py-0.2 rounded border text-[10px] ${
+                                      className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded-md border text-xs ${
                                         isFav
                                           ? 'bg-sky-50 text-sky-800 border-sky-200'
                                           : isDis
@@ -484,13 +549,13 @@ export const TodayView: React.FC<TodayViewProps> = ({
                                       }`}
                                     >
                                       <span
-                                        className="w-1.5 h-1.5 rounded-full"
+                                        className="w-2 h-2 rounded-full"
                                         style={{ backgroundColor: p.avatar_color || '#3B82F6' }}
                                       />
                                       <span>{p.member_name}</span>
-                                      {isFav && <span className="font-bold text-sky-600">👍</span>}
-                                      {isDis && <span className="font-bold text-rose-600">👎</span>}
-                                      {!isFav && !isDis && <span className="text-slate-400">😐</span>}
+                                      {isFav && <ThumbsUp className="w-3 h-3 text-sky-600" role="img" aria-label={t('dishes.legend_like')} />}
+                                      {isDis && <ThumbsDown className="w-3 h-3 text-rose-600" role="img" aria-label={t('dishes.legend_dislike')} />}
+                                      {!isFav && !isDis && <Meh className="w-3 h-3 text-slate-400" role="img" aria-label={t('dishes.legend_neutral')} />}
                                     </span>
                                   )
                                 })}
@@ -500,37 +565,28 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
                           {/* Smart Compatibility Alert */}
                           {comp.status === 'warning' && (
-                            <div className="flex items-center space-x-1 p-1 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[11px]">
-                              <AlertTriangle className="w-3 h-3 flex-shrink-0 text-amber-600" />
-                              <span className="font-medium">{getLocalizedCompatibilityMessage(comp, t)}</span>
-                            </div>
-                          )}
+<CompatibilityStatus status="warning" message={getLocalizedCompatibilityMessage(comp, t)} />
+)}
 
                           {comp.status === 'hit' && (
-                            <div className="flex items-center space-x-1 p-1 rounded bg-pink-50 border border-pink-200 text-pink-800 text-[11px]">
-                              <Star className="w-3 h-3 flex-shrink-0 text-pink-600 fill-pink-500" />
-                              <span className="font-medium">{getLocalizedCompatibilityMessage(comp, t)}</span>
-                            </div>
-                          )}
+<CompatibilityStatus status="hit" message={getLocalizedCompatibilityMessage(comp, t)} />
+)}
 
                           {comp.status === 'ok' && !comp.is_conflict && (
-                            <div className="flex items-center space-x-1 text-emerald-700 text-[10px]">
-                              <CheckCircle className="w-2.5 h-2.5" />
-                              <span>{t('today.all_ok_compatibility')}</span>
-                            </div>
-                          )}
+<CompatibilityStatus status="ok" message={t('today.all_ok_compatibility')} />
+)}
 
                           {/* J002 / J003: Valutazione facoltativa per questo specifico pasto */}
-                          <div className="pt-1.5 border-t border-slate-100 space-y-1">
+                          <div className="pt-2 border-t border-slate-100 space-y-1">
                             <div className="flex items-center justify-between">
-                              <span className="text-[10px] font-bold text-slate-700 uppercase tracking-wider block">
+                              <span className="text-xs font-semibold text-slate-700 block">
                                 {t('today.meal_rating')}
                               </span>
-                              <span className="text-[9px] text-slate-400">
+                              <span className="text-xs text-slate-400">
                                 {t('today.meal_rating_sub')}
                               </span>
                             </div>
-                            <div className="flex flex-wrap gap-1.5">
+                            <div className="flex flex-wrap gap-2">
                               {members.map((m) => {
                                 const mealRatingObj = dishAssign.ratings?.find((r) => r.member_id === m.id)
                                 const currentMealRating = mealRatingObj?.rating
@@ -549,7 +605,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                                 return (
                                   <div
                                     key={m.id}
-                                    className={`flex items-center space-x-1.5 px-2 py-0.5 rounded text-[11px] border transition-colors ${
+                                    className={`flex items-center space-x-2 px-2 py-0.5 rounded-md text-xs border transition-colors ${
                                       isThumbsDown
                                         ? 'bg-rose-50/70 border-rose-200 ring-1 ring-rose-100'
                                         : isThumbsUp
@@ -563,46 +619,46 @@ export const TodayView: React.FC<TodayViewProps> = ({
                                       className="w-2 h-2 rounded-full flex-shrink-0"
                                       style={{ backgroundColor: m.avatar_color || '#3B82F6' }}
                                     />
-                                    <span className="font-medium text-slate-800 text-[10px]">{m.name}:</span>
+                                    <span className="font-medium text-slate-800 text-xs">{m.name}:</span>
 
                                     {/* 3 State Toggle Buttons */}
-                                    <div className="flex items-center rounded border border-slate-200 overflow-hidden bg-white">
-                                      {/* Piace (👍 - Blu sfumato) */}
+                                    <div className="flex items-center rounded-md border border-slate-200 overflow-hidden bg-white">
+                                      {/* Piace (like - Blu sfumato) */}
                                       <button
                                         type="button"
                                         onClick={() => handleToggleRating('thumbs_up')}
                                         title={t('today.rating_liked_title', { name: m.name })}
-                                        className={`px-1.5 py-0.5 flex items-center transition-all text-[10px] ${
+                                        className={`px-2 py-0.5 flex items-center transition-colors text-xs ${
                                           isThumbsUp
-                                            ? 'bg-sky-500 text-white font-bold ring-1 ring-sky-500'
+                                            ? 'bg-sky-500 text-white font-semibold ring-1 ring-sky-500'
                                             : 'text-slate-400 hover:text-sky-600 hover:bg-sky-50'
                                         }`}
                                       >
                                         <ThumbsUp className="w-3 h-3" />
                                       </button>
 
-                                      {/* Neutro (😐 - Verde) */}
+                                      {/* Neutro (neutral - Verde) */}
                                       <button
                                         type="button"
                                         onClick={() => handleToggleRating('neutral')}
                                         title={t('today.rating_neutral_title', { name: m.name })}
-                                        className={`px-1.5 py-0.5 flex items-center transition-all text-[10px] ${
+                                        className={`px-2 py-0.5 flex items-center transition-colors text-xs ${
                                           isNeutral
-                                            ? 'bg-emerald-600 text-white font-bold ring-1 ring-emerald-600'
+                                            ? 'bg-emerald-600 text-white font-semibold ring-1 ring-emerald-600'
                                             : 'text-slate-400 hover:text-emerald-700 hover:bg-emerald-50'
                                         }`}
                                       >
                                         <Meh className="w-3 h-3" />
                                       </button>
 
-                                      {/* Non piace (👎 - Rosso sfumato) */}
+                                      {/* Non piace (dislike - Rosso sfumato) */}
                                       <button
                                         type="button"
                                         onClick={() => handleToggleRating('thumbs_down')}
                                         title={t('today.rating_disliked_title', { name: m.name })}
-                                        className={`px-1.5 py-0.5 flex items-center transition-all text-[10px] ${
+                                        className={`px-2 py-0.5 flex items-center transition-colors text-xs ${
                                           isThumbsDown
-                                            ? 'bg-rose-400 text-white font-bold ring-1 ring-rose-400'
+                                            ? 'bg-rose-400 text-white font-semibold ring-1 ring-rose-400'
                                             : 'text-slate-400 hover:text-rose-500 hover:bg-rose-50'
                                         }`}
                                       >
@@ -617,9 +673,9 @@ export const TodayView: React.FC<TodayViewProps> = ({
 
                           {/* Notes List for this consumption */}
                           <div className="pt-1 border-t border-slate-100 space-y-1">
-                            <div className="flex items-center justify-between text-[10px] text-slate-400">
+                            <div className="flex items-center justify-between text-xs text-slate-400">
                               <span className="flex items-center space-x-1">
-                                <MessageSquare className="w-2.5 h-2.5" />
+                                <MessageSquare className="w-3 h-3" />
                                 <span>{t('today.notes_count', { count: dishAssign.notes_list?.length || 0 })}</span>
                               </span>
                               {!isAddingNote && (
@@ -641,7 +697,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                                 {dishAssign.notes_list.map((n) => (
                                   <div
                                     key={n.id}
-                                    className="p-1 rounded bg-slate-50 border border-slate-200/60 flex items-start justify-between text-[11px]"
+                                    className="p-1 rounded-md bg-slate-50 border border-slate-200/60 flex items-start justify-between text-xs"
                                   >
                                     <p className="text-slate-700 whitespace-pre-wrap flex-1">{n.note}</p>
                                     <button
@@ -650,7 +706,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                                       className="text-slate-400 hover:text-rose-500 ml-1 p-0.5"
                                       title={t('today.delete_note_title')}
                                     >
-                                      <X className="w-2.5 h-2.5" />
+                                      <X className="w-3 h-3" />
                                     </button>
                                   </div>
                                 ))}
@@ -666,7 +722,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                                   value={noteText}
                                   onChange={(e) => setNoteText(e.target.value)}
                                   placeholder={t('today.note_placeholder')}
-                                  className="flex-1 px-2 py-0.5 text-[11px] rounded border border-slate-300 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                                  className="flex-1 px-2 py-0.5 text-xs rounded-md border border-slate-300 focus:outline-none focus:ring-1 focus:ring-brand-500"
                                   onKeyDown={(e) => {
                                     if (e.key === 'Enter') {
                                       e.preventDefault()
@@ -677,16 +733,16 @@ export const TodayView: React.FC<TodayViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleSaveNote(slot.id, dishAssign.dish_id)}
-                                  className="px-2 py-0.5 bg-brand-600 text-white font-medium text-[11px] rounded hover:bg-brand-700"
+                                  className="px-2 py-0.5 bg-brand-600 text-white font-medium text-xs rounded-md hover:bg-brand-700"
                                 >
                                   {t('today.save')}
                                 </button>
-                                <button
+                                <button aria-label={t('common.close')}
                                   type="button"
                                   onClick={() => setActiveNoteDishId(null)}
-                                  className="px-1.5 py-0.5 text-slate-500 hover:bg-slate-100 text-[11px] rounded"
+                                  className="px-2 py-0.5 text-slate-500 hover:bg-slate-100 text-xs rounded-md"
                                 >
-                                  ✕
+                                  <X className="w-4 h-4" />
                                 </button>
                               </div>
                             )}

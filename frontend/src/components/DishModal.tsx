@@ -151,14 +151,15 @@ export const DishModal: React.FC<DishModalProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-      <div className="bg-white rounded-xl p-5 sm:p-6 max-w-lg w-full max-h-[90vh] overflow-y-auto space-y-3.5 shadow-xl">
+    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-white rounded-xl p-5 sm:p-6 max-w-lg w-full max-h-[90vh] overflow-y-auto space-y-4 shadow-xl">
         <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-          <h3 className="font-bold text-base sm:text-lg text-slate-900">
+          <h3 className="font-semibold text-base sm:text-lg text-slate-900">
             {dish ? t('dishes.modal_edit_title') : t('dishes.modal_new_title')}
           </h3>
           <button
             type="button"
+            aria-label={t('common.close')}
             onClick={onClose}
             className="text-slate-400 hover:text-slate-600 text-sm p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
           >
@@ -167,15 +168,15 @@ export const DishModal: React.FC<DishModalProps> = ({
         </div>
 
         {formError && (
-          <div className="p-2.5 bg-rose-50 text-rose-700 rounded-lg text-xs font-medium">
+          <div className="p-3 bg-rose-50 text-rose-700 rounded-lg text-xs font-medium">
             {formError}
           </div>
         )}
 
-        <form onSubmit={handleFormSubmit} className="space-y-3.5">
+        <form onSubmit={handleFormSubmit} className="space-y-4">
           {/* Titolo */}
           <div>
-            <label className="block text-[11px] font-semibold text-slate-700 uppercase tracking-wider mb-1">
+            <label className="block text-xs font-medium text-slate-700 mb-1">
               {t('dishes.dish_title')}
             </label>
             <input
@@ -191,10 +192,10 @@ export const DishModal: React.FC<DishModalProps> = ({
 
           {/* Portate (Multi-Course Selection) */}
           <div>
-            <label className="block text-[11px] font-semibold text-slate-700 uppercase tracking-wider mb-1">
+            <label className="block text-xs font-medium text-slate-700 mb-1">
               {t('dishes.dish_courses')}
             </label>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {sortedCourses.map((c) => {
                 const isSelected = selectedCourseIds.includes(c.id)
                 return (
@@ -202,7 +203,7 @@ export const DishModal: React.FC<DishModalProps> = ({
                     type="button"
                     key={c.id}
                     onClick={() => handleToggleCourse(c.id)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-all cursor-pointer ${
+                    className={`px-3 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
                       isSelected
                         ? 'bg-brand-600 text-white border-brand-600 shadow-2xs'
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
@@ -217,7 +218,7 @@ export const DishModal: React.FC<DishModalProps> = ({
 
           {/* Descrizione / Breve Ricetta (TRA PORTATE E STATO DI GRADIMENTO) */}
           <div>
-            <label className="block text-[11px] font-semibold text-slate-700 uppercase tracking-wider mb-1">
+            <label className="block text-xs font-medium text-slate-700 mb-1">
               {t('dishes.dish_description')}
             </label>
             <textarea
@@ -231,7 +232,7 @@ export const DishModal: React.FC<DishModalProps> = ({
 
           {/* Stato di Gradimento */}
           <div>
-            <label className="block text-[11px] font-semibold text-slate-700 uppercase tracking-wider mb-1">
+            <label className="block text-xs font-medium text-slate-700 mb-1">
               {t('dishes.dish_status')} *
             </label>
             <select
@@ -248,21 +249,21 @@ export const DishModal: React.FC<DishModalProps> = ({
           </div>
 
           {/* Fonte Ricetta */}
-          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80 space-y-2.5">
-            <span className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider block">
+          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80 space-y-3">
+            <span className="text-xs font-medium text-slate-700 block">
               {t('dishes.dish_source_type')}
             </span>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[10px] text-slate-500 mb-1">{t('dishes.dish_source_type')}</label>
+                <label className="block text-xs text-slate-500 mb-1">{t('dishes.dish_source_type')}</label>
                 <select
                   value={sourceTypeId !== undefined ? sourceTypeId : ''}
                   onChange={(e) => {
                     const val = e.target.value
                     setSourceTypeId(val === '' ? undefined : Number(val))
                   }}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white cursor-pointer"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white cursor-pointer"
                 >
                   <option value="">-- Nessuna fonte --</option>
                   {sources.map((s) => (
@@ -274,7 +275,7 @@ export const DishModal: React.FC<DishModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-[10px] text-slate-500 mb-1">
+                <label className="block text-xs text-slate-500 mb-1">
                   Dettaglio Fonte (Pagina, Libro, Persona)
                 </label>
                 <input
@@ -282,13 +283,13 @@ export const DishModal: React.FC<DishModalProps> = ({
                   value={sourceReference}
                   onChange={(e) => setSourceReference(e.target.value)}
                   placeholder="es. Il Cucchiaio d'Argento p. 112"
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-[10px] text-slate-500 mb-1">
+              <label className="block text-xs text-slate-500 mb-1">
                 Link Web o Social (URL)
               </label>
               <input
@@ -296,7 +297,7 @@ export const DishModal: React.FC<DishModalProps> = ({
                 value={sourceUrl}
                 onChange={(e) => setSourceUrl(e.target.value)}
                 placeholder="https://..."
-                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
               />
             </div>
           </div>
@@ -310,7 +311,7 @@ export const DishModal: React.FC<DishModalProps> = ({
 
           {/* Note o Suggerimenti di Preparazione (IN FONDO) */}
           <div>
-            <label className="block text-[11px] font-semibold text-slate-700 uppercase tracking-wider mb-1">
+            <label className="block text-xs font-medium text-slate-700 mb-1">
               {t('dishes.dish_notes')}
             </label>
             <textarea
@@ -324,12 +325,12 @@ export const DishModal: React.FC<DishModalProps> = ({
 
           {/* Preferenze Commensali (se si sta modificando un piatto esistente) */}
           {dish && dish.preferences && dish.preferences.length > 0 && onSetPreference && (
-            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 space-y-2">
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider block">
+                <span className="text-xs font-medium text-slate-700 block">
                   {t('dishes.diners_preference_modal_title')}
                 </span>
-                <span className="text-[10px] text-slate-400">{t('dishes.instant_save')}</span>
+                <span className="text-xs text-slate-400">{t('dishes.instant_save')}</span>
               </div>
               <div className="space-y-1">
                 {dish.preferences.map((pref) => {
@@ -338,28 +339,28 @@ export const DishModal: React.FC<DishModalProps> = ({
                   return (
                     <div
                       key={pref.member_id}
-                      className={`flex items-center justify-between text-xs px-2 py-1 rounded bg-white border ${
+                      className={`flex items-center justify-between text-xs px-2 py-1 rounded-md bg-white border ${
                         isDisliked ? 'border-rose-200 bg-rose-50/50' : isFavorite ? 'border-sky-200 bg-sky-50/50' : 'border-slate-200'
                       }`}
                     >
-                      <div className="flex items-center space-x-1.5">
+                      <div className="flex items-center space-x-2">
                         <span
                           className="w-2 h-2 rounded-full"
                           style={{ backgroundColor: pref.avatar_color || '#3B82F6' }}
                         />
                         <span className="font-medium text-slate-800">{pref.member_name}</span>
                         {isDisliked && (
-                          <span className="text-[9px] font-bold text-rose-700 bg-rose-100 px-1 py-0.2 rounded border border-rose-200">
+                          <span className="text-xs font-semibold text-rose-700 bg-rose-100 px-1 py-0.5 rounded-md border border-rose-200">
                             {t('dishes.pref_dislike')}
                           </span>
                         )}
                         {isFavorite && (
-                          <span className="text-[9px] font-bold text-sky-700 bg-sky-100 px-1 py-0.2 rounded border border-sky-200">
+                          <span className="text-xs font-semibold text-sky-700 bg-sky-100 px-1 py-0.5 rounded-md border border-sky-200">
                             {t('dishes.pref_favorite_btn', 'Piace')}
                           </span>
                         )}
                       </div>
-                      <div className="flex rounded border border-slate-200 overflow-hidden bg-slate-50">
+                      <div className="flex rounded-md border border-slate-200 overflow-hidden bg-slate-50">
                         {/* Piace (Blu sfumato) */}
                         <button
                           type="button"
@@ -367,8 +368,8 @@ export const DishModal: React.FC<DishModalProps> = ({
                             onSetPreference(dish.id, pref.member_id, 'favorite')
                             pref.rating = 'favorite'
                           }}
-                          className={`px-2 py-0.5 text-[10px] flex items-center space-x-1 cursor-pointer ${
-                            isFavorite ? 'bg-sky-100 text-sky-800 font-bold' : 'text-slate-500 hover:text-sky-600 hover:bg-sky-50'
+                          className={`px-2 py-0.5 text-xs flex items-center space-x-1 cursor-pointer ${
+                            isFavorite ? 'bg-sky-100 text-sky-800 font-semibold' : 'text-slate-500 hover:text-sky-600 hover:bg-sky-50'
                           }`}
                         >
                           <ThumbsUp className={`w-3 h-3 ${isFavorite ? 'fill-sky-500 text-sky-600' : ''}`} />
@@ -381,9 +382,9 @@ export const DishModal: React.FC<DishModalProps> = ({
                             onSetPreference(dish.id, pref.member_id, 'neutral')
                             pref.rating = 'neutral'
                           }}
-                          className={`px-2 py-0.5 text-[10px] flex items-center space-x-1 cursor-pointer ${
+                          className={`px-2 py-0.5 text-xs flex items-center space-x-1 cursor-pointer ${
                             pref.rating === 'neutral'
-                              ? 'bg-emerald-100 text-emerald-800 font-bold'
+                              ? 'bg-emerald-100 text-emerald-800 font-semibold'
                               : 'text-slate-500 hover:text-emerald-700 hover:bg-emerald-50'
                           }`}
                         >
@@ -397,14 +398,14 @@ export const DishModal: React.FC<DishModalProps> = ({
                             onSetPreference(dish.id, pref.member_id, 'dislike')
                             pref.rating = 'dislike'
                           }}
-                          className={`px-2 py-0.5 text-[10px] flex items-center space-x-1 cursor-pointer ${
+                          className={`px-2 py-0.5 text-xs flex items-center space-x-1 cursor-pointer ${
                             isDisliked
-                              ? 'bg-rose-100 text-rose-700 font-bold border-l border-rose-200'
+                              ? 'bg-rose-100 text-rose-700 font-semibold border-l border-rose-200'
                               : 'text-slate-500 hover:text-rose-600 hover:bg-rose-50'
                           }`}
                         >
                           <ThumbsDown className="w-3 h-3" />
-                          <span className="font-bold">{t('dishes.pref_dislike')}</span>
+                          <span className="font-semibold">{t('dishes.pref_dislike')}</span>
                         </button>
                       </div>
                     </div>
@@ -419,14 +420,14 @@ export const DishModal: React.FC<DishModalProps> = ({
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="px-3.5 py-2 rounded-lg text-xs sm:text-sm text-slate-600 hover:bg-slate-100 cursor-pointer"
+              className="px-4 py-2 rounded-lg text-xs sm:text-sm text-slate-600 hover:bg-slate-100 cursor-pointer"
             >
               {t('common.cancel')}
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-brand-600 text-white hover:bg-brand-700 shadow-xs disabled:opacity-50 cursor-pointer"
+              className="px-4 py-2 rounded-lg text-xs sm:text-sm font-medium bg-brand-600 text-white hover:bg-brand-700 shadow-xs disabled:opacity-50 cursor-pointer"
             >
               {submitting ? t('common.saving') : t('dishes.btn_save')}
             </button>
