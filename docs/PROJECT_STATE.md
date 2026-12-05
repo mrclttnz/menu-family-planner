@@ -26,7 +26,7 @@
 - **System Architecture**: `docs/ARCHITECTURE.md` — `[Approved - Gate 2]`
 - **Threat Model**: Inline in `docs/ARCHITECTURE.md` (§6) — `[Approved - Gate 2]`
 - **Database Design**: `docs/DB_SCHEMA.md` — `[Approved - Gate 3]`
-- **Test Plan**: `docs/TEST_PLAN.md` — `[Approved - Gate 5; per-slice evidence in the slice table: 261 backend tests (S44) + 96 frontend tests (S31), CI green]`
+- **Test Plan**: `docs/TEST_PLAN.md` — `[Approved - Gate 5; per-slice evidence in the slice table: 261 backend tests (S44) + 104 frontend tests (S32), CI green]`
 - **Security Audit Report**: `docs/SECURITY_AUDIT.md` — `[Approved - Gate 6 (PASS_WITH_WARNINGS); dated 2026-10-25, refreshed 2026-11-22 with S24/S25/S34 addenda (SEC-F01/F02/F03/F04 closed); still does not cover S8-S23 in depth; no addendum for S30 (its MEDIUM warnings are tracked as #55, #56)]`
 - **ADR-0001 (Alembic adoption)**: `docs/adr/0001-adopt-alembic-for-migrations.md` — `[Accepted; implemented in S34]`
 - **Deployment Runbook**: `docs/DEPLOYMENT_RUNBOOK.md` — `[Approved - Gate 7 (Ready)]`
@@ -75,7 +75,7 @@ S1–S23 were delivered before the per-slice gate columns existed: their Gate 4/
 | `S29` | `#29` | Decision (Alembic, ADR) + docs: duplicate psycopg, prod compose | DOC-1..3 | — | `S` | no | `DONE` | `N/A` | `DONE` | `DONE` | `PASS (60/60, Docker build OK)` | `APPROVE_WITH_NITS` |
 | `S30` | `#30` | Backend characterization tests (config, headers, migrations, import/export, auth) | TG-1..3 | S24, S25 | `M` | yes | `DONE` | `N/A` | `DONE` | `DONE` | `PASS (210/210; 8 defects logged as #49-#56, not fixed)` | `APPROVE_WITH_NITS + PASS_WITH_WARNINGS (nits fixed; MEDIUM warnings #55, #56 and a cross-tenant IDOR matrix test are follow-ups)` |
 | `S31` | `#31` | Frontend characterization tests (print, theme, i18n, utils) | TG-4, TG-5 | S27 | `M` | no | `DONE` | `N/A` | `DONE` | `DONE` | `PASS (96 frontend tests, 66 new; typecheck, lint baseline 20; tests only, no production change)` | `APPROVE_WITH_NITS (code-reviewer, 2026-12-05; no must-fix; nits fixed in the same PR; merged via PR #88, squash 35abb90)` |
-| `S32` | `#23` | Print layout tech debt | GH#23 AC | S31 | `M` | no | `READY` | `N/A` | `TODO` | `TODO` | `TODO` | `TODO` |
+| `S32` | `#23` | Print layout tech debt: extract print code, per-box fit in the fridge planner, ruled reminder box and meal cards, ink saver profile (all 4 goals, scope confirmed by the user) | GH#23 AC | S31 | `M` | no | `IN REVIEW` | `N/A` | `DONE` | `DONE` | `PASS (104 frontend tests, typecheck, lint baseline 20, build; A4 PDFs checked in headless Chromium; manual preview by the user pending)` | `TODO` |
 | `S33` | `#11` | Weekly default attendance | GH#11 (AC derived, confirm at start) | S29, S30, S34 | `M` | no | `READY` | `N/A` | `TODO` | `TODO` | `TODO` | `TODO` |
 | `S34` | `#32` | Migrations tooling implementation (Alembic) | DOC-1 | S29, S30 | `M` | yes | `DONE` | `N/A` | `DONE` | `DONE` | `PASS (219/219; Postgres 16 fresh vs legacy schema identical, Docker image e2e OK)` | `APPROVE_WITH_NITS + PASS_WITH_WARNINGS (MEDIUM dedupe-consent and rollback-doc fixed, nits fixed; LOW backlog: #64 SQLite FK pragma in bootstrap, #65 dependency pinning, #60 Postgres CI job; RP-02 closed after the verified QNAP deploy, PR #63)` |
 | `S35` | `#5` | User management I: identity model split + auth refactor | GH#5 AC | S24, S34, S30 | `M` | yes | `BLOCKED: questions asked before coding` | `N/A` | `TODO` | `TODO` | `TODO` | `TODO` |

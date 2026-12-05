@@ -138,6 +138,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [showPrintModal, setShowPrintModal] = useState(false)
   const [printLayout, setPrintLayout] = useState<'current' | 'fridge'>('current')
   const [printFontSize, setPrintFontSize] = useState<'normal' | 'large' | 'xlarge'>('large')
+  const [printMono, setPrintMono] = useState(false)
 
   const handleTriggerPrint = (selectedLayout: 'current' | 'fridge') => {
     setPrintLayout(selectedLayout)
@@ -698,7 +699,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   }
 
   return (
-    <div className={`space-y-3 pb-6 md:pb-4 print:space-y-0 print:p-0 print:m-0 print:overflow-hidden print:flex print:flex-col print:justify-start print-page-box print-scale-${printFontSize} ${viewMode === 'compact_v' && printLayout === 'current' ? 'print-fit-v' : ''}`}
+    <div className={`space-y-3 pb-6 md:pb-4 print:space-y-0 print:p-0 print:m-0 print:overflow-hidden print:flex print:flex-col print:justify-start print-page-box print-scale-${printFontSize} ${viewMode === 'compact_v' && printLayout === 'current' ? 'print-fit-v' : ''} ${printLayout === 'fridge' ? 'print-fit-f' : ''} ${printMono ? 'print-mono' : ''}`}
       style={{ '--print-lines': printLines } as React.CSSProperties}
     >
       {/* Top Header & Navigation (G002 / Issue #13: mobile compact) */}
@@ -2141,6 +2142,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           setPrintLayout={setPrintLayout}
           printFontSize={printFontSize}
           setPrintFontSize={setPrintFontSize}
+          printMono={printMono}
+          setPrintMono={setPrintMono}
           onClose={() => setShowPrintModal(false)}
           onConfirm={handleTriggerPrint}
         />

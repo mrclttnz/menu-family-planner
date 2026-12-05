@@ -50,6 +50,42 @@ export const PrintStyles: React.FC<{ landscape: boolean }> = ({ landscape }) => 
           .print-fit-v .print-dish-title { font-size: var(--print-dish-fit) !important; }
           .print-fit-v .print-meta-text { font-size: var(--print-meta-fit) !important; }
 
+          /* Fridge planner: every day box fits its own content. The page box is a size container; a box gets
+             (page height - 56px header - 8px grid gap) / 2 rows, minus 24px padding, 36px day header and 8px per
+             meal card (padding and gap). Text grows up to 1.2x the chosen size on light days and shrinks (never
+             below 8px) on busy ones; 1.5 is the line height plus the gap between lines. */
+          .print-fit-f {
+            container-type: size;
+            --print-fridge-avail: calc((100cqh - 56px - 8px) / 2 - 24px - 36px);
+          }
+          .print-fit-f .print-fridge-box {
+            --print-dish-fit: clamp(
+              8px,
+              calc((var(--print-fridge-avail) - var(--print-box-meals) * 20px) / var(--print-box-lines) / 1.5),
+              calc(var(--print-dish-size) * 1.2)
+            );
+            --print-meta-fit: min(calc(var(--print-meta-size) * 1.2), calc(var(--print-dish-fit) * 0.86));
+          }
+          .print-fit-f .print-fridge-box .print-dish-title { font-size: var(--print-dish-fit) !important; }
+          .print-fit-f .print-fridge-box .print-meta-text { font-size: var(--print-meta-fit) !important; }
+          .print-fit-f .print-fridge-box .print-meal-header { font-size: calc(var(--print-dish-fit) * 0.92) !important; }
+
+          /* Handwriting lines of the reminder box: one ruled line every 28px over the whole free height */
+          .print-writing-lines {
+            background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 27px, #cbd5e1 27px, #cbd5e1 28px);
+          }
+
+          /* Ink saver profile: black on white, thin dark rules, no fills */
+          .print-mono, .print-mono * {
+            color: #000 !important;
+            background-color: #fff !important;
+            border-color: #444 !important;
+            box-shadow: none !important;
+          }
+          .print-mono .print-writing-lines {
+            background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 27px, #888 27px, #888 28px);
+          }
+
           /* Semantic typography classes for print */
           .print-day-header {
             font-size: var(--print-day-title-size) !important;

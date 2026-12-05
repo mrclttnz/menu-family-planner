@@ -4,7 +4,7 @@ import en from './locales/en.json'
 import it_ from './locales/it.json'
 
 // Guard for the UI design rules (docs/UI_DESIGN.md): regressions of the unslop polish (S43) fail here.
-const sources = import.meta.glob(['./App.tsx', './components/*.tsx', '!./components/*.test.tsx'], {
+const sources = import.meta.glob(['./App.tsx', './components/**/*.tsx', '!./components/**/*.test.tsx'], {
   query: '?raw',
   import: 'default',
   eager: true,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { maxPrintLines } from './printFit'
+import { fridgeDayLines, fridgeSlotLines, maxPrintLines } from './printFit'
 import type { MealSlot } from './types'
 
 const slot = (dishes: number, notes?: string): MealSlot =>
@@ -27,5 +27,25 @@ describe('maxPrintLines', () => {
 
   it('counts the slot note as one more line', () => {
     expect(maxPrintLines([slot(4, 'Ospiti a cena')])).toBe(6)
+  })
+})
+
+describe('fridge lines', () => {
+  it('a meal counts header, dishes (min one), attendance and note', () => {
+    expect(fridgeSlotLines([], '', '')).toBe(2)
+    expect(fridgeSlotLines(['Pasta', 'Insalata', 'Pane'], 'no Luca', 'Ospiti')).toBe(1 + 3 + 1 + 1)
+  })
+
+  it('long titles and notes wrap over more lines', () => {
+    expect(fridgeSlotLines(['x'.repeat(18)], '', '')).toBe(2)
+    expect(fridgeSlotLines(['x'.repeat(19)], '', '')).toBe(3)
+    expect(fridgeSlotLines(['x'.repeat(80)], '', '')).toBe(1 + 5)
+    expect(fridgeSlotLines([], '', 'n'.repeat(45))).toBe(1 + 1 + 3)
+  })
+
+  it('a day sums its meals with a floor of 3', () => {
+    expect(fridgeDayLines([])).toBe(3)
+    expect(fridgeDayLines([2])).toBe(3)
+    expect(fridgeDayLines([4, 3])).toBe(7)
   })
 })

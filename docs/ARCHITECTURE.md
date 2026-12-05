@@ -376,7 +376,8 @@ Visual rules live in `docs/UI_DESIGN.md`. Architecture-relevant points: the neut
 ## 11. Print Engine & Fridge Planner Architecture (`Issue #22`)
 
 The application incorporates a zero-dependency, native browser print engine designed for paper and PDF export:
-- **Print Trigger & Modal Selection (`CalendarView.tsx`)**:
+- **Code layout (S32)**: the print code lives in `frontend/src/components/print/` (`PrintStyles` for `@page`, page box height and text scales; `PrintHeader`; `FridgePlanner`; `PrintModal`); `CalendarView.tsx` only holds the print state (layout, text size, ink saver) and the print trigger.
+- **Print Trigger & Modal Selection (`PrintModal`)**:
   - Accessible via a dedicated `Printer` button on the planning toolbar.
   - Presents a modal dialog allowing users to choose between:
     1. **Current View (`Vista Corrente`)**: Faithfully prints the active view (`compact_h`, `compact_v`, or `detailed`).
@@ -385,6 +386,8 @@ The application incorporates a zero-dependency, native browser print engine desi
   - `compact_h` and `Planner da Frigo` automatically configure `@page { size: A4 landscape; margin: 6mm; }`.
   - `compact_v` and `detailed` automatically configure `@page { size: A4 portrait; margin: 8mm; }`.
 - **Vertical grid always fits one page (S43)**: `compact_v` (current layout) gets the `print-fit-v` class. `printFit.ts#maxPrintLines` counts the lines of the busiest cell (dishes, attendance line, slot note) and passes it as `--print-lines`; the print CSS makes the page box a size container and shrinks dish/meta text (never below 8px) only when the 7 rows would not fit in `100cqh`. Other views are unchanged.
+- **Fridge planner fits every box (S32)**: with the fridge layout the page box gets `print-fit-f`. Each day box carries `--print-box-lines` (`printFit.ts#fridgeSlotLines/fridgeDayLines`: meal header, dishes, attendance line and note, with a conservative wrap estimate of 18 characters per dish line and 22 per meta line, minimum 3) and `--print-box-meals`. The print CSS derives the text size from the free height of the box: up to 1.2x the chosen size on light days, shrinking (never below 8px) on busy ones. Meals are cards; the reminder box is a ruled handwriting area (`print-writing-lines`, one line every 28px).
+- **Ink saver profile (S32)**: opt-in checkbox in the print modal (off by default, not persisted) adds `print-mono` to the page box: black on white, thin dark rules, no fills, in every layout.
 - **Theme Palette & Visual Fidelity**:
   - Leverages `-webkit-print-color-adjust: exact` and `print-color-adjust: exact` in `frontend/src/index.css`.
   - Accurately renders dynamic CSS variables (`--color-brand-*`), course badges, member attendance pills, and category accents on printed paper.

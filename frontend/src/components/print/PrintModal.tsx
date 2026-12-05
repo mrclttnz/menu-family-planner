@@ -12,6 +12,8 @@ interface PrintModalProps {
   setPrintLayout: (layout: PrintLayout) => void
   printFontSize: PrintFontSize
   setPrintFontSize: (size: PrintFontSize) => void
+  printMono: boolean
+  setPrintMono: (mono: boolean) => void
   onClose: () => void
   onConfirm: (layout: PrintLayout) => void
 }
@@ -23,6 +25,8 @@ export const PrintModal: React.FC<PrintModalProps> = ({
   setPrintLayout,
   printFontSize,
   setPrintFontSize,
+  printMono,
+  setPrintMono,
   onClose,
   onConfirm,
 }) => {
@@ -171,6 +175,20 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   </button>
                 </div>
               </div>
+
+              {/* Ink saver profile */}
+              <label className="flex items-start space-x-3 pt-2 border-t border-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={printMono}
+                  onChange={(e) => setPrintMono(e.target.checked)}
+                  className="mt-0.5 rounded-md text-brand-600 focus:ring-brand-500 cursor-pointer"
+                />
+                <div className="flex-1 min-w-0">
+                  <span className="text-xs font-semibold text-slate-800">{t('calendar.print_mono_label')}</span>
+                  <p className="text-xs text-slate-500 mt-0.5 leading-snug">{t('calendar.print_mono_desc')}</p>
+                </div>
+              </label>
 
               {/* Info Badges */}
               <div className="flex items-center space-x-2 pt-1 text-xs text-slate-500">

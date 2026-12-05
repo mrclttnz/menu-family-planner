@@ -195,7 +195,9 @@
     "print_font_size_label": "Dimensione del testo",
     "print_font_size_normal": "Normale",
     "print_font_size_large": "Grande (Consigliata)",
-    "print_font_size_xlarge": "Molto Grande"
+    "print_font_size_xlarge": "Molto Grande",
+    "print_mono_label": "Risparmio inchiostro (bianco e nero)",
+    "print_mono_desc": "Alto contrasto, senza colori né sfondi: ideale per stampanti laser monocromatiche o a getto d'inchiostro."
   },
   "dishes": {
     "catalog_title": "Catalogo Ricette",
