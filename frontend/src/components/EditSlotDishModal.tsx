@@ -85,7 +85,7 @@ export const EditSlotDishModal: React.FC<EditSlotDishModalProps> = ({
               {t('calendar.edit_dish_assignment_title')}
             </h3>
           </div>
-          <button
+          <button aria-label={t('common.close')}
             type="button"
             onClick={onClose}
             disabled={isSaving}

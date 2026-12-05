@@ -341,7 +341,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                     >
                       {t('today.save')}
                     </button>
-                    <button
+                    <button aria-label={t('common.close')}
                       type="button"
                       onClick={() => setEditingSlotId(null)}
                       className="px-2 py-0.5 text-slate-500 hover:bg-slate-200/60 text-xs rounded-md cursor-pointer"
@@ -478,7 +478,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                                 <Pencil className="w-4 h-4" />
                               </button>
                               {/* Rimuovi piatto */}
-                              <button
+                              <button aria-label={t('common.close')}
                                 type="button"
                                 onClick={() => onRemoveDish(slot.id, dishAssign.dish_id)}
                                 className="p-1 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
@@ -553,9 +553,9 @@ export const TodayView: React.FC<TodayViewProps> = ({
                                         style={{ backgroundColor: p.avatar_color || '#3B82F6' }}
                                       />
                                       <span>{p.member_name}</span>
-                                      {isFav && <ThumbsUp className="w-3 h-3 text-sky-600" aria-label={t('dishes.legend_like')} />}
-                                      {isDis && <ThumbsDown className="w-3 h-3 text-rose-600" aria-label={t('dishes.legend_dislike')} />}
-                                      {!isFav && !isDis && <Meh className="w-3 h-3 text-slate-400" aria-label={t('dishes.legend_neutral')} />}
+                                      {isFav && <ThumbsUp className="w-3 h-3 text-sky-600" role="img" aria-label={t('dishes.legend_like')} />}
+                                      {isDis && <ThumbsDown className="w-3 h-3 text-rose-600" role="img" aria-label={t('dishes.legend_dislike')} />}
+                                      {!isFav && !isDis && <Meh className="w-3 h-3 text-slate-400" role="img" aria-label={t('dishes.legend_neutral')} />}
                                     </span>
                                   )
                                 })}
@@ -737,7 +737,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                                 >
                                   {t('today.save')}
                                 </button>
-                                <button
+                                <button aria-label={t('common.close')}
                                   type="button"
                                   onClick={() => setActiveNoteDishId(null)}
                                   className="px-2 py-0.5 text-slate-500 hover:bg-slate-100 text-xs rounded-md"

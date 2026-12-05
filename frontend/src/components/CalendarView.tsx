@@ -544,7 +544,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             >
               <Check className="w-4 h-4" />
             </button>
-            <button
+            <button aria-label={t('common.close')}
               type="button"
               onClick={() => setEditingSlotNoteId(null)}
               className="px-0.5 py-0.5 text-slate-500 hover:bg-amber-100 text-xs rounded-md flex-shrink-0"
@@ -562,7 +562,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               <StickyNote className="w-3 h-3 print:w-3.5 print:h-3.5 flex-shrink-0 text-amber-700" />
               <span className=" font-medium">{slot.notes}</span>
             </div>
-            <button
+            <button aria-label={t('common.close')}
               type="button"
               onClick={(e) => {
                 e.stopPropagation()
@@ -1426,7 +1426,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         >
                           {t('common.save')}
                         </button>
-                        <button
+                        <button aria-label={t('common.close')}
                           type="button"
                           onClick={() => setEditingSlotNoteId(null)}
                           className="px-1 py-0.5 text-slate-500 hover:bg-amber-100 text-xs rounded-md"
@@ -1515,7 +1515,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   >
                                     <Pencil className="w-4 h-4" />
                                   </button>
-                                  <button
+                                  <button aria-label={t('common.close')}
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation()
@@ -1690,7 +1690,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                     >
                                       {t('common.save')}
                                     </button>
-                                    <button
+                                    <button aria-label={t('common.close')}
                                       type="button"
                                       onClick={() => setActiveNoteDishId(null)}
                                       className="px-1 py-0.5 text-slate-500 hover:bg-slate-100 text-xs rounded-md"
@@ -1800,7 +1800,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     <span>{t('calendar.new_dish_btn')}</span>
                   </button>
                 )}
-                <button
+                <button aria-label={t('common.close')}
                   onClick={() => setSelectedSlotForDish(null)}
                   className="text-slate-400 hover:text-slate-600 text-xs p-1"
                 >
@@ -1991,7 +1991,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       className="w-full pl-8 pr-7 py-1 text-xs border border-slate-300 rounded-md focus:ring-1 focus:ring-brand-500 focus:outline-hidden"
                     />
                     {dishSearch && (
-                      <button
+                      <button aria-label={t('common.close')}
                         type="button"
                         onClick={() => setDishSearch('')}
                         className="text-slate-400 hover:text-slate-600 absolute right-2 top-1/2 -translate-y-1/2 text-xs"
@@ -2190,7 +2190,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   </p>
                 </div>
               </div>
-              <button
+              <button aria-label={t('common.close')}
                 type="button"
                 onClick={() => setAttendanceModalSlot(null)}
                 className="text-slate-400 hover:text-slate-600 p-1 rounded-md transition-colors cursor-pointer"
@@ -2337,7 +2337,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   </p>
                 </div>
               </div>
-              <button
+              <button aria-label={t('common.close')}
                 type="button"
                 onClick={() => setShowPrintModal(false)}
                 className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"

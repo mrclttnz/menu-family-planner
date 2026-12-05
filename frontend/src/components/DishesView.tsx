@@ -377,7 +377,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
             className="w-full pl-8 pr-7 py-1 rounded-md border border-slate-200 focus:outline-none focus:ring-1 focus:ring-brand-500 text-xs"
           />
           {search && (
-            <button
+            <button aria-label={t('common.clear')}
               type="button"
               onClick={() => setSearch('')}
               className="text-slate-400 hover:text-slate-600 absolute right-3 top-2 text-xs p-0.5"
@@ -768,7 +768,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
                   {t('dishes.history_notes_title', { title: historyDish.title })}
                 </h3>
               </div>
-              <button
+              <button aria-label={t('common.close')}
                 onClick={() => setHistoryDish(null)}
                 className="text-slate-400 hover:text-slate-600 p-1"
               >
@@ -838,7 +838,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
                   </p>
                 </div>
               </div>
-              <button
+              <button aria-label={t('common.close')}
                 type="button"
                 onClick={() => setIsImportModalOpen(false)}
                 className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition-colors"
@@ -917,7 +917,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
                               </p>
                             </div>
                           </div>
-                          <button
+                          <button aria-label={t('common.close')}
                             type="button"
                             onClick={() => setImportFile(null)}
                             className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md cursor-pointer"

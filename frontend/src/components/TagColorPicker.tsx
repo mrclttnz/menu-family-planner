@@ -92,7 +92,7 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
               {tagName ? t('tags.color_for_tag', { tag: tagName }) : t('tags.select_color')}
             </h3>
           </div>
-          <button
+          <button aria-label={t('common.close')}
             type="button"
             onClick={onClose}
             className="text-slate-400 hover:text-slate-600 p-1 rounded-lg transition-colors cursor-pointer"

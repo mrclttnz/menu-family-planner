@@ -39,6 +39,14 @@ describe('UI design rules', () => {
     })
   }
 
+  it('every icon-only X button has an accessible name', () => {
+    const iconOnly = /<button((?:[^>]|=>)*)>\s*<X\s[^>]*\/>\s*<\/button>/g
+    const offenders = Object.entries(sources)
+      .filter(([, src]) => [...src.matchAll(iconOnly)].some((m) => !/aria-label=|title=/.test(m[1])))
+      .map(([file]) => file)
+    expect(offenders).toEqual([])
+  })
+
   it('no emoji in component sources', () => {
     const offenders = Object.entries(sources).filter(([, src]) => EMOJI.test(src)).map(([file]) => file)
     expect(offenders).toEqual([])

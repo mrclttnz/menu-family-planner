@@ -264,7 +264,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
                 <Edit2 className="w-4 h-4 text-brand-600" />
                 <span>{t('members.edit_title')}</span>
               </h3>
-              <button
+              <button aria-label={t('common.close')}
                 onClick={() => setEditingMember(null)}
                 className="text-slate-400 hover:text-slate-600 p-1"
               >
