@@ -45,11 +45,24 @@ class DishStatusUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+def _strip_non_blank(v: str) -> str:
+    """Strips the value and rejects names that are empty once trimmed."""
+    clean = v.strip()
+    if not clean:
+        raise ValueError("Name cannot be empty")
+    return clean
+
+
 class CourseTypeCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=50)
     sort_order: Optional[int] = Field(default=0)
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        return _strip_non_blank(v)
 
 
 class CourseTypeResponse(BaseModel):
@@ -67,6 +80,11 @@ class SourceTypeCreate(BaseModel):
     icon: Optional[str] = Field(default="book", max_length=50)
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        return _strip_non_blank(v)
 
 
 class SourceTypeResponse(BaseModel):

@@ -166,3 +166,6 @@ class DishImportResult(BaseModel):
     updated: int
     skipped: int
     errors: List[DishImportRowError]
+    # Names of courses and sources that did not exist and were created by this import (a typo shows up here)
+    created_courses: List[str] = []
+    created_sources: List[str] = []

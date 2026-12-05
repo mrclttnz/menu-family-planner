@@ -365,27 +365,34 @@ def generate_import_template(fmt: str) -> Tuple[bytes, str, str]:
         )
 
 
+# Header aliases: English names plus the Italian ones used by Italian spreadsheets
+_HEADER_ALIASES = {
+    "title": "title", "name": "title", "titolo": "title", "nome": "title", "piatto": "title",
+    "description": "description", "desc": "description", "descrizione": "description",
+    "notes": "notes", "note": "notes", "nota": "notes",
+    "status": "status", "stato": "status",
+    "source_type": "source_type", "source": "source_type", "tipo_fonte": "source_type",
+    "tipo_di_fonte": "source_type", "fonte": "source_type",
+    "courses": "courses", "course": "courses", "portate": "courses", "portata": "courses",
+    "tags": "tags", "tag": "tags", "etichette": "tags", "etichetta": "tags",
+    "source_reference": "source_reference", "reference": "source_reference",
+    "riferimento": "source_reference", "riferimento_fonte": "source_reference",
+    "source_url": "source_url", "url": "source_url", "link": "source_url",
+}
+
+
 def _normalize_header(h: str) -> str:
-    """Normalizes header field names strictly in English."""
+    """Normalizes header field names (English or Italian) to the canonical English ones."""
     clean = h.strip().lower().replace(" ", "_").replace("-", "_")
-    mapping = {
-        "title": "title",
-        "name": "title",
-        "description": "description",
-        "desc": "description",
-        "notes": "notes",
-        "note": "notes",
-        "status": "status",
-        "source_type": "source_type",
-        "source": "source_type",
-        "courses": "courses",
-        "course": "courses",
-        "source_reference": "source_reference",
-        "reference": "source_reference",
-        "source_url": "source_url",
-        "url": "source_url",
-    }
-    return mapping.get(clean, clean)
+    return _HEADER_ALIASES.get(clean, clean)
+
+
+def _detect_csv_delimiter(text: str) -> str:
+    """Picks the delimiter of a CSV from its header line: ',' (default), ';' (Italian Excel) or tab."""
+    header_line = text.split("\n", 1)[0]
+    counts = {d: header_line.count(d) for d in (",", ";", "\t")}
+    best = max(counts, key=lambda d: counts[d])
+    return best if counts[best] > counts[","] else ","
 
 
 def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[str, Any]], List[str]]:
@@ -456,7 +463,7 @@ def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[
         # Default CSV parsing with utf-8-sig
         try:
             text = file_bytes.decode("utf-8-sig", errors="replace")
-            reader = csv.reader(io.StringIO(text))
+            reader = csv.reader(io.StringIO(text), delimiter=_detect_csv_delimiter(text))
             all_rows = list(reader)
             if not all_rows:
                 return [], ["Il file CSV è vuoto."]
@@ -540,6 +547,8 @@ def import_dishes_from_bytes(
     updated_count = 0
     skipped_count = 0
     errors: List[DishImportRowError] = []
+    created_courses: List[str] = []
+    created_sources: List[str] = []
 
     for r in rows:
         row_num = int(r.get("_row_number", 0))
@@ -673,6 +682,7 @@ def import_dishes_from_bytes(
                 db.add(new_c)
                 db.flush()
                 course_map[key] = new_c
+                created_courses.append(new_c.name)
                 matched_courses.append(new_c)
 
         # Optional Source Type
@@ -691,6 +701,7 @@ def import_dishes_from_bytes(
                 db.add(new_s)
                 db.flush()
                 source_map[s_key] = new_s
+                created_sources.append(new_s.name)
                 matched_source = new_s
 
         # Optional Tags
@@ -791,4 +802,6 @@ def import_dishes_from_bytes(
         updated=updated_count,
         skipped=skipped_count,
         errors=errors,
+        created_courses=created_courses,
+        created_sources=created_sources,
     )
