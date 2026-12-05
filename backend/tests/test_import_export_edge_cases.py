@@ -792,3 +792,35 @@ def test_two_trigger_tags_differing_only_at_character_50_in_one_row_do_not_crash
     body = _import(client, auth_headers, f'title,status,courses,tags\nD,OK,Primo,"{a},{b}"\n').json()
     assert body["created"] == 1 and body["errors"] == []
     assert len(_dishes(client, auth_headers)[0]["tags"]) == 1
+
+
+# --- #92: exact stored form wins over the quote-insensitive match ---
+
+@pytest.mark.parametrize("order", [("-x", "'-x"), ("'-x", "-x")])
+def test_dishes_differing_only_by_the_neutralizing_quote_are_updated_separately(client, auth_headers, order):
+    for title in order:  # the old "last loaded wins" made the outcome depend on this order
+        _create_dish_via_api(client, auth_headers, title)
+    # The neutralized form "'-x" hits the exact entry; the raw "-x" is not touched by this row.
+    for _ in range(2):
+        body = _import(client, auth_headers, "title,status,courses,notes\n'-x,OK,Primo,nota\n", mode="update").json()
+        assert body["updated"] == 1 and body["created"] == 0 and body["errors"] == []
+    notes = {d["title"]: d["notes"] for d in _dishes(client, auth_headers)}
+    assert set(notes) == {"-x", "'-x"} and notes["'-x"] == "nota" and not notes["-x"]
+
+
+def test_fifty_character_trigger_tag_is_not_merged_with_a_different_49_character_tag(client, auth_headers):
+    short = "-" + "c" * 48
+    long = "-" + "c" * 49
+    client.post("/api/v1/taxonomies/tags", headers=auth_headers, json={"name": short, "color": "#112233"})
+    assert _import(client, auth_headers, f"title,status,courses,tags\nPasta,OK,Primo,{long}\n").json()["created"] == 1
+    names = sorted(t["name"] for t in client.get("/api/v1/taxonomies/tags", headers=auth_headers).json())
+    assert len(names) == 2 and short in names
+    assert [t["name"] for t in _dishes(client, auth_headers)[0]["tags"]] != [short]
+
+
+def test_too_long_title_with_a_trigger_prefix_explains_the_199_limit(client, auth_headers):
+    title = "-" + "t" * 199
+    body = _import(client, auth_headers, f"title,status,courses\n{title},OK,Primo\n").json()
+    assert body["created"] == 0 and "199" in body["errors"][0]["error"]
+    plain = _import(client, auth_headers, f"title,status,courses\n{'t' * 201},OK,Primo\n").json()
+    assert "199" not in plain["errors"][0]["error"]

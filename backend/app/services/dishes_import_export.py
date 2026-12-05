@@ -40,6 +40,16 @@ HEADER_COLUMNS = [
 ]
 
 
+def title_too_long_message(stored_title: str) -> str:
+    message = f"Il titolo supera i {MAX_TITLE_LENGTH} caratteri consentiti."
+    if stored_title.startswith("'") and stored_title[1:2] in DANGEROUS_FORMULA_PREFIXES:
+        message += (
+            f" Un titolo che inizia con uno di {' '.join(p for p in DANGEROUS_FORMULA_PREFIXES if p.strip())}"
+            f" può averne al massimo {MAX_TITLE_LENGTH - 1}, perché viene salvato con un apice iniziale."
+        )
+    return message
+
+
 def file_too_large_result() -> DishImportResult:
     """Import result returned when the uploaded file exceeds MAX_FILE_SIZE."""
     return DishImportResult(
@@ -90,6 +100,11 @@ def _unescape_formula(value: str) -> str:
     if value.startswith("'") and len(value) > 1 and value[1] in DANGEROUS_FORMULA_PREFIXES:
         return value[1:]
     return value
+
+
+def _exact_key(value: str) -> str:
+    """Case-insensitive key that keeps the neutralizing quote: looked up before the looser _match_key."""
+    return value.strip().lower()
 
 
 def _match_key(value: str) -> str:
@@ -573,10 +588,12 @@ def import_dishes_from_bytes(
     # Preload existing tags for household
     tag_objs = db.query(Tag).filter(Tag.household_id == household_id).all()
     tag_map: Dict[str, Tag] = {_match_key(t.name): t for t in tag_objs if t.name}
+    tag_exact: Dict[str, Tag] = {_exact_key(t.name): t for t in tag_objs if t.name}
 
     # Preload existing dishes for household (case-insensitive title map)
     existing_dishes = db.query(Dish).filter(Dish.household_id == household_id).all()
     dish_map: Dict[str, Dish] = {_match_key(d.title): d for d in existing_dishes}
+    dish_exact: Dict[str, Dish] = {_exact_key(d.title): d for d in existing_dishes}
 
     created_count = 0
     updated_count = 0
@@ -605,7 +622,8 @@ def import_dishes_from_bytes(
 
         # An existing dish created through the API keeps its raw title: its stored form must not gain the quote
         title_key = _match_key(clean_title)
-        existing_dish = dish_map.get(title_key)
+        # The exact stored form wins over the quote-insensitive one, so "-x" and "'-x" stay distinct entries
+        existing_dish = dish_exact.get(_exact_key(clean_title)) or dish_map.get(title_key)
         stored_title = clean_title
         if existing_dish and existing_dish.title.strip().startswith(DANGEROUS_FORMULA_PREFIXES):
             stored_title = _unescape_formula(clean_title)
@@ -614,7 +632,7 @@ def import_dishes_from_bytes(
                 DishImportRowError(
                     row=row_num,
                     dish_title=clean_title[:MAX_TITLE_LENGTH],
-                    error=f"Il titolo supera i {MAX_TITLE_LENGTH} caratteri consentiti.",
+                    error=title_too_long_message(stored_title),
                 )
             )
             continue
@@ -762,14 +780,13 @@ def import_dishes_from_bytes(
             base = _unescape_formula(clean_t)
             if not base:
                 continue
-            neutralized = clean_t != base
             t_key = base[:MAX_TAXONOMY_NAME_LENGTH].lower()
-            stored_key = base[:MAX_TAXONOMY_NAME_LENGTH - 1].lower() if neutralized else t_key
             if t_key in seen_tkeys:
                 continue
             seen_tkeys.add(t_key)
 
-            existing_tag = tag_map.get(t_key) or tag_map.get(stored_key)
+            # Exact stored form first (a new tag is stored as quote + 49 characters), then the raw API form
+            existing_tag = tag_exact.get(_exact_key(clean_t[:MAX_TAXONOMY_NAME_LENGTH])) or tag_map.get(t_key)
             if existing_tag is not None:
                 if not any(existing_tag is m for m in matched_tags):  # two keys of one row may resolve to one tag
                     matched_tags.append(existing_tag)
@@ -781,7 +798,8 @@ def import_dishes_from_bytes(
                 )
                 db.add(new_tag)
                 db.flush()
-                tag_map[stored_key] = new_tag
+                tag_map[_match_key(new_tag.name)] = new_tag
+                tag_exact[_exact_key(new_tag.name)] = new_tag
                 matched_tags.append(new_tag)
 
         clean_desc = sanitize_from_import(r.get("description", ""))
@@ -834,6 +852,7 @@ def import_dishes_from_bytes(
                 db.add(DishTag(dish_id=new_dish.id, tag_id=t.id))
 
             dish_map[title_key] = new_dish
+            dish_exact[_exact_key(new_dish.title)] = new_dish
             created_count += 1
 
     db.commit()
