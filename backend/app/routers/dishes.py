@@ -26,14 +26,18 @@ from app.schemas.dish import (
 from app.schemas.meal_plan import SlotDishNoteResponse
 from app.schemas.preference import PreferenceResponse, PreferenceUpdate
 from app.services.dishes_import_export import (
+    MAX_FILE_SIZE,
     export_dishes_to_csv,
     export_dishes_to_json,
     export_dishes_to_xlsx,
+    file_too_large_result,
     generate_import_template,
     import_dishes_from_bytes,
 )
 
 router = APIRouter(prefix="/dishes", tags=["Dish Catalog & Preferences"])
+
+IMPORT_READ_CHUNK_SIZE = 1024 * 1024  # 1 MB
 
 
 def build_dish_response(dish: Dish, household_members: List[Member]) -> DishResponse:
@@ -337,7 +341,18 @@ async def import_dishes(
             detail="Modalità di import non valida. Utilizzare 'skip' o 'update'."
         )
 
-    file_bytes = await file.read()
+    # Read in chunks and stop as soon as the limit is exceeded, so an oversized upload is never held in memory
+    chunks: List[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(IMPORT_READ_CHUNK_SIZE)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_FILE_SIZE:
+            return file_too_large_result()
+        chunks.append(chunk)
+    file_bytes = b"".join(chunks)
     filename = file.filename or "import.xlsx"
 
     result = import_dishes_from_bytes(

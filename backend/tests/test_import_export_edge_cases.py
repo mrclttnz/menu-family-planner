@@ -10,6 +10,7 @@ import json
 import openpyxl
 import pytest
 
+from app.routers.dishes import IMPORT_READ_CHUNK_SIZE
 from app.services.dishes_import_export import MAX_FILE_SIZE
 
 IMPORT = "/api/v1/dishes/import"
@@ -151,13 +152,37 @@ def test_binary_content_named_csv_creates_nothing(client, auth_headers):
 
 # --- size limit ---------------------------------------------------------------------------------------
 
-# related to #55 (the late size check itself is not pinned)
 def test_file_over_max_size_is_rejected_with_row_zero_error(client, auth_headers):
     big = b"a" * (MAX_FILE_SIZE + 1)
     body = _import(client, auth_headers, big).json()
     assert body["total_rows"] == 0 and body["created"] == 0
     assert len(body["errors"]) == 1
     assert body["errors"][0]["row"] == 0 and "5 MB" in body["errors"][0]["error"]
+
+
+# fixes #55: the upload is read in chunks and abandoned as soon as the limit is exceeded
+def test_oversized_upload_is_not_read_in_full(client, auth_headers, monkeypatch):
+    from starlette.datastructures import UploadFile
+
+    read_bytes = []
+    original_read = UploadFile.read
+
+    async def counting_read(self, size=-1):
+        data = await original_read(self, size)
+        read_bytes.append(len(data))
+        return data
+
+    monkeypatch.setattr(UploadFile, "read", counting_read)
+    big = b"a" * (MAX_FILE_SIZE * 3)
+    body = _import(client, auth_headers, big).json()
+    assert body["errors"][0]["row"] == 0 and "5 MB" in body["errors"][0]["error"]
+    assert sum(read_bytes) <= MAX_FILE_SIZE + IMPORT_READ_CHUNK_SIZE
+    assert sum(read_bytes) < len(big)
+
+
+def test_upload_just_over_the_limit_is_rejected_by_the_chunked_reader(client, auth_headers):
+    body = _import(client, auth_headers, b"a" * (MAX_FILE_SIZE + 1)).json()
+    assert body["total_rows"] == 0 and "5 MB" in body["errors"][0]["error"]
 
 
 def test_file_of_exactly_max_size_is_still_parsed(client, auth_headers):
@@ -286,15 +311,43 @@ def test_row_without_status_is_an_error(client, auth_headers):
 
 # --- long values -----------------------------------------------------------------------------------------
 
-# pins #49 (SQLite-only behavior: will change if a PostgreSQL CI job is added)
-def test_title_over_200_chars_is_currently_accepted_on_sqlite(client, auth_headers):
-    """Characterization / FINDING: the import path does not enforce the 200-char title limit that
-    POST /dishes enforces (and `dishes.title` is VARCHAR(200)). SQLite ignores the length; PostgreSQL would
-    raise at commit and the whole import would 500. Logged as a separate issue, not fixed here."""
-    long_title = "T" * 300
-    body = _import(client, auth_headers, f"title,status,courses\n{long_title},OK,Primo\n").json()
+# fixes #49: the column limits are enforced per row (PostgreSQL would otherwise fail the whole import at commit)
+def test_title_over_200_chars_is_reported_as_a_row_error_and_valid_rows_are_imported(client, auth_headers):
+    content = f"title,status,courses\n{'T' * 201},OK,Primo\nPasta,OK,Primo\n{'T' * 200},OK,Primo\n"
+    body = _import(client, auth_headers, content).json()
+    assert body["created"] == 2
+    assert [e["row"] for e in body["errors"]] == [2]
+    assert "200" in body["errors"][0]["error"]
+    assert sorted(len(d["title"]) for d in _dishes(client, auth_headers)) == [5, 200]
+
+
+def test_source_reference_and_url_over_the_column_limit_are_row_errors(client, auth_headers):
+    content = ("title,status,courses,source_reference,source_url\n"
+               f"A,OK,Primo,{'r' * 256},\n"
+               f"B,OK,Primo,,https://x.example/{'u' * 1000}\n"
+               f"C,OK,Primo,{'r' * 255},https://x.example/{'u' * 900}\n")
+    body = _import(client, auth_headers, content).json()
     assert body["created"] == 1
-    assert _dishes(client, auth_headers)[0]["title"] == long_title
+    assert [(e["row"], e["dish_title"]) for e in body["errors"]] == [(2, "A"), (3, "B")]
+    assert [d["title"] for d in _dishes(client, auth_headers)] == ["C"]
+
+
+def test_a_row_rejected_for_length_does_not_create_courses_tags_or_sources(client, auth_headers):
+    content = f"title,status,courses,tags,source_type,source_reference\nA,OK,Novita,NuovoTag,NuovaFonte,{'r' * 256}\n"
+    assert _import(client, auth_headers, content).json()["created"] == 0
+    assert "Novita" not in [c["name"] for c in client.get("/api/v1/taxonomies/courses", headers=auth_headers).json()]
+    assert client.get("/api/v1/taxonomies/tags", headers=auth_headers).json() == []
+    assert "NuovaFonte" not in [x["name"] for x in client.get("/api/v1/taxonomies/sources", headers=auth_headers).json()]
+
+
+def test_course_and_source_names_over_50_chars_are_row_errors(client, auth_headers):
+    content = ("title,status,courses,source_type\n"
+               f"A,OK,{'c' * 51},\n"
+               f"B,OK,Primo,{'s' * 51}\n"
+               f"C,OK,{'c' * 50},{'s' * 50}\n")
+    body = _import(client, auth_headers, content).json()
+    assert body["created"] == 1
+    assert [e["row"] for e in body["errors"]] == [2, 3]
 
 
 def test_create_dish_api_does_enforce_title_limit(client, auth_headers):
@@ -331,14 +384,28 @@ def test_import_creates_missing_tags_with_default_color_and_reuses_existing_ones
     assert sorted(t["name"] for t in _dishes(client, auth_headers)[0]["tags"]) == ["Estivo", "Nuovo", "Veloce"]
 
 
-# pins #50
+# fixes #50
 def test_json_import_accepts_tags_as_a_list(client, auth_headers):
     items = json.dumps([{"title": "Pasta", "status": "OK", "courses": ["Primo"], "tags": ["Veloce", "Light"]}])
     assert _import(client, auth_headers, items, filename="t.json").json()["created"] == 1
-    # Characterization / FINDING: JSON values are stringified, so a list under 'tags' becomes its Python repr and is
-    # then split on commas; the brackets/quotes end up inside the stored tag names.
     names = sorted(t["name"] for t in _dishes(client, auth_headers)[0]["tags"])
-    assert names == ["'Light']", "['Veloce'"]
+    assert names == ["Light", "Veloce"]
+
+
+def test_json_export_then_import_preserves_tags(client, auth_headers):
+    _import(client, auth_headers, "title,status,courses,tags\nPasta,OK,Primo,\"Veloce, Light\"\n")
+    exported = client.get("/api/v1/dishes/export?format=json", headers=auth_headers).content
+    assert json.loads(exported)[0]["tags"] == ["Veloce", "Light"]
+    body = _import(client, auth_headers, exported, filename="r.json", mode="update").json()
+    assert (body["updated"], body["errors"]) == (1, [])
+    assert sorted(t["name"] for t in _dishes(client, auth_headers)[0]["tags"]) == ["Light", "Veloce"]
+    assert sorted(t["name"] for t in client.get("/api/v1/taxonomies/tags", headers=auth_headers).json()) == ["Light", "Veloce"]
+
+
+def test_json_tags_as_a_plain_string_are_still_split_on_commas(client, auth_headers):
+    items = json.dumps([{"title": "Pasta", "status": "OK", "courses": ["Primo"], "tags": "Veloce, Light"}])
+    _import(client, auth_headers, items, filename="t.json")
+    assert sorted(t["name"] for t in _dishes(client, auth_headers)[0]["tags"]) == ["Light", "Veloce"]
 
 
 def test_update_mode_replaces_tags_and_courses(client, auth_headers):
@@ -368,15 +435,30 @@ def test_duplicates_inside_the_same_file_are_skipped_in_skip_mode(client, auth_h
     assert (body["created"], body["skipped"], body["updated"]) == (1, 2, 0)
 
 
-# pins #51
-def test_duplicates_inside_the_same_file_in_update_mode_currently_accumulate_courses(client, auth_headers):
-    """Characterization / FINDING: the row that creates a dish queues its DishCourse rows without flushing,
-    so the bulk DELETE issued by the next 'update' row for the same title does not see them. Both rows'
-    courses end up on the dish instead of the last row winning. Logged as a separate issue, not fixed here."""
+# fixes #51
+def test_duplicates_inside_the_same_file_in_update_mode_last_row_wins(client, auth_headers):
+    content = "title,status,courses,tags,notes\nPasta,OK,Primo,Veloce,prima\npasta,OK,Secondo,Light,seconda\n"
+    body = _import(client, auth_headers, content, mode="update").json()
+    assert (body["created"], body["updated"]) == (1, 1)
+    dish = _dishes(client, auth_headers)[0]
+    assert [c["name"] for c in dish["courses"]] == ["Secondo"]
+    assert [t["name"] for t in dish["tags"]] == ["Light"]
+    assert dish["notes"] == "seconda" and dish["title"] == "pasta"
+    assert len(_dishes(client, auth_headers)) == 1
+
+
+def test_two_duplicates_with_only_courses_in_update_mode_last_row_wins(client, auth_headers):
+    # No new tag is created here, so nothing else flushes the session between the two rows.
     content = "title,status,courses\nPasta,OK,Primo\npasta,OK,Secondo\n"
     body = _import(client, auth_headers, content, mode="update").json()
     assert (body["created"], body["updated"]) == (1, 1)
-    assert sorted(c["name"] for c in _dishes(client, auth_headers)[0]["courses"]) == ["Primo", "Secondo"]
+    assert [c["name"] for c in _dishes(client, auth_headers)[0]["courses"]] == ["Secondo"]
+
+
+def test_three_duplicates_in_update_mode_keep_only_the_last_courses(client, auth_headers):
+    content = "title,status,courses\nPasta,OK,Primo\nPasta,OK,Secondo\nPasta,OK,Dolce\n"
+    assert _import(client, auth_headers, content, mode="update").json()["updated"] == 2
+    assert [c["name"] for c in _dishes(client, auth_headers)[0]["courses"]] == ["Dolce"]
 
 
 def test_skip_mode_leaves_existing_dish_untouched(client, auth_headers):
@@ -446,16 +528,90 @@ def test_imported_formula_is_stored_with_a_quote_prefix(client, auth_headers):
     assert dish["title"] == "'=1+2" and dish["description"] == "'@x"
 
 
-# pins #52
-def test_export_then_import_roundtrip_of_a_formula_title_currently_creates_a_second_dish(client, auth_headers):
-    """Characterization / FINDING: import stores '=1+2' as "'=1+2"; export keeps "'=1+2"; re-importing that
-    file strips the leading quote, so the title no longer matches the stored one and a new dish '=1+2' is
-    created instead of being skipped/updated. Logged as a separate issue, not fixed here."""
+# fixes #52: the canonical stored form is the neutralized one, and importing an exported file is idempotent
+@pytest.mark.parametrize("fmt,name", [("csv", "r.csv"), ("xlsx", "r.xlsx"), ("json", "r.json")])
+def test_export_then_import_roundtrip_of_a_formula_title_is_idempotent(client, auth_headers, fmt, name):
+    _import(client, auth_headers, "title,status,courses\n=1+2,OK,Primo\n")
+    exported = client.get(f"/api/v1/dishes/export?format={fmt}", headers=auth_headers).content
+    body = _import(client, auth_headers, exported, filename=name).json()
+    assert body["created"] == 0 and body["skipped"] == 1, body
+    assert [d["title"] for d in _dishes(client, auth_headers)] == ["'=1+2"]
+
+
+def test_roundtrip_of_a_formula_title_in_update_mode_updates_instead_of_duplicating(client, auth_headers):
     _import(client, auth_headers, "title,status,courses\n=1+2,OK,Primo\n")
     exported = client.get("/api/v1/dishes/export?format=csv", headers=auth_headers).content
-    body = _import(client, auth_headers, exported).json()
-    assert body["created"] == 1 and body["skipped"] == 0
-    assert sorted(d["title"] for d in _dishes(client, auth_headers)) == ["'=1+2", "=1+2"]
+    body = _import(client, auth_headers, exported, mode="update").json()
+    assert body["created"] == 0 and body["updated"] == 1
+    assert [d["title"] for d in _dishes(client, auth_headers)] == ["'=1+2"]
+
+
+def test_raw_and_already_escaped_formula_titles_are_the_same_dish(client, auth_headers):
+    body = _import(client, auth_headers, "title,status,courses\n=1+2,OK,Primo\n'=1+2,OK,Primo\n").json()
+    assert (body["created"], body["skipped"]) == (1, 1)
+
+
+@pytest.mark.parametrize("payload", ["=1+2", "+1", "-1", "@SUM(A1)"])
+def test_formula_defense_is_unchanged_after_a_roundtrip(client, auth_headers, payload):
+    _import(client, auth_headers, f"title,status,courses,description\nPasta,OK,Primo,{payload}\n")
+    exported = client.get("/api/v1/dishes/export?format=csv", headers=auth_headers).content
+    _import(client, auth_headers, exported, mode="update")
+    assert _dishes(client, auth_headers)[0]["description"] == f"'{payload}"
+    rows = list(csv.DictReader(io.StringIO(client.get("/api/v1/dishes/export?format=csv", headers=auth_headers).content.decode("utf-8-sig"))))
+    assert rows[0]["description"] == f"'{payload}"
+
+
+def _create_dish_via_api(client, headers, title, tags=()):
+    status_id = client.get("/api/v1/taxonomies/statuses", headers=headers).json()[0]["id"]
+    course_id = client.get("/api/v1/taxonomies/courses", headers=headers).json()[0]["id"]
+    res = client.post("/api/v1/dishes", headers=headers, json={
+        "title": title, "status_id": status_id, "course_ids": [course_id], "tags": [{"name": t} for t in tags]})
+    assert res.status_code == 201, res.text
+
+
+@pytest.mark.parametrize("fmt,name", [("csv", "r.csv"), ("xlsx", "r.xlsx"), ("json", "r.json")])
+def test_dish_and_tag_created_via_api_with_a_trigger_prefix_roundtrip_without_duplicates(client, auth_headers, fmt, name):
+    # The API stores titles and tags raw ("-Zuppa"); the export escapes them ("'-Zuppa").
+    _create_dish_via_api(client, auth_headers, "-Zuppa", tags=["-veloce"])
+    exported = client.get(f"/api/v1/dishes/export?format={fmt}", headers=auth_headers).content
+    body = _import(client, auth_headers, exported, filename=name).json()
+    assert body["created"] == 0 and body["skipped"] == 1 and body["errors"] == [], body
+    assert [d["title"] for d in _dishes(client, auth_headers)] == ["-Zuppa"]
+    assert [t["name"] for t in client.get("/api/v1/taxonomies/tags", headers=auth_headers).json()] == ["-veloce"]
+
+
+def test_update_mode_keeps_the_raw_title_of_an_api_created_dish(client, auth_headers):
+    _create_dish_via_api(client, auth_headers, "-Zuppa")
+    exported = client.get("/api/v1/dishes/export?format=csv", headers=auth_headers).content
+    body = _import(client, auth_headers, exported, mode="update").json()
+    assert body["updated"] == 1 and body["created"] == 0
+    assert [d["title"] for d in _dishes(client, auth_headers)] == ["-Zuppa"]
+
+
+def test_a_200_char_title_with_a_trigger_prefix_is_skipped_on_reimport(client, auth_headers):
+    title = "-" + "z" * 199
+    _create_dish_via_api(client, auth_headers, title)
+    exported = client.get("/api/v1/dishes/export?format=csv", headers=auth_headers).content
+    body = _import(client, auth_headers, exported).json()  # the exported form is 201 characters long
+    assert body["skipped"] == 1 and body["errors"] == []
+    body = _import(client, auth_headers, exported, mode="update").json()
+    assert body["updated"] == 1 and body["errors"] == []
+    assert [d["title"] for d in _dishes(client, auth_headers)] == [title]
+
+
+def test_a_too_long_source_name_with_a_new_course_creates_nothing(client, auth_headers):
+    content = f"title,status,courses,source_type\nA,OK,CorsoNuovo,{'s' * 51}\n"
+    body = _import(client, auth_headers, content).json()
+    assert body["created"] == 0 and len(body["errors"]) == 1
+    assert "CorsoNuovo" not in [c["name"] for c in client.get("/api/v1/taxonomies/courses", headers=auth_headers).json()]
+
+
+def test_tags_that_differ_only_after_50_chars_are_one_tag(client, auth_headers):
+    content = f'title,status,courses,tags\nA,OK,Primo,"{"t" * 50}x, {"t" * 50}y"\n'
+    assert _import(client, auth_headers, content).json()["created"] == 1
+    tags = client.get("/api/v1/taxonomies/tags", headers=auth_headers).json()
+    assert [t["name"] for t in tags] == ["t" * 50]
+    assert len(_dishes(client, auth_headers)[0]["tags"]) == 1
 
 
 def test_export_import_roundtrip_of_regular_dishes_is_lossless(client, auth_headers):
