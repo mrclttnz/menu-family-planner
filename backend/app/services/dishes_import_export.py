@@ -388,6 +388,22 @@ def _normalize_header(h: str) -> str:
     return _HEADER_ALIASES.get(clean, clean)
 
 
+def _header_conflict_error(headers: List[str]) -> Optional[str]:
+    """Error message if two different headers of the same file map to the same canonical column, else None."""
+    seen: Dict[str, str] = {}
+    for h in headers:
+        if not str(h).strip():
+            continue
+        canonical = _normalize_header(str(h))
+        if canonical in seen:
+            return (
+                f"Le colonne '{seen[canonical]}' e '{str(h).strip()}' corrispondono allo stesso campo "
+                f"('{canonical}'): lasciane una sola."
+            )
+        seen[canonical] = str(h).strip()
+    return None
+
+
 def _detect_csv_delimiter(text: str) -> str:
     """Picks the delimiter of a CSV from its header line: ',' (default), ';' (Italian Excel) or tab."""
     header_line = re.sub(r'"[^"]*"', "", text.split("\n", 1)[0])  # delimiters inside quotes do not count
@@ -421,6 +437,9 @@ def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[
             for item_idx, item in enumerate(raw_items, start=1):
                 if not isinstance(item, dict):
                     continue
+                conflict = _header_conflict_error(list(item.keys()))
+                if conflict:
+                    return [], [f"Elemento {item_idx}: {conflict}"]
                 row_dict: Dict[str, Any] = {}
                 for k, v in item.items():
                     norm_k = _normalize_header(str(k))
@@ -445,6 +464,9 @@ def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[
             if not all_rows:
                 return [], ["Il file Excel è vuoto."]
             header_raw = [str(c or "").strip() for c in all_rows[0]]
+            conflict = _header_conflict_error(header_raw)
+            if conflict:
+                return [], [conflict]
             col_map = {idx: _normalize_header(h) for idx, h in enumerate(header_raw) if h}
 
             for row_idx, row_values in enumerate(all_rows[1:], start=2):
@@ -469,6 +491,9 @@ def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[
             if not all_rows:
                 return [], ["Il file CSV è vuoto."]
             header_raw = [str(c or "").strip() for c in all_rows[0]]
+            conflict = _header_conflict_error(header_raw)
+            if conflict:
+                return [], [conflict]
             col_map = {idx: _normalize_header(h) for idx, h in enumerate(header_raw) if h}
 
             for row_idx, row_values in enumerate(all_rows[1:], start=2):
@@ -722,25 +747,31 @@ def import_dishes_from_bytes(
 
         seen_tkeys = set()
         for t_name in raw_tag_names:
-            clean_t = t_name.replace(",", "").strip()[:50]
-            if not clean_t:
+            clean_t = t_name.replace(",", "").strip()
+            # Match on the name before the neutralizing quote is added, so a 50-character tag that starts with a
+            # formula trigger still finds its existing entry; a new one is stored as quote + 49 characters.
+            base = _unescape_formula(clean_t)
+            if not base:
                 continue
-            t_key = _match_key(clean_t)
+            neutralized = clean_t != base
+            t_key = base[:MAX_TAXONOMY_NAME_LENGTH].lower()
+            stored_key = base[:MAX_TAXONOMY_NAME_LENGTH - 1].lower() if neutralized else t_key
             if t_key in seen_tkeys:
                 continue
             seen_tkeys.add(t_key)
 
-            if t_key in tag_map:
-                matched_tags.append(tag_map[t_key])
+            existing_tag = tag_map.get(t_key) or tag_map.get(stored_key)
+            if existing_tag is not None:
+                matched_tags.append(existing_tag)
             else:
                 new_tag = Tag(
                     household_id=household_id,
-                    name=clean_t,
+                    name=clean_t[:MAX_TAXONOMY_NAME_LENGTH],
                     color="#16a34a"
                 )
                 db.add(new_tag)
                 db.flush()
-                tag_map[t_key] = new_tag
+                tag_map[stored_key] = new_tag
                 matched_tags.append(new_tag)
 
         clean_desc = sanitize_from_import(r.get("description", ""))

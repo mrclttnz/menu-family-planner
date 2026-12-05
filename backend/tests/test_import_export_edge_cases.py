@@ -726,3 +726,53 @@ def test_courses_sources_and_tags_created_by_import_are_not_visible_to_other_hou
     assert "Piattino" not in [c["name"] for c in client.get("/api/v1/taxonomies/courses", headers=other).json()]
     assert "Rivista X" not in [s["name"] for s in client.get("/api/v1/taxonomies/sources", headers=other).json()]
     assert client.get("/api/v1/taxonomies/tags", headers=other).json() == []
+
+
+# --- #95: two headers of one file pointing at the same column ---
+
+@pytest.mark.parametrize("header", ["titolo,title", "title,name", "title,status,source,fonte", "title,note,nota"])
+def test_conflicting_headers_in_a_csv_are_rejected_with_a_clear_error(client, auth_headers, header):
+    cols = header.split(",")
+    content = header + "\n" + ",".join("x" for _ in cols) + "\n"
+    body = _import(client, auth_headers, content).json()
+    assert body["created"] == 0 and len(body["errors"]) == 1
+    assert body["errors"][0]["row"] == 0 and "stesso campo" in body["errors"][0]["error"]
+    assert _dishes(client, auth_headers) == []
+
+
+def test_exported_source_type_and_source_columns_together_are_rejected(client, auth_headers):
+    body = _import(client, auth_headers, "title,source_type,source\nPasta,Famiglia,Nonna\n").json()
+    assert body["created"] == 0 and "source_type" in body["errors"][0]["error"]
+
+
+def test_conflicting_headers_in_json_and_xlsx_are_rejected(client, auth_headers):
+    items = json.dumps([{"title": "Pasta", "titolo": "Pizza"}])
+    body = _import(client, auth_headers, items, filename="d.json").json()
+    assert body["created"] == 0 and "stesso campo" in body["errors"][0]["error"]
+    xlsx = _xlsx_bytes([["title", "nome"], ["Pasta", "Pizza"]])
+    body = _import(client, auth_headers, xlsx, filename="d.xlsx").json()
+    assert body["created"] == 0 and "stesso campo" in body["errors"][0]["error"]
+
+
+def test_blank_headers_do_not_count_as_conflicts(client, auth_headers):
+    assert _import(client, auth_headers, "title,,,status,courses\nPasta,,,OK,Primo\n").json()["created"] == 1
+
+
+# --- #92: tag of exactly 50 characters starting with a formula trigger ---
+
+def test_fifty_character_tag_with_a_trigger_prefix_does_not_create_a_duplicate(client, auth_headers):
+    name = "-" + "a" * 49
+    client.post("/api/v1/taxonomies/tags", headers=auth_headers, json={"name": name, "color": "#112233"})
+    for _ in range(2):
+        body = _import(client, auth_headers, f"title,status,courses,tags\nPasta,OK,Primo,{name}\n", mode="update").json()
+        assert body["errors"] == []
+    tags = client.get("/api/v1/taxonomies/tags", headers=auth_headers).json()
+    assert [t["name"] for t in tags] == [name]
+
+
+def test_new_fifty_character_trigger_tag_is_not_duplicated_on_reimport(client, auth_headers):
+    name = "-" + "b" * 49
+    for _ in range(3):
+        _import(client, auth_headers, f"title,status,courses,tags\nPasta,OK,Primo,{name}\n", mode="update")
+    tags = client.get("/api/v1/taxonomies/tags", headers=auth_headers).json()
+    assert len(tags) == 1 and len(tags[0]["name"]) <= 50
