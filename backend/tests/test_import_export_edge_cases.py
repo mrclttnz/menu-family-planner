@@ -561,6 +561,59 @@ def test_formula_defense_is_unchanged_after_a_roundtrip(client, auth_headers, pa
     assert rows[0]["description"] == f"'{payload}"
 
 
+def _create_dish_via_api(client, headers, title, tags=()):
+    status_id = client.get("/api/v1/taxonomies/statuses", headers=headers).json()[0]["id"]
+    course_id = client.get("/api/v1/taxonomies/courses", headers=headers).json()[0]["id"]
+    res = client.post("/api/v1/dishes", headers=headers, json={
+        "title": title, "status_id": status_id, "course_ids": [course_id], "tags": [{"name": t} for t in tags]})
+    assert res.status_code == 201, res.text
+
+
+@pytest.mark.parametrize("fmt,name", [("csv", "r.csv"), ("xlsx", "r.xlsx"), ("json", "r.json")])
+def test_dish_and_tag_created_via_api_with_a_trigger_prefix_roundtrip_without_duplicates(client, auth_headers, fmt, name):
+    # The API stores titles and tags raw ("-Zuppa"); the export escapes them ("'-Zuppa").
+    _create_dish_via_api(client, auth_headers, "-Zuppa", tags=["-veloce"])
+    exported = client.get(f"/api/v1/dishes/export?format={fmt}", headers=auth_headers).content
+    body = _import(client, auth_headers, exported, filename=name).json()
+    assert body["created"] == 0 and body["skipped"] == 1 and body["errors"] == [], body
+    assert [d["title"] for d in _dishes(client, auth_headers)] == ["-Zuppa"]
+    assert [t["name"] for t in client.get("/api/v1/taxonomies/tags", headers=auth_headers).json()] == ["-veloce"]
+
+
+def test_update_mode_keeps_the_raw_title_of_an_api_created_dish(client, auth_headers):
+    _create_dish_via_api(client, auth_headers, "-Zuppa")
+    exported = client.get("/api/v1/dishes/export?format=csv", headers=auth_headers).content
+    body = _import(client, auth_headers, exported, mode="update").json()
+    assert body["updated"] == 1 and body["created"] == 0
+    assert [d["title"] for d in _dishes(client, auth_headers)] == ["-Zuppa"]
+
+
+def test_a_200_char_title_with_a_trigger_prefix_is_skipped_on_reimport(client, auth_headers):
+    title = "-" + "z" * 199
+    _create_dish_via_api(client, auth_headers, title)
+    exported = client.get("/api/v1/dishes/export?format=csv", headers=auth_headers).content
+    body = _import(client, auth_headers, exported).json()  # the exported form is 201 characters long
+    assert body["skipped"] == 1 and body["errors"] == []
+    body = _import(client, auth_headers, exported, mode="update").json()
+    assert body["updated"] == 1 and body["errors"] == []
+    assert [d["title"] for d in _dishes(client, auth_headers)] == [title]
+
+
+def test_a_too_long_source_name_with_a_new_course_creates_nothing(client, auth_headers):
+    content = f"title,status,courses,source_type\nA,OK,CorsoNuovo,{'s' * 51}\n"
+    body = _import(client, auth_headers, content).json()
+    assert body["created"] == 0 and len(body["errors"]) == 1
+    assert "CorsoNuovo" not in [c["name"] for c in client.get("/api/v1/taxonomies/courses", headers=auth_headers).json()]
+
+
+def test_tags_that_differ_only_after_50_chars_are_one_tag(client, auth_headers):
+    content = f'title,status,courses,tags\nA,OK,Primo,"{"t" * 50}x, {"t" * 50}y"\n'
+    assert _import(client, auth_headers, content).json()["created"] == 1
+    tags = client.get("/api/v1/taxonomies/tags", headers=auth_headers).json()
+    assert [t["name"] for t in tags] == ["t" * 50]
+    assert len(_dishes(client, auth_headers)[0]["tags"]) == 1
+
+
 def test_export_import_roundtrip_of_regular_dishes_is_lossless(client, auth_headers):
     content = ('title,description,notes,status,source_type,courses,tags,source_reference,source_url\n'
                '"Pasta, fagioli","Con virgola","Riga1","OK","Famiglia","[""Primo"", ""Secondo""]","Veloce, Light","Nonna","https://x.example/a"\n')
