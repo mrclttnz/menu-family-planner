@@ -49,7 +49,12 @@ describe('i18n setup', () => {
 
   it('falls back to Italian for a key missing in the active language', () => {
     i18n.addResource('it', 'translation', '__only_it', 'solo italiano')
-    expect(i18n.t('__only_it')).toBe('solo italiano')
-    expect(i18n.t('__missing_everywhere')).toBe('__missing_everywhere')
+    try {
+      expect(i18n.t('__only_it')).toBe('solo italiano')
+      expect(i18n.t('__missing_everywhere')).toBe('__missing_everywhere')
+    } finally {
+      i18n.removeResourceBundle('it', 'translation')
+      i18n.addResourceBundle('it', 'translation', it_)
+    }
   })
 })

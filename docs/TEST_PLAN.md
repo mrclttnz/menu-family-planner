@@ -127,7 +127,7 @@ Production code untouched: the diff of S30 is limited to `backend/tests/` and do
 
 ### S43 Evidence (2026-12-05)
 ```text
-cd frontend && npm test            -> 96 passed (S31; 30 before)
+cd frontend && npm test            -> 27 passed (10 before S43)
 cd frontend && npm run typecheck   -> OK;  npm run lint -> 0 errors, 20 warnings (baseline)
 cd frontend && npm run build       -> OK
 cd backend  && pytest -q           -> 219 passed;  ruff check . -> All checks passed

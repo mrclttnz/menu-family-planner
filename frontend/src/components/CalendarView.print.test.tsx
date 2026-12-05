@@ -67,10 +67,12 @@ const css = (container: HTMLElement) =>
 const fridge = (container: HTMLElement) =>
   container.querySelector('.grid-cols-4.grid-rows-2') as HTMLElement
 
+const originalPrint = window.print
 beforeEach(() => {
   window.localStorage.setItem('menu_design_view_mode', 'compact_v')
 })
 afterEach(() => {
+  window.print = originalPrint
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
