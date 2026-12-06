@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect, useRef } from 'react'
 import { maxPrintLines } from '../printFit'
 import { PrintStyles } from './print/PrintStyles'
 import { PrintHeader } from './print/PrintHeader'
@@ -203,6 +203,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [overwriteAbsences, setOverwriteAbsences] = useState<ExistingAbsence[] | null>(null)
   const [isApplyingDefaults, setIsApplyingDefaults] = useState(false)
   const [applyDefaultsError, setApplyDefaultsError] = useState(false)
+
+  const overwriteCancelRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!overwriteAbsences) return
+    overwriteCancelRef.current?.focus()
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOverwriteAbsences(null)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [overwriteAbsences])
 
   const handleApplyDefaultsClick = async () => {
     if (!onApplyDefaults || isApplyingDefaults) return
@@ -2050,6 +2061,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-4">
           <div
             role="dialog"
+            aria-modal="true"
             aria-labelledby="apply-defaults-title"
             className="bg-white rounded-lg shadow-xl border border-slate-200 max-w-md w-full overflow-hidden"
           >
@@ -2087,6 +2099,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end space-x-2">
               <button
                 type="button"
+                ref={overwriteCancelRef}
                 onClick={() => setOverwriteAbsences(null)}
                 className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer"
               >

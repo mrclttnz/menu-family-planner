@@ -2,6 +2,7 @@ from datetime import date, timedelta
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_household
@@ -322,10 +323,47 @@ def apply_default_attendance(
                         row.is_attending = False
                 elif row is not None:
                     db.delete(row)
+        # Capture what the response needs before commit expires the instances (avoids one refresh per slot)
+        scope.sort(key=lambda s: (s.date, s.sort_order))
+        meal_type_by_id = {mt.id: mt for mt in meal_types}
+        slot_rows = [(s.id, s.date, s.meal_type_id) for s in scope]
         db.commit()
+    except IntegrityError:
+        # Two concurrent applies on a range with missing slots can both insert the same one
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Attendance was changed concurrently. Retry.",
+        )
     except Exception:
         db.rollback()
         raise
 
-    scope.sort(key=lambda s: (s.date, s.sort_order))
-    return [build_slot_attendance_response(s, members, db) for s in scope]
+    # One query for all absences of the scope instead of one per slot
+    absent_by_slot: dict[int, set[int]] = {}
+    for slot_id, member_id in db.query(Attendance.meal_slot_id, Attendance.member_id).filter(
+        Attendance.household_id == household_id,
+        Attendance.meal_slot_id.in_([row[0] for row in slot_rows]),
+        Attendance.is_attending.is_(False),
+    ):
+        absent_by_slot.setdefault(slot_id, set()).add(member_id)
+
+    responses = []
+    for slot_id, slot_date, meal_type_id in slot_rows:
+        absent = absent_by_slot.get(slot_id, set())
+        summaries = [
+            MemberAttendanceSummary(
+                member_id=m.id, member_name=m.name, avatar_color=m.avatar_color, is_attending=(m.id not in absent),
+            )
+            for m in members
+        ]
+        responses.append(MealSlotAttendanceResponse(
+            meal_slot_id=slot_id,
+            date=slot_date,
+            meal_type_id=meal_type_id,
+            meal_type_name=meal_type_by_id[meal_type_id].name,
+            attendee_count=sum(1 for m in summaries if m.is_attending),
+            total_household_members=len(members),
+            members=summaries,
+        ))
+    return responses

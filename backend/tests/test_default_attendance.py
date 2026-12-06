@@ -268,3 +268,30 @@ def test_endpoints_require_auth(client):
     assert client.put(f"{API}/attendance/defaults", json={"absences": []}).status_code in (401, 403)
     assert client.post(f"{API}/attendance/apply-defaults",
                        json={"start_date": MONDAY.isoformat(), "end_date": MONDAY.isoformat()}).status_code in (401, 403)
+
+
+def test_apply_response_matches_the_attendance_matrix(client, auth_headers):
+    """The batched response of apply must equal what GET /attendance reports for the same range."""
+    ids = _members(client, auth_headers, "Papa", "Leo")
+    mt = _meal_types(client, auth_headers)
+    _put_defaults(client, auth_headers, [_entry(ids["Leo"], 0, mt["lunch"]["id"]), _entry(ids["Papa"], 3, mt["dinner"]["id"])])
+    applied = _apply(client, auth_headers).json()
+    assert applied == _matrix(client, auth_headers)
+
+
+def test_concurrent_slot_creation_returns_409_and_writes_nothing(client, auth_headers, monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.orm import Session
+
+    ids = _members(client, auth_headers, "Leo")
+    lunch = _meal_types(client, auth_headers)["lunch"]["id"]
+    _put_defaults(client, auth_headers, [_entry(ids["Leo"], 0, lunch)])
+
+    def boom(self, *a, **kw):
+        raise IntegrityError("INSERT", {}, Exception("uq_household_date_meal_type"))
+
+    monkeypatch.setattr(Session, "flush", boom)
+    res = _apply(client, auth_headers)
+    assert res.status_code == 409
+    monkeypatch.undo()
+    assert _absent(_slot(_matrix(client, auth_headers, MONDAY, MONDAY), MONDAY, lunch)) == set()

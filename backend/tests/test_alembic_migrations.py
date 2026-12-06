@@ -218,3 +218,26 @@ def test_revision_0002_tolerates_a_legacy_database_that_already_has_the_table(ma
     with engine.connect() as conn:
         assert current_revision(conn) == head_revision()
     assert "default_attendances" in inspect(engine).get_table_names()
+
+
+def test_revision_0002_keeps_existing_data_up_and_down(make_engine):
+    """AC13: a populated database at 0001 reaches head without losing rows, and downgrades back."""
+    engine = make_engine()
+    with engine.begin() as conn:
+        command.upgrade(alembic_config(conn), "0001")
+    _exec(engine, "INSERT INTO households (id, name, email, password_hash, created_at, updated_at) "
+                  "VALUES (1, 'Casa', 'c@example.com', 'x', '2026-01-01', '2026-01-01')")
+    _exec(engine, "INSERT INTO members (id, household_id, name, is_child, created_at, updated_at) "
+                  "VALUES (1, 1, 'Leo', 0, '2026-01-01', '2026-01-01')")
+
+    upgrade_database(engine)
+    with engine.connect() as conn:
+        assert current_revision(conn) == head_revision()
+        assert conn.execute(text("SELECT COUNT(*) FROM members")).scalar_one() == 1
+        assert conn.execute(text("SELECT COUNT(*) FROM default_attendances")).scalar_one() == 0
+
+    with engine.begin() as conn:
+        command.downgrade(alembic_config(conn), "0001")
+    assert "default_attendances" not in inspect(engine).get_table_names()
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT name FROM members")).scalar_one() == "Leo"

@@ -98,6 +98,24 @@ describe('apply default attendance to the week', () => {
     expect(onApplyDefaults).not.toHaveBeenCalled()
   })
 
+  it('is a modal dialog: focuses Cancel and closes on Escape without applying', async () => {
+    const existing = [
+      { meal_slot_id: 1, date: '2026-11-23', meal_type_id: 1, meal_type_name: 'Pranzo', member_id: 1, member_name: 'Anna' },
+    ]
+    const onApplyDefaults = vi.fn().mockResolvedValue(undefined)
+    render(
+      <CalendarView {...baseProps} onPreviewDefaults={vi.fn().mockResolvedValue(existing)} onApplyDefaults={onApplyDefaults} />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Assign default attendance to the week' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(onApplyDefaults).not.toHaveBeenCalled()
+  })
+
   it('shows an error and applies nothing when the preview fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const onApplyDefaults = vi.fn()
