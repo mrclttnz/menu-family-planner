@@ -140,6 +140,12 @@ describe('apply default attendance to a single meal', () => {
     expect(screen.getByRole('button', { name: /Luca/ }).className).toContain('line-through')
   })
 
+  it('disables the button until the defaults are loaded', () => {
+    render(<CalendarView {...baseProps} defaultAbsences={undefined} onSaveSlotAttendance={vi.fn()} />)
+    openModalOf(0)
+    expect(screen.getByRole('button', { name: 'Assign default attendance to this meal' })).toBeDisabled()
+  })
+
   it('hides the button for meal types that are not default-active', () => {
     render(<CalendarView {...baseProps} onSaveSlotAttendance={vi.fn()} />)
     openModalOf(1) // Monday brunch

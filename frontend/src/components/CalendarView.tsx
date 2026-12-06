@@ -113,7 +113,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onDeleteMealTypeSlots,
   onUpdateSlotNotes,
   onSaveSlotAttendance,
-  defaultAbsences = [],
+  defaultAbsences,
   onPreviewDefaults,
   onApplyDefaults,
   onAssignDish,
@@ -2151,18 +2151,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     type="button"
                     aria-label={t('calendar.apply_defaults_meal_title')}
                     title={t('calendar.apply_defaults_meal_title')}
+                    disabled={!defaultAbsences}
                     onClick={() =>
                       setDraftAbsentIds(
                         new Set(
                           defaultAbsentIdsFor(
-                            defaultAbsences,
+                            defaultAbsences ?? [],
                             weekdayIndex(parseDate(attendanceModalSlot.date)),
                             attendanceModalSlot.meal_type.id
                           )
                         )
                       )
                     }
-                    className="flex items-center space-x-1 flex-shrink-0 px-2 py-1 rounded-md text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-brand-600 transition-colors cursor-pointer"
+                    className="flex items-center space-x-1 flex-shrink-0 px-2 py-1 rounded-md text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 hover:text-brand-600 transition-colors cursor-pointer"
                   >
                     <UserCheck className="w-4 h-4 text-brand-600" />
                     <span>{t('calendar.apply_defaults_meal_btn')}</span>

@@ -191,6 +191,7 @@ def test_apply_without_saved_defaults_makes_everybody_present(client, auth_heade
 def test_apply_range_validation(client, auth_headers):
     assert _apply(client, auth_headers, SUNDAY, MONDAY).status_code == 400
     assert _apply(client, auth_headers, MONDAY, MONDAY + timedelta(days=32)).status_code == 400
+    assert _apply(client, auth_headers, MONDAY, MONDAY + timedelta(days=31)).status_code == 200  # boundary: 32 days
     res = client.post(f"{API}/attendance/apply-defaults", headers=auth_headers,
                       json={"start_date": MONDAY.isoformat(), "end_date": MONDAY.isoformat(), "x": 1})
     assert res.status_code == 422

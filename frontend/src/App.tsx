@@ -526,7 +526,7 @@ export function App() {
             onDeleteMealTypeSlots={handleDeleteMealTypeSlots}
             onUpdateSlotNotes={handleUpdateSlotNotes}
             onSaveSlotAttendance={handleSaveSlotAttendance}
-            defaultAbsences={defaultAttendance?.absences ?? []}
+            defaultAbsences={defaultAttendance?.absences}
             onPreviewDefaults={handlePreviewDefaults}
             onApplyDefaults={handleApplyDefaults}
             onAssignDish={handleAssignDish}
