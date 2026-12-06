@@ -43,7 +43,12 @@ def create_access_token(subject: Union[str, Any], expires_delta: Optional[timede
 
 def decode_access_token(token: str) -> Optional[dict]:
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        payload = jwt.decode(
+            token,
+            settings.SECRET_KEY,
+            algorithms=[settings.ALGORITHM],
+            options={"require": ["exp", "sub"]},
+        )
         return payload
     except jwt.PyJWTError:
         return None
