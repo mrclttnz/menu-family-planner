@@ -122,3 +122,38 @@ class MealSlotAttendanceResponse(BaseModel):
     attendee_count: int
     total_household_members: int
     members: List[MemberAttendanceSummary]
+
+
+class DefaultAbsenceEntry(BaseModel):
+    member_id: int
+    weekday: int = Field(..., ge=0, le=6, description="Day of week, Monday = 0")
+    meal_type_id: int
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class DefaultAttendanceUpdate(BaseModel):
+    absences: List[DefaultAbsenceEntry] = Field(..., max_length=2000)
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class DefaultAttendanceResponse(BaseModel):
+    meal_types: List[MealTypeResponse]
+    absences: List[DefaultAbsenceEntry]
+
+
+class ApplyDefaultsRequest(BaseModel):
+    start_date: datetime.date
+    end_date: datetime.date
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class ExistingAbsence(BaseModel):
+    meal_slot_id: int
+    date: datetime.date
+    meal_type_id: int
+    meal_type_name: str
+    member_id: int
+    member_name: str

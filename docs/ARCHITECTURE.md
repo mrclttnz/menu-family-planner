@@ -230,7 +230,7 @@ All endpoints are prefixed with `/api/v1`. All protected endpoints require a val
 | `/attendance/defaults` | `GET` | Required | Weekly default grid (S33): default absences per member, weekday (Monday = 0) and active default meal type |
 | `/attendance/defaults` | `PUT` | Required | Replace the whole default grid with the submitted absences |
 | `/attendance/defaults/preview` | `GET` | Required | Absences already recorded in `?start_date&end_date` (feeds the overwrite confirmation modal) |
-| `/attendance/apply-defaults` | `POST` | Required | Apply defaults to `{ start_date, end_date }` or to one `meal_slot_id`, in one transaction; get-or-creates missing slots of active default meal types; overwrites existing attendance of the scope |
+| `/attendance/apply-defaults` | `POST` | Required | Apply defaults to `{ start_date, end_date }` (week only; the single-meal case is client-side, see 7.2b), in one transaction; get-or-creates missing slots of active default meal types; overwrites existing attendance of the scope |
 
 ### 5.7 Daily Meal Slots & Compatibility Engine
 | Endpoint | Method | Auth | Description |

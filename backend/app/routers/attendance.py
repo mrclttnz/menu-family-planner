@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -7,13 +7,20 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_household
 from app.core.database import get_db
 from app.models.household import Household, Member
-from app.models.meal_plan import Attendance, MealSlot
+from app.models.meal_plan import Attendance, DefaultAttendance, MealSlot
+from app.models.taxonomy import MealType
 from app.routers.calendar import ensure_default_slots_for_dates
 from app.schemas.meal_plan import (
+    ApplyDefaultsRequest,
     AttendanceToggle,
+    DefaultAbsenceEntry,
+    DefaultAttendanceResponse,
+    DefaultAttendanceUpdate,
+    ExistingAbsence,
     MealSlotAttendanceResponse,
     MemberAttendanceSummary,
 )
+from app.schemas.taxonomy import MealTypeResponse
 
 router = APIRouter(prefix="/attendance", tags=["Meal Attendance"])
 
@@ -139,3 +146,186 @@ def toggle_member_attendance(
 
     all_members = db.query(Member).filter(Member.household_id == current_household.id).order_by(Member.name.asc()).all()
     return build_slot_attendance_response(slot, all_members, db)
+
+
+# --- Weekly default attendance (S33 / #11) -------------------------------------------------------------------
+# Static paths: declared before nothing that could shadow them (the only dynamic route is
+# /{meal_slot_id}/members/{member_id}, which has a different shape).
+
+MAX_RANGE_DAYS = 31
+
+
+def _active_meal_types(db: Session) -> List[MealType]:
+    return (
+        db.query(MealType)
+        .filter(MealType.is_default_active.is_(True))
+        .order_by(MealType.default_sort_order.asc())
+        .all()
+    )
+
+
+def _validate_range(start_date: date, end_date: date) -> None:
+    if end_date < start_date:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="end_date must be >= start_date")
+    if (end_date - start_date).days > MAX_RANGE_DAYS:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Date range maximum is 31 days")
+
+
+def _defaults_response(household_id: int, db: Session) -> DefaultAttendanceResponse:
+    rows = (
+        db.query(DefaultAttendance)
+        .filter(DefaultAttendance.household_id == household_id)
+        .order_by(DefaultAttendance.weekday.asc(), DefaultAttendance.meal_type_id.asc(), DefaultAttendance.member_id.asc())
+        .all()
+    )
+    return DefaultAttendanceResponse(
+        meal_types=[MealTypeResponse.model_validate(m) for m in _active_meal_types(db)],
+        absences=[DefaultAbsenceEntry(member_id=r.member_id, weekday=r.weekday, meal_type_id=r.meal_type_id) for r in rows],
+    )
+
+
+@router.get("/defaults", response_model=DefaultAttendanceResponse)
+def get_default_attendance(
+    current_household: Household = Depends(get_current_household),
+    db: Session = Depends(get_db),
+):
+    """Weekly default grid: default absences per member, weekday (Monday = 0) and active default meal type."""
+    return _defaults_response(current_household.id, db)
+
+
+@router.put("/defaults", response_model=DefaultAttendanceResponse)
+def replace_default_attendance(
+    req: DefaultAttendanceUpdate,
+    current_household: Household = Depends(get_current_household),
+    db: Session = Depends(get_db),
+):
+    """Replaces the whole default grid. All-or-nothing: any invalid entry leaves the stored grid untouched."""
+    active_ids = {m.id for m in _active_meal_types(db)}
+    member_ids = {
+        m.id for m in db.query(Member.id).filter(Member.household_id == current_household.id).all()
+    }
+    unique = {(e.member_id, e.weekday, e.meal_type_id) for e in req.absences}
+    for member_id, _weekday, meal_type_id in unique:
+        if meal_type_id not in active_ids:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Meal type is not a default meal type.")
+        if member_id not in member_ids:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found.")
+
+    db.query(DefaultAttendance).filter(DefaultAttendance.household_id == current_household.id).delete()
+    for member_id, weekday, meal_type_id in sorted(unique):
+        db.add(DefaultAttendance(
+            household_id=current_household.id, member_id=member_id, weekday=weekday, meal_type_id=meal_type_id,
+        ))
+    db.commit()
+    return _defaults_response(current_household.id, db)
+
+
+@router.get("/defaults/preview", response_model=List[ExistingAbsence])
+def preview_default_overwrite(
+    start_date: date = Query(..., description="Start date YYYY-MM-DD"),
+    end_date: date = Query(..., description="End date YYYY-MM-DD"),
+    current_household: Household = Depends(get_current_household),
+    db: Session = Depends(get_db),
+):
+    """
+    Absences already recorded in the range for the active default meal types, i.e. exactly what
+    `apply-defaults` would overwrite. Feeds the confirmation modal.
+    """
+    _validate_range(start_date, end_date)
+    active_ids = [m.id for m in _active_meal_types(db)]
+    if not active_ids:
+        return []
+    rows = (
+        db.query(Attendance, MealSlot, Member)
+        .join(MealSlot, Attendance.meal_slot_id == MealSlot.id)
+        .join(Member, Attendance.member_id == Member.id)
+        .filter(
+            MealSlot.household_id == current_household.id,
+            Member.household_id == current_household.id,
+            MealSlot.date >= start_date,
+            MealSlot.date <= end_date,
+            MealSlot.meal_type_id.in_(active_ids),
+            Attendance.is_attending.is_(False),
+        )
+        .order_by(MealSlot.date.asc(), MealSlot.sort_order.asc(), Member.name.asc())
+        .all()
+    )
+    return [
+        ExistingAbsence(
+            meal_slot_id=slot.id, date=slot.date, meal_type_id=slot.meal_type_id,
+            meal_type_name=slot.meal_type.name, member_id=member.id, member_name=member.name,
+        )
+        for _att, slot, member in rows
+    ]
+
+
+@router.post("/apply-defaults", response_model=List[MealSlotAttendanceResponse])
+def apply_default_attendance(
+    req: ApplyDefaultsRequest,
+    current_household: Household = Depends(get_current_household),
+    db: Session = Depends(get_db),
+):
+    """
+    Copies the weekly defaults into the attendance of every (date, active default meal type) in the range,
+    overwriting what was recorded. Missing slots are created for each such pair (even on days that already
+    have other slots). One transaction: everything is applied or nothing. Other meal types are untouched.
+    """
+    _validate_range(req.start_date, req.end_date)
+    household_id = current_household.id
+    meal_types = _active_meal_types(db)
+    members = db.query(Member).filter(Member.household_id == household_id).order_by(Member.name.asc()).all()
+    if not meal_types:
+        return []
+
+    default_absent = {
+        (r.member_id, r.weekday, r.meal_type_id)
+        for r in db.query(DefaultAttendance).filter(DefaultAttendance.household_id == household_id).all()
+    }
+    type_ids = [m.id for m in meal_types]
+    existing_slots = {
+        (s.date, s.meal_type_id): s
+        for s in db.query(MealSlot).filter(
+            MealSlot.household_id == household_id,
+            MealSlot.date >= req.start_date,
+            MealSlot.date <= req.end_date,
+            MealSlot.meal_type_id.in_(type_ids),
+        ).all()
+    }
+
+    scope: List[MealSlot] = []
+    try:
+        day = req.start_date
+        while day <= req.end_date:
+            for mt in meal_types:
+                slot = existing_slots.get((day, mt.id))
+                if slot is None:
+                    slot = MealSlot(household_id=household_id, date=day, meal_type_id=mt.id, sort_order=mt.default_sort_order)
+                    db.add(slot)
+                scope.append(slot)
+            day += timedelta(days=1)
+        db.flush()
+
+        existing_att = {
+            (a.meal_slot_id, a.member_id): a
+            for a in db.query(Attendance).filter(
+                Attendance.household_id == household_id,
+                Attendance.meal_slot_id.in_([s.id for s in scope]),
+            ).all()
+        }
+        for slot in scope:
+            for member in members:
+                row = existing_att.get((slot.id, member.id))
+                if (member.id, slot.date.weekday(), slot.meal_type_id) in default_absent:
+                    if row is None:
+                        db.add(Attendance(household_id=household_id, meal_slot_id=slot.id, member_id=member.id, is_attending=False))
+                    else:
+                        row.is_attending = False
+                elif row is not None:
+                    db.delete(row)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    scope.sort(key=lambda s: (s.date, s.sort_order))
+    return [build_slot_attendance_response(s, members, db) for s in scope]

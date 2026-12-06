@@ -2,6 +2,7 @@ from app.models.dish import Dish, DishCourse, DishMemberPreference, DishTag, Tag
 from app.models.household import Household, Member
 from app.models.meal_plan import (
     Attendance,
+    DefaultAttendance,
     MealSlot,
     MealSlotDish,
     MealSlotDishMember,
@@ -29,4 +30,5 @@ __all__ = [
     "MealSlotDishNote",
     "MealSlotDishRating",
     "Attendance",
+    "DefaultAttendance",
 ]

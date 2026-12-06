@@ -1,6 +1,17 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Column,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
@@ -116,4 +127,27 @@ class Attendance(Base):
 
     __table_args__ = (
         UniqueConstraint("meal_slot_id", "member_id", name="uq_meal_slot_member_attendance"),
+    )
+
+
+class DefaultAttendance(Base):
+    """
+    Weekly default ABSENCE of a member for a weekday (Monday = 0) and an active default meal type (S33).
+    Same exception-based model as Attendance: a member without a row is present by default.
+    Never read at evaluation time: "apply defaults" copies these rows into `attendances`.
+    """
+    __tablename__ = "default_attendances"
+
+    id = Column(Integer, primary_key=True, index=True)
+    household_id = Column(Integer, ForeignKey("households.id", ondelete="CASCADE"), nullable=False, index=True)
+    member_id = Column(Integer, ForeignKey("members.id", ondelete="CASCADE"), nullable=False, index=True)
+    weekday = Column(Integer, nullable=False)
+    meal_type_id = Column(Integer, ForeignKey("meal_types.id", ondelete="RESTRICT"), nullable=False)
+
+    household = relationship("Household", back_populates="default_attendances")
+    member = relationship("Member", back_populates="default_attendances")
+
+    __table_args__ = (
+        UniqueConstraint("household_id", "member_id", "weekday", "meal_type_id", name="uq_default_attendances"),
+        CheckConstraint("weekday BETWEEN 0 AND 6", name="ck_default_attendances_weekday"),
     )
