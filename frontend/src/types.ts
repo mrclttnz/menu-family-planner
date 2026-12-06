@@ -176,6 +176,26 @@ export interface MealSlotAttendance {
   members: MemberAttendanceSummary[];
 }
 
+export interface DefaultAbsenceEntry {
+  member_id: number;
+  weekday: number; // 0 = Monday ... 6 = Sunday
+  meal_type_id: number;
+}
+
+export interface DefaultAttendanceData {
+  meal_types: MealType[];
+  absences: DefaultAbsenceEntry[];
+}
+
+export interface ExistingAbsence {
+  meal_slot_id: number;
+  date: string;
+  meal_type_id: number;
+  meal_type_name: string;
+  member_id: number;
+  member_name: string;
+}
+
 export interface DishImportRowError {
   row: number;
   dish_title?: string;

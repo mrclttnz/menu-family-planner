@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { Utensils, Calendar, BookOpen, Users, LogOut, Globe, ChevronDown, Check, Palette } from 'lucide-react'
+import { Utensils, Calendar, BookOpen, Users, UserCheck, LogOut, Globe, ChevronDown, Check, Palette } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Household } from '../types'
 import { ThemeSelector } from './ThemeSelector'
@@ -18,8 +18,8 @@ const SUPPORTED_LANGUAGES: LanguageOption[] = [
 
 interface NavbarProps {
   household: Household | null
-  activeTab: 'today' | 'calendar' | 'dishes' | 'members'
-  onSelectTab: (tab: 'today' | 'calendar' | 'dishes' | 'members') => void
+  activeTab: 'today' | 'calendar' | 'dishes' | 'members' | 'defaults'
+  onSelectTab: (tab: 'today' | 'calendar' | 'dishes' | 'members' | 'defaults') => void
   onLogout: () => void
 }
 
@@ -123,6 +123,18 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               <Users className="w-4 h-4 text-slate-500" />
               <span>{t('nav.members')}</span>
+            </button>
+
+            <button
+              onClick={() => onSelectTab('defaults')}
+              className={`flex items-center space-x-2 px-3 py-2 rounded-md text-sm font-medium transition-colors cursor-pointer ${
+                activeTab === 'defaults'
+                  ? 'bg-slate-100 text-slate-900'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <UserCheck className="w-4 h-4 text-slate-500" />
+              <span>{t('nav.defaults')}</span>
             </button>
           </nav>
 
@@ -238,6 +250,18 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             <Users className="w-4 h-4 flex-shrink-0" />
             <span className="truncate">{t('nav.members')}</span>
+          </button>
+
+          <button
+            onClick={() => onSelectTab('defaults')}
+            className={`flex-1 flex items-center justify-center space-x-1 py-2 px-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+              activeTab === 'defaults'
+                ? 'bg-slate-100 text-slate-900'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+            }`}
+          >
+            <UserCheck className="w-4 h-4 flex-shrink-0" />
+            <span className="truncate">{t('nav.defaults_short')}</span>
           </button>
         </nav>
       </div>

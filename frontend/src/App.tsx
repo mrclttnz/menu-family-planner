@@ -10,6 +10,8 @@ import {
   Tag,
   Dish,
   MealSlot,
+  DefaultAttendanceData,
+  ExistingAbsence,
 } from './types'
 import { formatDate, getWeekRangeContaining } from './dateUtils'
 import { Navbar } from './components/Navbar'
@@ -18,12 +20,13 @@ import { TodayView } from './components/TodayView'
 import { CalendarView } from './components/CalendarView'
 import { DishesView } from './components/DishesView'
 import { MembersView } from './components/MembersView'
+import { DefaultAttendanceView } from './components/DefaultAttendanceView'
 import { Loader2 } from 'lucide-react'
 
 export function App() {
   const [household, setHousehold] = useState<Household | null>(null)
   const [loading, setLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState<'today' | 'calendar' | 'dishes' | 'members'>('today')
+  const [activeTab, setActiveTab] = useState<'today' | 'calendar' | 'dishes' | 'members' | 'defaults'>('today')
 
   // Domain state
   const [members, setMembers] = useState<Member[]>([])
@@ -34,6 +37,7 @@ export function App() {
   const [tags, setTags] = useState<Tag[]>([])
   const [dishes, setDishes] = useState<Dish[]>([])
   const [calendarSlots, setCalendarSlots] = useState<MealSlot[]>([])
+  const [defaultAttendance, setDefaultAttendance] = useState<DefaultAttendanceData | null>(null)
 
   // P005: Week start day preference (1=Lunedì, 6=Sabato, 0=Domenica, -1=Oggi)
   const [weekStartDay, setWeekStartDay] = useState<number>(() => {
@@ -148,6 +152,21 @@ export function App() {
     }
   }, [household, loadDomainData])
 
+  // Default attendance feeds the "assign to this meal" button of the planner: refresh it whenever the planner opens
+  useEffect(() => {
+    if (!household || activeTab !== 'calendar') return
+    let cancelled = false
+    api
+      .getDefaultAttendance()
+      .then((data) => {
+        if (!cancelled) setDefaultAttendance(data)
+      })
+      .catch((err) => console.error('Failed to load default attendance:', err))
+    return () => {
+      cancelled = true
+    }
+  }, [household, activeTab])
+
   const handleLogout = () => {
     clearToken()
     setHousehold(null)
@@ -197,6 +216,15 @@ export function App() {
       console.error('Failed to update slot attendance:', err)
       throw err
     }
+  }
+
+  // Weekly default attendance (S33): preview what would be overwritten, then apply to the displayed range
+  const handlePreviewDefaults = (): Promise<ExistingAbsence[]> => api.previewDefaultOverwrite(startDate, endDate)
+
+  const handleApplyDefaults = async () => {
+    await api.applyDefaultAttendance(startDate, endDate)
+    const updatedCalendar = await api.getCalendar(startDate, endDate)
+    setCalendarSlots(updatedCalendar)
   }
 
   // Assign Dish to Slot (supports alternative dishes with assigned_member_ids)
@@ -498,6 +526,9 @@ export function App() {
             onDeleteMealTypeSlots={handleDeleteMealTypeSlots}
             onUpdateSlotNotes={handleUpdateSlotNotes}
             onSaveSlotAttendance={handleSaveSlotAttendance}
+            defaultAbsences={defaultAttendance?.absences ?? []}
+            onPreviewDefaults={handlePreviewDefaults}
+            onApplyDefaults={handleApplyDefaults}
             onAssignDish={handleAssignDish}
             onUpdateSlotDish={handleUpdateSlotDish}
             onCreateDish={handleCreateDish}
@@ -525,6 +556,14 @@ export function App() {
             onDeleteDish={handleDeleteDish}
             onSetPreference={handleSetPreference}
             onRefreshDishes={loadDomainData}
+          />
+        )}
+
+        {activeTab === 'defaults' && (
+          <DefaultAttendanceView
+            members={members}
+            weekStartDay={weekStartDay}
+            onSaved={(data) => setDefaultAttendance(data)}
           />
         )}
 

@@ -37,7 +37,9 @@
     "language": "Language",
     "select_language": "Select language",
     "lang_it": "Italiano",
-    "lang_en": "English"
+    "lang_en": "English",
+    "defaults": "Default Attendance",
+    "defaults_short": "Defaults"
   },
   "auth": {
     "welcome_title": "Welcome to Menu Design",
@@ -197,7 +199,15 @@
     "print_font_size_large": "Large (Recommended)",
     "print_font_size_xlarge": "Extra Large",
     "print_mono_label": "Ink saver (black and white)",
-    "print_mono_desc": "High contrast, no colors or backgrounds: ideal for monochrome laser or home inkjet printers."
+    "print_mono_desc": "High contrast, no colors or backgrounds: ideal for monochrome laser or home inkjet printers.",
+    "apply_defaults_title": "Assign default attendance to the week",
+    "apply_defaults_meal_title": "Assign default attendance to this meal",
+    "apply_defaults_meal_btn": "Assign default attendance",
+    "apply_defaults_confirm_title": "Overwrite this week attendance?",
+    "apply_defaults_confirm_body": "Some absences are already set this week. If you confirm, they will be replaced by the default attendance.",
+    "apply_defaults_confirm_absent": "{{name}} absent",
+    "apply_defaults_confirm_btn": "Overwrite",
+    "apply_defaults_error": "Could not assign the default attendance."
   },
   "dishes": {
     "catalog_title": "Recipe Catalog",
@@ -398,5 +408,18 @@
     "orange": "Orange",
     "amber": "Amber",
     "slate": "Slate Gray"
+  },
+  "defaults": {
+    "title": "Default Attendance",
+    "subtitle": "Set who is usually absent, by weekday and meal. Defaults are applied from the meal plan, only when you ask.",
+    "hint": "Tap a diner to toggle between present and absent.",
+    "weekday": "Day",
+    "no_members": "Add the family members first in the Family section.",
+    "no_meal_types": "No active default meal.",
+    "save": "Save default attendance",
+    "saved": "Default attendance saved.",
+    "save_error": "Could not save the default attendance.",
+    "load_error": "Could not load the default attendance.",
+    "unsaved": "Unsaved changes"
   }
 }
