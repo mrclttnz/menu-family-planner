@@ -29,7 +29,7 @@ Order is the recommended execution order. "Sec" = security-sensitive.
 | 7 | `S30` | Backend characterization tests (config, headers, migrations, import/export, auth edges) | N/A | TG-1, TG-2, TG-3 | S24, S25 (so new behavior is in baseline) | M | Yes | DONE |
 | 8 | `S31` | Frontend characterization tests (print helpers, theme, i18n, utils) | N/A | TG-4, TG-5 | S27 | M | No | READY |
 | 9 | `S32` | Print layout tech debt | #23 | GH#23 | S31 | M | No | READY after S31 |
-| 10 | `S33` | Weekly default attendance | #11 | GH#11 (AC derived from issue text, confirm before start) | S29, S30, S34 | M | No | READY |
+| 10 | `S33` | Weekly default attendance | #11 | GH#11 (AC confirmed 2026-12-06) | S29, S30, S34 | M | No | READY |
 | 11 | `S34` | Migrations tooling implementation (Alembic) | N/A | DOC-1 follow-up | S29, S30 | M | Yes (schema) | DONE |
 | 12 | `S35` | User management I: identity model split and auth refactor | #5 | GH#5 | S24, S34, S30 | M | Yes | BLOCKED: questions to ask just before coding |
 | 13 | `S36` | User management II: manage users in a household (UI and API) | #5 | GH#5 AC | S35 | M | Yes | BLOCKED: questions before coding |
@@ -134,12 +134,32 @@ Parallelism: S24, S26, S29 can run in parallel (different files). S25 touches `b
 - **Characterization tests needed**: yes, S31 is a hard prerequisite (print code is untested).
 
 ### S33 - Weekly default attendance (GH #11)
-- **Goal**: Per the issue title, allow a default attendance pattern for the week. Exact behavior (per member/weekday/meal type, interaction with the existing exception-based model from S5 and the compatibility alerts from S6) is defined by the issue body.
-- **AC**: issue #11 has no formal AC; the following are derived from its description and must be confirmed by the user before the slice starts: (1) a form shows a vertical table, weekdays as rows and default meal types as columns; each cell has the attendance selector, same layout/behavior as 'Presenze al Pasto' in the Meal Planner; (2) a meal with no explicit attendance gets its attendance from the weekly default; (3) if attendance was explicitly set for that meal, the explicit value wins; (4) a button restores the default for a given meal on a given day; (5) compatibility alerts use the effective attendance. Open details (to ask at start): per-member storage, effect on past slots, where the form is opened from.
-- **Modules (expected)**: `backend/app/models/meal_plan.py`, `backend/app/routers/attendance.py` and `calendar.py`, `backend/app/services/compatibility.py`, `frontend/src/components/MembersView.tsx` / `CalendarView.tsx`, `locales/*.json`, `docs/DB_SCHEMA.md`.
-- **Dependencies**: S34 (Alembic in place, since this adds a table or column), S29 and S30 (calendar/attendance regression net, notably the compatibility alerts).
-- **Definition of Done**: AC covered by tests; existing 9 calendar/attendance tests unchanged and green; schema change migrated safely for existing data; IT/EN strings; tenant isolation test for new endpoints.
-- **Characterization tests needed**: compatibility service in isolation (S30) before touching it.
+- **Goal**: Let the household define a default attendance pattern (weekday x active meal type) and apply it, on explicit request, to the displayed week or to a single meal. Model decided 2026-12-06: the "apply and overwrite" model of the issue body (not a dynamic fallback). Defaults are copied into the existing `attendances` rows, so the exception-based model, `compatibility.py`, `calendar.py` and the `GET /attendance` matrix are not touched.
+- **AC (confirmed by the user 2026-12-06)**:
+  1. **Access**: a top navigation entry "Presenze Predefinite" (EN "Default Attendance") opens the form.
+  2. **Form**: table with weekdays as rows and active default meal types (`is_default_active`, today Pranzo and Cena) as columns; each cell has the attendance selector, same layout/behavior as "Presenze al Pasto". Rows start from the week start day set in the meal planner.
+  3. **Persistence**: saved per household; reopening shows the saved values; with nothing saved everybody is present.
+  4. **Scope**: only meal types with `is_default_active = True`; slots of other meal types are never touched by apply.
+  5. **Apply, clean week**: in the meal planner, an icon button "Assegna presenze predefinite" applies the defaults immediately when no meal of the displayed week has any recorded absence.
+  6. **Apply, edited week**: if at least one meal of the week has a recorded absence, a modal lists the existing absences (day, meal, member); only after confirmation the defaults are applied and overwrite the previous ones; cancel changes nothing.
+  7. **Single meal**: the meal attendance modal has the same icon button, applying the defaults of that weekday and meal type to the modal's local state only; the user then confirms with the existing "Salva" (so it can be cancelled). The button is hidden for meal types that are not default-active.
+  8. **Missing slots**: apply get-or-creates the slot for every (date, active default meal type) pair, even when the day already has other slots; `uq_household_date_meal_type` is never violated. `ensure_default_slots_for_dates` is NOT reused (it only fills days with zero slots) and is left unchanged.
+  9. **Atomicity**: apply runs in a single transaction over the whole range.
+  10. **Past weeks**: apply is allowed on any range, past included.
+  11. **Alerts**: compatibility alerts reflect the applied attendance with no change to `compatibility.py`.
+  12. **Isolation**: every query is household-scoped; IDOR tests on all new endpoints; Pydantic schemas `extra="forbid"`.
+  13. **Migration**: new hand-reviewed Alembic revision, no data loss on an existing DB, working downgrade.
+  14. **i18n/UI**: IT/EN strings only through `locales/*.json`; `designRules.test.ts` rules respected.
+  15. **No regression**: existing calendar/attendance/compatibility tests unchanged and green.
+- **Design decisions**:
+  - Storage: table `default_attendances` (`household_id`, `member_id`, `weekday` 0-6 Monday=0, `meal_type_id`) holding only the default **absences**; a member without a row is present. Unique on (household, member, weekday, meal type). `ON DELETE CASCADE` on household and member (removing a member removes its default rows); `meal_type_id` RESTRICT like `meal_slots`. A member added after the defaults were saved is present everywhere.
+  - API: `GET` / `PUT /attendance/defaults` (PUT replaces the whole grid); `GET /attendance/defaults/preview?start_date&end_date` returns the existing absences of the range for the AC6 modal; `POST /attendance/apply-defaults` with `start_date`, `end_date`, optional `meal_slot_id`. The week start day stays client-side (localStorage): the client sends explicit dates. Range capped at 31 days like `GET /attendance`.
+  - "Edited week" (AC6) = at least one `Attendance` row in the range (the model stores only absences).
+  - Overwrite semantics: for each (slot, member) in scope, rows are aligned to the defaults (default absent -> row created/updated; default present -> row deleted). Members with no default row end up present, so previous manual absences are cleared.
+- **Modules (expected)**: `backend/app/models/meal_plan.py` (or a new model module), `backend/app/routers/attendance.py`, `backend/app/schemas/meal_plan.py`, `backend/alembic/versions/` (new revision), `frontend/src/App.tsx`, `Navbar.tsx`, `CalendarView.tsx`, a new default-attendance view component, `locales/*.json`, `docs/DB_SCHEMA.md`, `docs/ARCHITECTURE.md`.
+- **Dependencies**: S34 (Alembic), S29, S30: all DONE.
+- **Definition of Done**: AC 1-15 covered by tests; existing calendar/attendance tests unchanged and green; migration tested up/down on a populated DB; IT/EN strings; tenant isolation tests for the new endpoints; docs aligned.
+- **Characterization tests needed**: none beyond the existing ones (compatibility is not modified); add a test proving the apply endpoint does not alter slots of non-default meal types.
 
 ### S34 - Migrations tooling implementation (Alembic)
 - **Decided 2026-11-21: Alembic adopted. Runs after S29 and S30, before S33 and S35.**
@@ -239,7 +259,7 @@ Epics only; do not slice. The responsive SPA from S15 is the current mobile answ
 | TG-4 theme/date/error/taxonomy utils tests | S31 | |
 | TG-5 i18n parity and print engine tests | S31 | |
 | #23 print tech debt | S32 | |
-| #11 weekly default attendance | S33 | AC to be copied from issue |
+| #11 weekly default attendance | S33 | AC confirmed with the user 2026-12-06 |
 | #5 user management | S35, S36 | Blocked pending decisions |
 | #3 guest attendance | S37 | Blocked: needs spec |
 | #4 weekly menu suggestion | S38 | Blocked: needs spec |
