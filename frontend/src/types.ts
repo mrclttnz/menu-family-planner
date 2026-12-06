@@ -187,13 +187,22 @@ export interface DefaultAttendanceData {
   absences: DefaultAbsenceEntry[];
 }
 
-export interface ExistingAbsence {
-  meal_slot_id: number;
+export interface AbsentMemberRef {
+  member_id: number;
+  member_name: string;
+}
+
+export interface OverwritePreviewRow {
   date: string;
   meal_type_id: number;
   meal_type_name: string;
-  member_id: number;
-  member_name: string;
+  current_absent: AbsentMemberRef[];
+  default_absent: AbsentMemberRef[];
+}
+
+export interface OverwritePreview {
+  has_existing_absences: boolean;
+  rows: OverwritePreviewRow[];
 }
 
 export interface DishImportRowError {

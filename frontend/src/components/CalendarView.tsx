@@ -5,7 +5,7 @@ import { PrintHeader } from './print/PrintHeader'
 import { FridgePlanner } from './print/FridgePlanner'
 import { PrintModal } from './print/PrintModal'
 import { useTranslation } from 'react-i18next'
-import { MealSlot, Member, MealType, Dish, CourseType, DishStatus, DefaultAbsenceEntry, ExistingAbsence } from '../types'
+import { MealSlot, Member, MealType, Dish, CourseType, DishStatus, DefaultAbsenceEntry, OverwritePreview } from '../types'
 import { defaultAbsentIdsFor, weekdayIndex } from '../defaultAttendanceUtils'
 import { formatDate, parseDate } from '../dateUtils'
 import { CompatibilityStatus } from './CompatibilityStatus'
@@ -71,7 +71,7 @@ interface CalendarViewProps {
   onSaveSlotAttendance?: (slotId: number, absentMemberIds: number[]) => Promise<void>
   // Weekly default attendance (S33)
   defaultAbsences?: DefaultAbsenceEntry[]
-  onPreviewDefaults?: () => Promise<ExistingAbsence[]>
+  onPreviewDefaults?: () => Promise<OverwritePreview>
   onApplyDefaults?: () => Promise<void>
   onAssignDish: (slotId: number, dishId: number, assignedMemberIds?: number[]) => void
   onUpdateSlotDish?: (slotId: number, dishId: number, assignedMemberIds?: number[]) => Promise<void>
@@ -200,29 +200,29 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   }
 
   // Weekly default attendance (S33 / #11): apply to the displayed week, confirming first when it would overwrite
-  const [overwriteAbsences, setOverwriteAbsences] = useState<ExistingAbsence[] | null>(null)
+  const [overwritePreview, setOverwritePreview] = useState<OverwritePreview | null>(null)
   const [isApplyingDefaults, setIsApplyingDefaults] = useState(false)
   const [applyDefaultsError, setApplyDefaultsError] = useState(false)
 
   const overwriteCancelRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    if (!overwriteAbsences) return
+    if (!overwritePreview) return
     overwriteCancelRef.current?.focus()
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOverwriteAbsences(null)
+      if (e.key === 'Escape') setOverwritePreview(null)
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [overwriteAbsences])
+  }, [overwritePreview])
 
   const handleApplyDefaultsClick = async () => {
     if (!onApplyDefaults || isApplyingDefaults) return
     setApplyDefaultsError(false)
     setIsApplyingDefaults(true)
     try {
-      const existing = onPreviewDefaults ? await onPreviewDefaults() : []
-      if (existing.length > 0) {
-        setOverwriteAbsences(existing)
+      const preview = onPreviewDefaults ? await onPreviewDefaults() : null
+      if (preview && preview.has_existing_absences) {
+        setOverwritePreview(preview)
       } else {
         await onApplyDefaults()
       }
@@ -239,11 +239,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     setIsApplyingDefaults(true)
     try {
       await onApplyDefaults()
-      setOverwriteAbsences(null)
+      setOverwritePreview(null)
     } catch (err) {
       console.error('Failed to apply default attendance:', err)
       setApplyDefaultsError(true)
-      setOverwriteAbsences(null)
+      setOverwritePreview(null)
     } finally {
       setIsApplyingDefaults(false)
     }
@@ -2057,7 +2057,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       )}
 
       {/* Issue #11: overwrite confirmation for "assign default attendance" */}
-      {overwriteAbsences && (
+      {overwritePreview && (
         <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-4">
           <div
             role="dialog"
@@ -2072,35 +2072,45 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
             <div className="p-4 space-y-3">
               <p className="text-xs text-slate-600">{t('calendar.apply_defaults_confirm_body')}</p>
-              <ul className="max-h-60 overflow-y-auto space-y-1 text-xs text-slate-800">
-                {overwriteAbsences.map((a) => (
-                  <li key={`${a.meal_slot_id}-${a.member_id}`} className="flex items-center justify-between gap-2">
-                    <span className="font-medium">
-                      {new Intl.DateTimeFormat(currentLocale, { weekday: 'short', day: 'numeric', month: 'short' }).format(
-                        parseDate(a.date)
-                      )}
-                      {' - '}
-                      {getLocalizedMealTypeName(
-                        mealTypes.find((mt) => mt.id === a.meal_type_id) ?? {
-                          id: a.meal_type_id,
-                          code: '',
-                          name: a.meal_type_name,
-                          default_sort_order: 0,
-                          is_default_active: true,
-                        },
-                        t
-                      )}
-                    </span>
-                    <span className="text-slate-500">{t('calendar.apply_defaults_confirm_absent', { name: a.member_name })}</span>
-                  </li>
-                ))}
+              <ul className="max-h-72 overflow-y-auto space-y-2 text-xs text-slate-800">
+                {overwritePreview.rows.map((row) => {
+                  const names = (list: { member_name: string }[]) =>
+                    list.length > 0 ? list.map((m) => m.member_name).join(', ') : t('calendar.apply_defaults_confirm_none')
+                  const mealType = mealTypes.find((mt) => mt.id === row.meal_type_id)
+                  return (
+                    <li key={`${row.date}-${row.meal_type_id}`} className="rounded-md border border-slate-200 px-2 py-2">
+                      <p className="font-medium">
+                        {new Intl.DateTimeFormat(currentLocale, { weekday: 'short', day: 'numeric', month: 'short' }).format(
+                          parseDate(row.date)
+                        )}
+                        {' - '}
+                        {getLocalizedMealTypeName(
+                          mealType ?? {
+                            id: row.meal_type_id,
+                            code: '',
+                            name: row.meal_type_name,
+                            default_sort_order: 0,
+                            is_default_active: true,
+                          },
+                          t
+                        )}
+                      </p>
+                      <p className="text-slate-500">
+                        <span className="font-medium">{t('calendar.apply_defaults_confirm_before')}:</span> {names(row.current_absent)}
+                      </p>
+                      <p className="text-slate-800">
+                        <span className="font-medium">{t('calendar.apply_defaults_confirm_after')}:</span> {names(row.default_absent)}
+                      </p>
+                    </li>
+                  )
+                })}
               </ul>
             </div>
             <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end space-x-2">
               <button
                 type="button"
                 ref={overwriteCancelRef}
-                onClick={() => setOverwriteAbsences(null)}
+                onClick={() => setOverwritePreview(null)}
                 className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer"
               >
                 {t('calendar.cancel')}

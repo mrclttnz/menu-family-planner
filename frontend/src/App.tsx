@@ -11,7 +11,7 @@ import {
   Dish,
   MealSlot,
   DefaultAttendanceData,
-  ExistingAbsence,
+  OverwritePreview,
 } from './types'
 import { formatDate, getWeekRangeContaining } from './dateUtils'
 import { Navbar } from './components/Navbar'
@@ -219,7 +219,7 @@ export function App() {
   }
 
   // Weekly default attendance (S33): preview what would be overwritten, then apply to the displayed range
-  const handlePreviewDefaults = (): Promise<ExistingAbsence[]> => api.previewDefaultOverwrite(startDate, endDate)
+  const handlePreviewDefaults = (): Promise<OverwritePreview> => api.previewDefaultOverwrite(startDate, endDate)
 
   const handleApplyDefaults = async () => {
     await api.applyDefaultAttendance(startDate, endDate)

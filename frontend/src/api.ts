@@ -11,7 +11,7 @@ import {
   MealSlotAttendance,
   DefaultAbsenceEntry,
   DefaultAttendanceData,
-  ExistingAbsence,
+  OverwritePreview,
   SlotDishNote,
   DishImportResult,
 } from './types'
@@ -326,7 +326,7 @@ export const api = {
       body: JSON.stringify({ absences }),
     }),
   previewDefaultOverwrite: (startDate: string, endDate: string) =>
-    request<ExistingAbsence[]>(`/attendance/defaults/preview?start_date=${startDate}&end_date=${endDate}`),
+    request<OverwritePreview>(`/attendance/defaults/preview?start_date=${startDate}&end_date=${endDate}`),
   applyDefaultAttendance: (startDate: string, endDate: string) =>
     request<MealSlotAttendance[]>('/attendance/apply-defaults', {
       method: 'POST',

@@ -12,14 +12,16 @@ from app.models.meal_plan import Attendance, DefaultAttendance, MealSlot
 from app.models.taxonomy import MealType
 from app.routers.calendar import ensure_default_slots_for_dates
 from app.schemas.meal_plan import (
+    AbsentMemberRef,
     ApplyDefaultsRequest,
     AttendanceToggle,
     DefaultAbsenceEntry,
     DefaultAttendanceResponse,
     DefaultAttendanceUpdate,
-    ExistingAbsence,
     MealSlotAttendanceResponse,
     MemberAttendanceSummary,
+    OverwritePreview,
+    OverwritePreviewRow,
 )
 from app.schemas.taxonomy import MealTypeResponse
 
@@ -221,7 +223,7 @@ def replace_default_attendance(
     return _defaults_response(current_household.id, db)
 
 
-@router.get("/defaults/preview", response_model=List[ExistingAbsence])
+@router.get("/defaults/preview", response_model=OverwritePreview)
 def preview_default_overwrite(
     start_date: date = Query(..., description="Start date YYYY-MM-DD"),
     end_date: date = Query(..., description="End date YYYY-MM-DD"),
@@ -229,35 +231,61 @@ def preview_default_overwrite(
     db: Session = Depends(get_db),
 ):
     """
-    Absences already recorded in the range for the active default meal types, i.e. exactly what
-    `apply-defaults` would overwrite. Feeds the confirmation modal.
+    What `apply-defaults` would do on the range, for the active default meal types: for every
+    (date, meal type) the absences recorded now and the absences the defaults would set.
+    Only rows where at least one side is non-empty are returned; `has_existing_absences` tells whether
+    anything recorded would be overwritten (AC6). Feeds the confirmation modal.
     """
     _validate_range(start_date, end_date)
-    active_ids = [m.id for m in _active_meal_types(db)]
-    if not active_ids:
-        return []
-    rows = (
-        db.query(Attendance, MealSlot, Member)
-        .join(MealSlot, Attendance.meal_slot_id == MealSlot.id)
-        .join(Member, Attendance.member_id == Member.id)
+    household_id = current_household.id
+    meal_types = _active_meal_types(db)
+    if not meal_types:
+        return OverwritePreview(has_existing_absences=False, rows=[])
+    type_ids = [m.id for m in meal_types]
+    members = {m.id: m for m in db.query(Member).filter(Member.household_id == household_id).all()}
+
+    current: dict[tuple[date, int], set[int]] = {}
+    recorded = (
+        db.query(MealSlot.date, MealSlot.meal_type_id, Attendance.member_id)
+        .join(Attendance, Attendance.meal_slot_id == MealSlot.id)
         .filter(
-            MealSlot.household_id == current_household.id,
-            Member.household_id == current_household.id,
+            MealSlot.household_id == household_id,
+            Attendance.household_id == household_id,
             MealSlot.date >= start_date,
             MealSlot.date <= end_date,
-            MealSlot.meal_type_id.in_(active_ids),
+            MealSlot.meal_type_id.in_(type_ids),
             Attendance.is_attending.is_(False),
         )
-        .order_by(MealSlot.date.asc(), MealSlot.sort_order.asc(), Member.name.asc())
         .all()
     )
-    return [
-        ExistingAbsence(
-            meal_slot_id=slot.id, date=slot.date, meal_type_id=slot.meal_type_id,
-            meal_type_name=slot.meal_type.name, member_id=member.id, member_name=member.name,
-        )
-        for _att, slot, member in rows
-    ]
+    for slot_date, meal_type_id, member_id in recorded:
+        if member_id in members:
+            current.setdefault((slot_date, meal_type_id), set()).add(member_id)
+
+    default_absent = {
+        (r.member_id, r.weekday, r.meal_type_id)
+        for r in db.query(DefaultAttendance).filter(DefaultAttendance.household_id == household_id).all()
+    }
+
+    def refs(ids: set[int]) -> List[AbsentMemberRef]:
+        return [
+            AbsentMemberRef(member_id=i, member_name=members[i].name)
+            for i in sorted(ids, key=lambda i: (members[i].name, i))
+        ]
+
+    rows: List[OverwritePreviewRow] = []
+    day = start_date
+    while day <= end_date:
+        for mt in meal_types:
+            now = current.get((day, mt.id), set())
+            after = {m for m in members if (m, day.weekday(), mt.id) in default_absent}
+            if now or after:
+                rows.append(OverwritePreviewRow(
+                    date=day, meal_type_id=mt.id, meal_type_name=mt.name,
+                    current_absent=refs(now), default_absent=refs(after),
+                ))
+        day += timedelta(days=1)
+    return OverwritePreview(has_existing_absences=bool(current), rows=rows)
 
 
 @router.post("/apply-defaults", response_model=List[MealSlotAttendanceResponse])

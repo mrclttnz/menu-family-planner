@@ -211,26 +211,57 @@ def test_applied_absence_feeds_the_calendar_headcount(client, auth_headers):
 
 # --- AC6: preview --------------------------------------------------------------------------------------------
 
-def test_preview_lists_existing_absences_of_default_meal_types_only(client, auth_headers):
+def _preview(client, h, start=MONDAY, end=SUNDAY):
+    return client.get(f"{API}/attendance/defaults/preview?start_date={start}&end_date={end}", headers=h)
+
+
+def test_preview_empty_when_nothing_recorded_and_no_defaults(client, auth_headers):
+    _members(client, auth_headers, "Papa")
+    assert _preview(client, auth_headers).json() == {"has_existing_absences": False, "rows": []}
+
+
+def test_preview_shows_current_and_resulting_absences_of_default_meal_types_only(client, auth_headers):
     ids = _members(client, auth_headers, "Papa", "Leo")
     mt = _meal_types(client, auth_headers)
-    lunch = mt["lunch"]["id"]
-    assert client.get(f"{API}/attendance/defaults/preview?start_date={MONDAY}&end_date={SUNDAY}",
-                      headers=auth_headers).json() == []
-    _apply(client, auth_headers)  # create slots
+    lunch, dinner = mt["lunch"]["id"], mt["dinner"]["id"]
+    _put_defaults(client, auth_headers, [_entry(ids["Leo"], 0, lunch), _entry(ids["Papa"], 2, dinner)])
+    _apply(client, auth_headers)  # create slots; defaults now recorded
     slot = _slot(_matrix(client, auth_headers), MONDAY, lunch)
-    client.put(f"{API}/attendance/{slot['meal_slot_id']}/members/{ids['Leo']}", headers=auth_headers, json={"is_attending": False})
+    client.put(f"{API}/attendance/{slot['meal_slot_id']}/members/{ids['Papa']}", headers=auth_headers, json={"is_attending": False})
     brunch = client.post(f"{API}/calendar/slots", headers=auth_headers,
                          json={"date": MONDAY.isoformat(), "meal_type_id": mt["brunch"]["id"]}).json()
     client.put(f"{API}/attendance/{brunch['id']}/members/{ids['Papa']}", headers=auth_headers, json={"is_attending": False})
 
-    res = client.get(f"{API}/attendance/defaults/preview?start_date={MONDAY}&end_date={SUNDAY}", headers=auth_headers)
+    res = _preview(client, auth_headers)
     assert res.status_code == 200
-    rows = res.json()
-    assert [(r["date"], r["meal_type_id"], r["member_id"], r["member_name"]) for r in rows] == [
-        (MONDAY.isoformat(), lunch, ids["Leo"], "Leo")]
-    assert client.get(f"{API}/attendance/defaults/preview?start_date={SUNDAY}&end_date={MONDAY}",
-                      headers=auth_headers).status_code == 400
+    body = res.json()
+    assert body["has_existing_absences"] is True
+    by_key = {(r["date"], r["meal_type_id"]): r for r in body["rows"]}
+    # Monday lunch: Leo (default) + Papa (manual) now; defaults would leave only Leo
+    mon_lunch = by_key[(MONDAY.isoformat(), lunch)]
+    assert [m["member_name"] for m in mon_lunch["current_absent"]] == ["Leo", "Papa"]
+    assert [m["member_name"] for m in mon_lunch["default_absent"]] == ["Leo"]
+    # Wednesday dinner: Papa absent by default and already recorded by the earlier apply
+    wed_dinner = by_key[((MONDAY + timedelta(days=2)).isoformat(), dinner)]
+    assert [m["member_id"] for m in wed_dinner["default_absent"]] == [ids["Papa"]]
+    # rows only for default meal types, nothing for the manual brunch, nothing for empty/empty meals
+    assert {r["meal_type_id"] for r in body["rows"]} <= {lunch, dinner}
+    assert len(body["rows"]) == 2
+
+
+def test_preview_includes_meals_without_slot_where_defaults_would_apply(client, auth_headers):
+    ids = _members(client, auth_headers, "Leo")
+    lunch = _meal_types(client, auth_headers)["lunch"]["id"]
+    _put_defaults(client, auth_headers, [_entry(ids["Leo"], 4, lunch)])
+    body = _preview(client, auth_headers).json()
+    assert body["has_existing_absences"] is False  # nothing recorded: apply would not ask for confirmation
+    assert [(r["date"], r["current_absent"], [m["member_id"] for m in r["default_absent"]]) for r in body["rows"]] == [
+        ((MONDAY + timedelta(days=4)).isoformat(), [], [ids["Leo"]])]
+
+
+def test_preview_range_validation(client, auth_headers):
+    assert _preview(client, auth_headers, SUNDAY, MONDAY).status_code == 400
+    assert _preview(client, auth_headers, MONDAY, MONDAY + timedelta(days=32)).status_code == 400
 
 
 # --- AC12: tenant isolation ---------------------------------------------------------------------------------
@@ -257,10 +288,10 @@ def test_tenant_isolation(client, auth_headers):
     a_defaults = client.get(f"{API}/attendance/defaults", headers=auth_headers).json()["absences"]
     assert [(x["member_id"], x["weekday"]) for x in a_defaults] == [(ids_a["Leo"], 0)]
     assert _absent(_slot(_matrix(client, auth_headers), MONDAY, lunch)) == {ids_a["Leo"]}
-    preview_b = client.get(f"{API}/attendance/defaults/preview?start_date={MONDAY}&end_date={SUNDAY}", headers=hb).json()
-    assert {r["member_id"] for r in preview_b} == {ids_b["Zoe"]}
-    preview_a = client.get(f"{API}/attendance/defaults/preview?start_date={MONDAY}&end_date={SUNDAY}", headers=auth_headers).json()
-    assert {r["member_id"] for r in preview_a} == {ids_a["Leo"]}
+    preview_b = _preview(client, hb).json()
+    assert {m["member_id"] for r in preview_b["rows"] for m in r["current_absent"] + r["default_absent"]} == {ids_b["Zoe"]}
+    preview_a = _preview(client, auth_headers).json()
+    assert {m["member_id"] for r in preview_a["rows"] for m in r["current_absent"] + r["default_absent"]} == {ids_a["Leo"]}
 
 
 def test_endpoints_require_auth(client):

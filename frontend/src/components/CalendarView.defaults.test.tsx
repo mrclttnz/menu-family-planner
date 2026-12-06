@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { CalendarView } from './CalendarView'
 import type { MealSlot, MealType, Member } from '../types'
 
@@ -19,6 +19,26 @@ const slot = (id: number, date: string, mt: MealType): MealSlot => ({
 })
 
 // 2026-11-23 is a Monday (backend weekday 0)
+const preview = {
+  has_existing_absences: true,
+  rows: [
+    {
+      date: '2026-11-23',
+      meal_type_id: 1,
+      meal_type_name: 'Pranzo',
+      current_absent: [{ member_id: 1, member_name: 'Anna' }],
+      default_absent: [{ member_id: 2, member_name: 'Luca' }],
+    },
+    {
+      date: '2026-11-24',
+      meal_type_id: 1,
+      meal_type_name: 'Pranzo',
+      current_absent: [],
+      default_absent: [{ member_id: 1, member_name: 'Anna' }],
+    },
+  ],
+}
+
 const monday = slot(1, '2026-11-23', lunch)
 const mondayBrunch = slot(2, '2026-11-23', brunch)
 
@@ -52,7 +72,7 @@ beforeEach(() => {
 
 describe('apply default attendance to the week', () => {
   it('applies immediately when the week has no recorded absence', async () => {
-    const onPreviewDefaults = vi.fn().mockResolvedValue([])
+    const onPreviewDefaults = vi.fn().mockResolvedValue({ has_existing_absences: false, rows: [] })
     const onApplyDefaults = vi.fn().mockResolvedValue(undefined)
     render(<CalendarView {...baseProps} onPreviewDefaults={onPreviewDefaults} onApplyDefaults={onApplyDefaults} />)
 
@@ -64,9 +84,7 @@ describe('apply default attendance to the week', () => {
   })
 
   it('asks for confirmation listing existing absences, and applies only after confirming', async () => {
-    const existing = [
-      { meal_slot_id: 1, date: '2026-11-23', meal_type_id: 1, meal_type_name: 'Pranzo', member_id: 1, member_name: 'Anna' },
-    ]
+    const existing = preview
     const onApplyDefaults = vi.fn().mockResolvedValue(undefined)
     render(
       <CalendarView {...baseProps} onPreviewDefaults={vi.fn().mockResolvedValue(existing)} onApplyDefaults={onApplyDefaults} />
@@ -75,7 +93,14 @@ describe('apply default attendance to the week', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Assign default attendance to the week' }))
     const dialog = await screen.findByRole('dialog')
     expect(dialog).toHaveTextContent('Overwrite this week attendance?')
-    expect(dialog).toHaveTextContent('Anna absent')
+    const items = within(dialog).getAllByRole('listitem')
+    expect(items).toHaveLength(2)
+    // Monday lunch: Anna recorded now, defaults would leave Luca instead
+    expect(items[0]).toHaveTextContent('Before: Anna')
+    expect(items[0]).toHaveTextContent('After: Luca')
+    // Tuesday lunch: nothing recorded now, defaults would make Anna absent
+    expect(items[1]).toHaveTextContent('Before: No absences')
+    expect(items[1]).toHaveTextContent('After: Anna')
     expect(onApplyDefaults).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Overwrite' }))
@@ -84,9 +109,7 @@ describe('apply default attendance to the week', () => {
   })
 
   it('cancelling the confirmation changes nothing', async () => {
-    const existing = [
-      { meal_slot_id: 1, date: '2026-11-23', meal_type_id: 1, meal_type_name: 'Pranzo', member_id: 1, member_name: 'Anna' },
-    ]
+    const existing = preview
     const onApplyDefaults = vi.fn().mockResolvedValue(undefined)
     render(
       <CalendarView {...baseProps} onPreviewDefaults={vi.fn().mockResolvedValue(existing)} onApplyDefaults={onApplyDefaults} />
@@ -99,9 +122,7 @@ describe('apply default attendance to the week', () => {
   })
 
   it('is a modal dialog: focuses Cancel and closes on Escape without applying', async () => {
-    const existing = [
-      { meal_slot_id: 1, date: '2026-11-23', meal_type_id: 1, meal_type_name: 'Pranzo', member_id: 1, member_name: 'Anna' },
-    ]
+    const existing = preview
     const onApplyDefaults = vi.fn().mockResolvedValue(undefined)
     render(
       <CalendarView {...baseProps} onPreviewDefaults={vi.fn().mockResolvedValue(existing)} onApplyDefaults={onApplyDefaults} />

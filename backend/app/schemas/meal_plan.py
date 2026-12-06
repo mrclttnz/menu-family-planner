@@ -150,10 +150,20 @@ class ApplyDefaultsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class ExistingAbsence(BaseModel):
-    meal_slot_id: int
+class AbsentMemberRef(BaseModel):
+    member_id: int
+    member_name: str
+
+
+class OverwritePreviewRow(BaseModel):
+    """One (date, active default meal type): who is recorded absent now and who the defaults would make absent."""
     date: datetime.date
     meal_type_id: int
     meal_type_name: str
-    member_id: int
-    member_name: str
+    current_absent: List[AbsentMemberRef]
+    default_absent: List[AbsentMemberRef]
+
+
+class OverwritePreview(BaseModel):
+    has_existing_absences: bool
+    rows: List[OverwritePreviewRow]

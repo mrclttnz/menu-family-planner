@@ -204,10 +204,12 @@
     "apply_defaults_meal_title": "Assign default attendance to this meal",
     "apply_defaults_meal_btn": "Assign default attendance",
     "apply_defaults_confirm_title": "Overwrite this week attendance?",
-    "apply_defaults_confirm_body": "Some absences are already set this week. If you confirm, they will be replaced by the default attendance.",
-    "apply_defaults_confirm_absent": "{{name}} absent",
+    "apply_defaults_confirm_body": "Some absences are already set this week. If you confirm, they will be replaced by the default absences. For each meal you see what is recorded now and what it will be after.",
     "apply_defaults_confirm_btn": "Overwrite",
-    "apply_defaults_error": "Could not assign the default attendance."
+    "apply_defaults_error": "Could not assign the default attendance.",
+    "apply_defaults_confirm_before": "Before",
+    "apply_defaults_confirm_after": "After",
+    "apply_defaults_confirm_none": "No absences"
   },
   "dishes": {
     "catalog_title": "Recipe Catalog",
