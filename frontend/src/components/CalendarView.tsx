@@ -1,11 +1,12 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect, useRef } from 'react'
 import { maxPrintLines } from '../printFit'
 import { PrintStyles } from './print/PrintStyles'
 import { PrintHeader } from './print/PrintHeader'
 import { FridgePlanner } from './print/FridgePlanner'
 import { PrintModal } from './print/PrintModal'
 import { useTranslation } from 'react-i18next'
-import { MealSlot, Member, MealType, Dish, CourseType, DishStatus } from '../types'
+import { MealSlot, Member, MealType, Dish, CourseType, DishStatus, DefaultAbsenceEntry, OverwritePreview } from '../types'
+import { defaultAbsentIdsFor, weekdayIndex } from '../defaultAttendanceUtils'
 import { formatDate, parseDate } from '../dateUtils'
 import { CompatibilityStatus } from './CompatibilityStatus'
 import {
@@ -39,6 +40,7 @@ import {
   Printer,
   Pencil,
   ArrowRight,
+  UserCheck,
 } from 'lucide-react'
 import { DishModal } from './DishModal'
 import { EditSlotDishModal } from './EditSlotDishModal'
@@ -67,6 +69,10 @@ interface CalendarViewProps {
   onDeleteMealTypeSlots?: (mealTypeId: number) => Promise<void>
   onUpdateSlotNotes?: (slotId: number, notes: string | null) => Promise<void>
   onSaveSlotAttendance?: (slotId: number, absentMemberIds: number[]) => Promise<void>
+  // Weekly default attendance (S33)
+  defaultAbsences?: DefaultAbsenceEntry[]
+  onPreviewDefaults?: () => Promise<OverwritePreview>
+  onApplyDefaults?: () => Promise<void>
   onAssignDish: (slotId: number, dishId: number, assignedMemberIds?: number[]) => void
   onUpdateSlotDish?: (slotId: number, dishId: number, assignedMemberIds?: number[]) => Promise<void>
   onCreateDish?: (payload: {
@@ -107,6 +113,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onDeleteMealTypeSlots,
   onUpdateSlotNotes,
   onSaveSlotAttendance,
+  defaultAbsences,
+  onPreviewDefaults,
+  onApplyDefaults,
   onAssignDish,
   onUpdateSlotDish,
   onCreateDish,
@@ -188,6 +197,56 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const handleOpenAttendanceModal = (slot: MealSlot) => {
     setAttendanceModalSlot(slot)
     setDraftAbsentIds(new Set(slot.absent_member_ids || []))
+  }
+
+  // Weekly default attendance (S33 / #11): apply to the displayed week, confirming first when it would overwrite
+  const [overwritePreview, setOverwritePreview] = useState<OverwritePreview | null>(null)
+  const [isApplyingDefaults, setIsApplyingDefaults] = useState(false)
+  const [applyDefaultsError, setApplyDefaultsError] = useState(false)
+
+  const overwriteCancelRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!overwritePreview) return
+    overwriteCancelRef.current?.focus()
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOverwritePreview(null)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [overwritePreview])
+
+  const handleApplyDefaultsClick = async () => {
+    if (!onApplyDefaults || isApplyingDefaults) return
+    setApplyDefaultsError(false)
+    setIsApplyingDefaults(true)
+    try {
+      const preview = onPreviewDefaults ? await onPreviewDefaults() : null
+      if (preview && preview.has_existing_absences && preview.rows.length > 0) {
+        setOverwritePreview(preview)
+      } else {
+        await onApplyDefaults()
+      }
+    } catch (err) {
+      console.error('Failed to apply default attendance:', err)
+      setApplyDefaultsError(true)
+    } finally {
+      setIsApplyingDefaults(false)
+    }
+  }
+
+  const handleConfirmOverwrite = async () => {
+    if (!onApplyDefaults) return
+    setIsApplyingDefaults(true)
+    try {
+      await onApplyDefaults()
+      setOverwritePreview(null)
+    } catch (err) {
+      console.error('Failed to apply default attendance:', err)
+      setApplyDefaultsError(true)
+      setOverwritePreview(null)
+    } finally {
+      setIsApplyingDefaults(false)
+    }
   }
 
   // Edit Slot Dish Diners State (Issue #9)
@@ -754,6 +813,23 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               <span className="hidden sm:inline">{t('calendar.view_detailed')}</span>
             </button>
           </div>
+
+          {/* Issue #11: assegna le presenze predefinite alla settimana visualizzata */}
+          {onApplyDefaults && (
+            <button
+              type="button"
+              disabled={isApplyingDefaults}
+              onClick={handleApplyDefaultsClick}
+              aria-label={t('calendar.apply_defaults_title')}
+              className="flex items-center px-2 py-0.5 rounded-md text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 hover:text-brand-600 transition-colors shadow-2xs cursor-pointer"
+              title={t('calendar.apply_defaults_title')}
+            >
+              <UserCheck className="w-4 h-4 text-brand-600" />
+            </button>
+          )}
+          {applyDefaultsError && (
+            <span role="alert" className="text-xs text-red-700">{t('calendar.apply_defaults_error')}</span>
+          )}
 
           {/* Issue #22: Pulsante Stampa / Esporta PDF */}
           <button
@@ -1980,6 +2056,93 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         </div>
       )}
 
+      {/* Issue #11: overwrite confirmation for "assign default attendance" */}
+      {overwritePreview && (
+        <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="apply-defaults-title"
+            className="bg-white rounded-lg shadow-xl border border-slate-200 max-w-3xl w-full overflow-hidden"
+          >
+            <div className="px-4 py-3 bg-slate-50 border-b border-slate-200">
+              <h3 id="apply-defaults-title" className="font-semibold text-sm text-slate-900">
+                {t('calendar.apply_defaults_confirm_title')}
+              </h3>
+            </div>
+            <div className="p-4 space-y-3">
+              <p className="text-xs text-slate-600">{t('calendar.apply_defaults_confirm_body')}</p>
+              <div className="max-h-80 overflow-auto">
+                <table className="w-full text-xs text-slate-800">
+                  <thead className="sr-only">
+                    <tr>
+                      <th scope="col">{t('calendar.apply_defaults_confirm_meal')}</th>
+                      <th scope="col">{t('calendar.apply_defaults_confirm_before')}</th>
+                      <th scope="col" />
+                      <th scope="col">{t('calendar.apply_defaults_confirm_after')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {overwritePreview.rows.map((row) => {
+                      const mealType = mealTypes.find((mt) => mt.id === row.meal_type_id)
+                      const names = (list: { member_name: string }[]) =>
+                        list.length > 0 ? (
+                          list.map((m) => m.member_name).join(', ')
+                        ) : (
+                          <span className="text-slate-400">{t('calendar.apply_defaults_confirm_none')}</span>
+                        )
+                      return (
+                        <tr key={`${row.date}-${row.meal_type_id}`} className="border-b border-slate-100 last:border-b-0 align-top">
+                          <th scope="row" className="py-2 pr-4 font-medium text-left whitespace-nowrap">
+                            {new Intl.DateTimeFormat(currentLocale, { weekday: 'short', day: 'numeric', month: 'short' }).format(
+                              parseDate(row.date)
+                            )}
+                            {' - '}
+                            {getLocalizedMealTypeName(
+                              mealType ?? {
+                                id: row.meal_type_id,
+                                code: '',
+                                name: row.meal_type_name,
+                                default_sort_order: 0,
+                                is_default_active: true,
+                              },
+                              t
+                            )}
+                          </th>
+                          <td className="py-2 pr-2 text-slate-600">{names(row.current_absent)}</td>
+                          <td className="py-2 pr-2">
+                            <ArrowRight aria-hidden="true" className="w-4 h-4 text-slate-400" />
+                          </td>
+                          <td className="py-2 font-medium">{names(row.default_absent)}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end space-x-2">
+              <button
+                type="button"
+                ref={overwriteCancelRef}
+                onClick={() => setOverwritePreview(null)}
+                className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer"
+              >
+                {t('calendar.cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={isApplyingDefaults}
+                onClick={handleConfirmOverwrite}
+                className="px-3 py-2 text-xs font-medium text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-50 rounded-md transition-colors shadow-2xs cursor-pointer"
+              >
+                {isApplyingDefaults ? '...' : t('calendar.apply_defaults_confirm_btn')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* P011 / Issue #8: Meal Attendance Modal */}
       {attendanceModalSlot && (
         <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-4">
@@ -2017,9 +2180,34 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
             {/* Modal Body */}
             <div className="p-4 space-y-3">
-              <p className="text-xs text-slate-600">
-                {t('calendar.manage_attendance_hint')}
-              </p>
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-xs text-slate-600">
+                  {t('calendar.manage_attendance_hint')}
+                </p>
+                {attendanceModalSlot.meal_type.is_default_active && (
+                  <button
+                    type="button"
+                    aria-label={t('calendar.apply_defaults_meal_title')}
+                    title={t('calendar.apply_defaults_meal_title')}
+                    disabled={!defaultAbsences}
+                    onClick={() =>
+                      setDraftAbsentIds(
+                        new Set(
+                          defaultAbsentIdsFor(
+                            defaultAbsences ?? [],
+                            weekdayIndex(parseDate(attendanceModalSlot.date)),
+                            attendanceModalSlot.meal_type.id
+                          )
+                        )
+                      )
+                    }
+                    className="flex items-center space-x-1 flex-shrink-0 px-2 py-1 rounded-md text-xs font-medium border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 hover:text-brand-600 transition-colors cursor-pointer"
+                  >
+                    <UserCheck className="w-4 h-4 text-brand-600" />
+                    <span>{t('calendar.apply_defaults_meal_btn')}</span>
+                  </button>
+                )}
+              </div>
 
               {/* Diners Attendance Pills (Consistent with TodayView) */}
               <div className="flex flex-wrap gap-2 py-1">

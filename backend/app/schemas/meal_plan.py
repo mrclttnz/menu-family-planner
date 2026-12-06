@@ -122,3 +122,48 @@ class MealSlotAttendanceResponse(BaseModel):
     attendee_count: int
     total_household_members: int
     members: List[MemberAttendanceSummary]
+
+
+class DefaultAbsenceEntry(BaseModel):
+    member_id: int
+    weekday: int = Field(..., ge=0, le=6, description="Day of week, Monday = 0")
+    meal_type_id: int
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class DefaultAttendanceUpdate(BaseModel):
+    absences: List[DefaultAbsenceEntry] = Field(..., max_length=2000)
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class DefaultAttendanceResponse(BaseModel):
+    meal_types: List[MealTypeResponse]
+    absences: List[DefaultAbsenceEntry]
+
+
+class ApplyDefaultsRequest(BaseModel):
+    start_date: datetime.date
+    end_date: datetime.date
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class AbsentMemberRef(BaseModel):
+    member_id: int
+    member_name: str
+
+
+class OverwritePreviewRow(BaseModel):
+    """One (date, active default meal type): who is recorded absent now and who the defaults would make absent."""
+    date: datetime.date
+    meal_type_id: int
+    meal_type_name: str
+    current_absent: List[AbsentMemberRef]
+    default_absent: List[AbsentMemberRef]
+
+
+class OverwritePreview(BaseModel):
+    has_existing_absences: bool
+    rows: List[OverwritePreviewRow]

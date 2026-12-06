@@ -38,6 +38,16 @@ def make_engine(tmp_path):
         engine.dispose()
 
 
+def _create_legacy_tables(engine):
+    """Tables of a pre-Alembic (pre-S34) app: the current models minus everything added by revisions after 0001.
+
+    The bootstrap's legacy fix-up still re-creates the missing tables from the current models before stamping
+    0001, which is why revision 0002 must tolerate an already existing table (see its upgrade())."""
+    post_baseline = {"default_attendances"}  # S33
+    tables = [t for t in Base.metadata.sorted_tables if t.name not in post_baseline]
+    Base.metadata.create_all(bind=engine, tables=tables)
+
+
 def _fingerprint(engine):
     """Comparable description of the whole schema (tables, columns, FKs, unique constraints, indexes)."""
     insp = inspect(engine)
@@ -110,7 +120,7 @@ def test_downgrade_to_base_then_upgrade_again_round_trips(make_engine):
 def test_legacy_database_is_stamped_and_ends_identical_to_a_fresh_one(make_engine):
     fresh, legacy = make_engine("fresh.sqlite"), make_engine("legacy.sqlite")
     upgrade_database(fresh)
-    Base.metadata.create_all(bind=legacy)  # what the pre-S34 app did at startup: no alembic_version
+    _create_legacy_tables(legacy)  # what the pre-S34 app did at startup: no alembic_version
     assert "alembic_version" not in inspect(legacy).get_table_names()
 
     upgrade_database(legacy)
@@ -123,7 +133,7 @@ def test_legacy_database_is_stamped_and_ends_identical_to_a_fresh_one(make_engin
 def test_legacy_database_with_missing_late_columns_and_tables_is_repaired_and_keeps_data(make_engine):
     fresh, legacy = make_engine("fresh.sqlite"), make_engine("legacy.sqlite")
     upgrade_database(fresh)
-    Base.metadata.create_all(bind=legacy)
+    _create_legacy_tables(legacy)
     _exec(legacy, "INSERT INTO households (name, email, password_hash, created_at, updated_at) "
                   "VALUES ('H', 'h@example.com', 'x', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
     _exec(legacy, "ALTER TABLE dish_statuses DROP COLUMN is_default")
@@ -143,7 +153,7 @@ def test_legacy_database_with_missing_late_columns_and_tables_is_repaired_and_ke
 
 def test_legacy_database_with_an_unrecoverable_gap_is_not_stamped(make_engine):
     legacy = make_engine()
-    Base.metadata.create_all(bind=legacy)
+    _create_legacy_tables(legacy)
     _exec(legacy, "ALTER TABLE members DROP COLUMN avatar_color")  # no legacy fix-up restores this
 
     with pytest.raises(DatabaseBootstrapError, match="NOT stamped"):
@@ -175,7 +185,7 @@ def test_legacy_database_with_duplicate_dishes_requires_explicit_consent(make_en
     from app.services.seed_defaults import seed_household_statuses, seed_system_lookups
 
     legacy = make_engine()
-    Base.metadata.create_all(bind=legacy)
+    _create_legacy_tables(legacy)
     _exec(legacy, "INSERT INTO households (name, email, password_hash, created_at, updated_at) "
                   "VALUES ('H', 'h@example.com', 'x', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
     session = sessionmaker(bind=legacy)()
@@ -198,3 +208,36 @@ def test_legacy_database_with_duplicate_dishes_requires_explicit_consent(make_en
     upgrade_database(legacy)
     with legacy.connect() as conn:
         assert conn.execute(text("SELECT COUNT(*) FROM dishes")).scalar() == 1
+
+
+def test_revision_0002_tolerates_a_legacy_database_that_already_has_the_table(make_engine):
+    """Real legacy path: create_all (current models, table included) -> stamp 0001 -> upgrade must not fail."""
+    engine = make_engine()
+    Base.metadata.create_all(bind=engine)
+    upgrade_database(engine)
+    with engine.connect() as conn:
+        assert current_revision(conn) == head_revision()
+    assert "default_attendances" in inspect(engine).get_table_names()
+
+
+def test_revision_0002_keeps_existing_data_up_and_down(make_engine):
+    """AC13: a populated database at 0001 reaches head without losing rows, and downgrades back."""
+    engine = make_engine()
+    with engine.begin() as conn:
+        command.upgrade(alembic_config(conn), "0001")
+    _exec(engine, "INSERT INTO households (id, name, email, password_hash, created_at, updated_at) "
+                  "VALUES (1, 'Casa', 'c@example.com', 'x', '2026-01-01', '2026-01-01')")
+    _exec(engine, "INSERT INTO members (id, household_id, name, is_child, created_at, updated_at) "
+                  "VALUES (1, 1, 'Leo', 0, '2026-01-01', '2026-01-01')")
+
+    upgrade_database(engine)
+    with engine.connect() as conn:
+        assert current_revision(conn) == head_revision()
+        assert conn.execute(text("SELECT COUNT(*) FROM members")).scalar_one() == 1
+        assert conn.execute(text("SELECT COUNT(*) FROM default_attendances")).scalar_one() == 0
+
+    with engine.begin() as conn:
+        command.downgrade(alembic_config(conn), "0001")
+    assert "default_attendances" not in inspect(engine).get_table_names()
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT name FROM members")).scalar_one() == "Leo"

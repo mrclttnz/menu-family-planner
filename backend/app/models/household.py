@@ -22,6 +22,7 @@ class Household(Base):
     dish_statuses = relationship("DishStatus", back_populates="household", cascade="all, delete-orphan")
     meal_slots = relationship("MealSlot", back_populates="household", cascade="all, delete-orphan")
     attendances = relationship("Attendance", back_populates="household", cascade="all, delete-orphan")
+    default_attendances = relationship("DefaultAttendance", back_populates="household", cascade="all, delete-orphan")
 
 
 class Member(Base):
@@ -39,6 +40,7 @@ class Member(Base):
     household = relationship("Household", back_populates="members")
     preferences = relationship("DishMemberPreference", back_populates="member", cascade="all, delete-orphan")
     attendances = relationship("Attendance", back_populates="member", cascade="all, delete-orphan")
+    default_attendances = relationship("DefaultAttendance", back_populates="member", cascade="all, delete-orphan")
 
     __table_args__ = (
         UniqueConstraint("household_id", "name", name="uq_household_member_name"),

@@ -29,6 +29,9 @@ erDiagram
     
     MEMBERS ||--o{ DISH_MEMBER_PREFERENCES : "rates"
     MEMBERS ||--o{ ATTENDANCES : "participates_in"
+    HOUSEHOLDS ||--o{ DEFAULT_ATTENDANCES : "defines_defaults"
+    MEMBERS ||--o{ DEFAULT_ATTENDANCES : "default_absent_from"
+    MEAL_TYPES ||--o{ DEFAULT_ATTENDANCES : "applies_to"
     
     DISH_STATUS_LOOKUPS ||--o{ DISH_STATUSES : "defines_lookup"
     DISH_STATUSES ||--o{ DISHES : "classifies"
@@ -185,6 +188,14 @@ erDiagram
         int member_id FK "FK -> members(id)"
         boolean is_attending "DEFAULT true"
         timestamp updated_at
+    }
+
+    DEFAULT_ATTENDANCES {
+        int id PK
+        int household_id FK
+        int member_id FK "FK -> members(id)"
+        int weekday "0-6, Monday = 0"
+        int meal_type_id FK "FK -> meal_types(id)"
     }
 
     MEAL_SLOT_DISH_MEMBERS {
@@ -372,6 +383,19 @@ erDiagram
       return [m for m in all_household_members if m.id not in absent_member_ids]
   ```
 
+### 3.9b `default_attendances` (Weekly Default Absences, S33 / Issue #11)
+*Same **Exception-Based Model** as `attendances`: only default **absences** are stored; a member without a row is present by default for that weekday and meal type.*
+
+| Column | Type | Nullable | Default | Constraints | Description |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `id` | `INTEGER` | `NO` | Auto-Inc | `PRIMARY KEY` | Row ID |
+| `household_id` | `INTEGER` | `NO` | - | `FOREIGN KEY -> households(id) ON DELETE CASCADE` | Tenant scoping |
+| `member_id` | `INTEGER` | `NO` | - | `FOREIGN KEY -> members(id) ON DELETE CASCADE` | Member absent by default |
+| `weekday` | `INTEGER` | `NO` | - | `CHECK (weekday BETWEEN 0 AND 6)` | Day of week, Monday = 0 |
+| `meal_type_id` | `INTEGER` | `NO` | - | `FOREIGN KEY -> meal_types(id) ON DELETE RESTRICT` | Meal type (only `is_default_active` types are accepted by the API) |
+- **Unique Constraint**: `UNIQUE(household_id, member_id, weekday, meal_type_id)`
+- **Apply rule**: defaults are never read at evaluation time. "Assign default attendance" copies them into `attendances` for the chosen date range (or single slot): for each (slot, member) a default absence creates/updates the `is_attending = FALSE` row, otherwise the row is deleted. Compatibility evaluation is therefore unchanged.
+
 ### 3.10 `meal_slot_dish_members` (Alternative Dishes & Member Targeting)
 *Enables assigning a dish in a meal slot to specific household members (P002: alternative dishes, e.g. Pasta al burro for Leo while parents have Risotto).*
 
@@ -418,6 +442,7 @@ erDiagram
 | `idx_dish_preferences_dish` | `dish_member_preferences(dish_id)` | Instant retrieval of all ratings for a dish |
 | `idx_meal_slots_date_range` | `meal_slots(household_id, date, meal_type_id)` | Rolling calendar query for date window |
 | `idx_attendances_slot` | `attendances(meal_slot_id, is_attending)` | Real-time headcount and present members for a meal |
+| `uq_default_attendances` | `default_attendances(household_id, member_id, weekday, meal_type_id)` | Uniqueness and load of the household default grid |
 | `idx_slot_dish_notes_slot` | `meal_slot_dish_notes(meal_slot_dish_id)` | Retrieve feedback notes for slot dish |
 | `idx_slot_dish_ratings_slot` | `meal_slot_dish_ratings(meal_slot_dish_id, member_id)` | Query per-meal ratings for members |
 

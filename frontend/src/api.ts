@@ -9,6 +9,9 @@ import {
   Dish,
   MealSlot,
   MealSlotAttendance,
+  DefaultAbsenceEntry,
+  DefaultAttendanceData,
+  OverwritePreview,
   SlotDishNote,
   DishImportResult,
 } from './types'
@@ -313,5 +316,20 @@ export const api = {
     request<MealSlotAttendance>(`/attendance/${slotId}/members/${memberId}`, {
       method: 'PUT',
       body: JSON.stringify({ is_attending: isAttending }),
+    }),
+
+  // Weekly default attendance (S33)
+  getDefaultAttendance: () => request<DefaultAttendanceData>('/attendance/defaults'),
+  saveDefaultAttendance: (absences: DefaultAbsenceEntry[]) =>
+    request<DefaultAttendanceData>('/attendance/defaults', {
+      method: 'PUT',
+      body: JSON.stringify({ absences }),
+    }),
+  previewDefaultOverwrite: (startDate: string, endDate: string) =>
+    request<OverwritePreview>(`/attendance/defaults/preview?start_date=${startDate}&end_date=${endDate}`),
+  applyDefaultAttendance: (startDate: string, endDate: string) =>
+    request<MealSlotAttendance[]>('/attendance/apply-defaults', {
+      method: 'POST',
+      body: JSON.stringify({ start_date: startDate, end_date: endDate }),
     }),
 }

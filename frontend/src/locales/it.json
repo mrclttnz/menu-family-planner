@@ -37,7 +37,9 @@
     "language": "Lingua",
     "select_language": "Seleziona lingua",
     "lang_it": "Italiano",
-    "lang_en": "English"
+    "lang_en": "English",
+    "defaults": "Presenze Predefinite",
+    "defaults_short": "Presenze"
   },
   "auth": {
     "welcome_title": "Benvenuto su Menu Design",
@@ -197,7 +199,18 @@
     "print_font_size_large": "Grande (Consigliata)",
     "print_font_size_xlarge": "Molto Grande",
     "print_mono_label": "Risparmio inchiostro (bianco e nero)",
-    "print_mono_desc": "Alto contrasto, senza colori né sfondi: ideale per stampanti laser monocromatiche o a getto d'inchiostro."
+    "print_mono_desc": "Alto contrasto, senza colori né sfondi: ideale per stampanti laser monocromatiche o a getto d'inchiostro.",
+    "apply_defaults_title": "Assegna presenze predefinite alla settimana",
+    "apply_defaults_meal_title": "Assegna presenze predefinite a questo pasto",
+    "apply_defaults_meal_btn": "Assegna presenze predefinite",
+    "apply_defaults_confirm_title": "Sovrascrivere le presenze della settimana?",
+    "apply_defaults_confirm_body": "In questa settimana ci sono già assenze indicate. Se confermi, saranno sostituite dalle assenze predefinite. Per ogni pasto vedi qui di seguito le assenze presenti adesso e cosa risulterà dopo, se applichi le assenze predefinite",
+    "apply_defaults_confirm_btn": "Sovrascrivi",
+    "apply_defaults_error": "Impossibile assegnare le presenze predefinite.",
+    "apply_defaults_confirm_before": "Prima",
+    "apply_defaults_confirm_after": "Dopo",
+    "apply_defaults_confirm_none": "Nessuna assenza",
+    "apply_defaults_confirm_meal": "Pasto"
   },
   "dishes": {
     "catalog_title": "Catalogo Ricette",
@@ -398,5 +411,18 @@
     "orange": "Arancione",
     "amber": "Ambra",
     "slate": "Grigio Ardesia"
+  },
+  "defaults": {
+    "title": "Presenze Predefinite",
+    "subtitle": "Imposta chi di solito è assente, per giorno della settimana e pasto. Si applicano dal piano pasti, solo quando lo chiedi.",
+    "hint": "Tocca un commensale per alternare tra presente e assente.",
+    "weekday": "Giorno",
+    "no_members": "Aggiungi prima i membri della famiglia nella sezione Famiglia.",
+    "no_meal_types": "Nessun pasto predefinito attivo.",
+    "save": "Salva presenze predefinite",
+    "saved": "Presenze predefinite salvate.",
+    "save_error": "Impossibile salvare le presenze predefinite.",
+    "load_error": "Impossibile caricare le presenze predefinite.",
+    "unsaved": "Modifiche non salvate"
   }
 }
