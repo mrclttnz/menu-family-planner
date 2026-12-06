@@ -204,12 +204,13 @@
     "apply_defaults_meal_title": "Assegna presenze predefinite a questo pasto",
     "apply_defaults_meal_btn": "Assegna presenze predefinite",
     "apply_defaults_confirm_title": "Sovrascrivere le presenze della settimana?",
-    "apply_defaults_confirm_body": "In questa settimana ci sono già assenze indicate. Se confermi, saranno sostituite dalle assenze predefinite. Per ogni pasto vedi cosa risulta ora e cosa risulterà dopo.",
+    "apply_defaults_confirm_body": "In questa settimana ci sono già assenze indicate. Se confermi, saranno sostituite dalle assenze predefinite. Per ogni pasto vedi qui di seguito le assenze presenti adesso e cosa risulterà dopo, se applichi le assenze predefinite",
     "apply_defaults_confirm_btn": "Sovrascrivi",
     "apply_defaults_error": "Impossibile assegnare le presenze predefinite.",
     "apply_defaults_confirm_before": "Prima",
     "apply_defaults_confirm_after": "Dopo",
-    "apply_defaults_confirm_none": "Nessuna assenza"
+    "apply_defaults_confirm_none": "Nessuna assenza",
+    "apply_defaults_confirm_meal": "Pasto"
   },
   "dishes": {
     "catalog_title": "Catalogo Ricette",

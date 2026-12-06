@@ -233,8 +233,9 @@ def preview_default_overwrite(
     """
     What `apply-defaults` would do on the range, for the active default meal types: for every
     (date, meal type) the absences recorded now and the absences the defaults would set.
-    Only rows where at least one side is non-empty are returned; `has_existing_absences` tells whether
-    anything recorded would be overwritten (AC6). Feeds the confirmation modal.
+    Only rows where applying changes the recorded absences are returned (meals whose absences already equal
+    the defaults are left out). `has_existing_absences` tells whether the range has any recorded absence
+    at all (AC6). Feeds the confirmation modal.
     """
     _validate_range(start_date, end_date)
     household_id = current_household.id
@@ -279,7 +280,7 @@ def preview_default_overwrite(
         for mt in meal_types:
             now = current.get((day, mt.id), set())
             after = {m for m in members if (m, day.weekday(), mt.id) in default_absent}
-            if now or after:
+            if now != after:
                 rows.append(OverwritePreviewRow(
                     date=day, meal_type_id=mt.id, meal_type_name=mt.name,
                     current_absent=refs(now), default_absent=refs(after),

@@ -93,14 +93,16 @@ describe('apply default attendance to the week', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Assign default attendance to the week' }))
     const dialog = await screen.findByRole('dialog')
     expect(dialog).toHaveTextContent('Overwrite this week attendance?')
-    const items = within(dialog).getAllByRole('listitem')
-    expect(items).toHaveLength(2)
-    // Monday lunch: Anna recorded now, defaults would leave Luca instead
-    expect(items[0]).toHaveTextContent('Before: Anna')
-    expect(items[0]).toHaveTextContent('After: Luca')
-    // Tuesday lunch: nothing recorded now, defaults would make Anna absent
-    expect(items[1]).toHaveTextContent('Before: No absences')
-    expect(items[1]).toHaveTextContent('After: Anna')
+    const rows = within(dialog).getAllByRole('row').slice(1) // skip the visually hidden header
+    expect(rows).toHaveLength(2)
+    const cells = (row: HTMLElement) => within(row).getAllByRole('cell').map((c) => c.textContent)
+    // one row per meal: "day - meal | recorded now | -> | after defaults"
+    expect(within(rows[0]).getByRole('rowheader')).toHaveTextContent('Mon, Nov 23 - Lunch')
+    expect(cells(rows[0])[0]).toBe('Anna')
+    expect(cells(rows[0])[2]).toBe('Luca')
+    expect(within(rows[1]).getByRole('rowheader')).toHaveTextContent('Tue, Nov 24 - Lunch')
+    expect(cells(rows[1])[0]).toBe('No absences')
+    expect(cells(rows[1])[2]).toBe('Anna')
     expect(onApplyDefaults).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Overwrite' }))
@@ -119,6 +121,20 @@ describe('apply default attendance to the week', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(onApplyDefaults).not.toHaveBeenCalled()
+  })
+
+  it('applies directly when recorded absences already equal the defaults (nothing would change)', async () => {
+    const onApplyDefaults = vi.fn().mockResolvedValue(undefined)
+    render(
+      <CalendarView
+        {...baseProps}
+        onPreviewDefaults={vi.fn().mockResolvedValue({ has_existing_absences: true, rows: [] })}
+        onApplyDefaults={onApplyDefaults}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Assign default attendance to the week' }))
+    await waitFor(() => expect(onApplyDefaults).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('is a modal dialog: focuses Cancel and closes on Escape without applying', async () => {

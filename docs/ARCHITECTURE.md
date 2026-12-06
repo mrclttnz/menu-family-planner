@@ -229,7 +229,7 @@ All endpoints are prefixed with `/api/v1`. All protected endpoints require a val
 | `/attendance/{meal_slot_id}` | `PUT` | Required | Update member presence for a specific day's meal: `{ member_id, is_attending: bool }` |
 | `/attendance/defaults` | `GET` | Required | Weekly default grid (S33): default absences per member, weekday (Monday = 0) and active default meal type |
 | `/attendance/defaults` | `PUT` | Required | Replace the whole default grid with the submitted absences |
-| `/attendance/defaults/preview` | `GET` | Required | Dry run of apply on `?start_date&end_date`: `{ has_existing_absences, rows[] }`, one row per (date, active default meal type) with `current_absent` (recorded now) and `default_absent` (what the defaults would set), only where either side is non-empty. Feeds the overwrite confirmation modal |
+| `/attendance/defaults/preview` | `GET` | Required | Dry run of apply on `?start_date&end_date`: `{ has_existing_absences, rows[] }`, one row per (date, active default meal type) with `current_absent` (recorded now) and `default_absent` (what the defaults would set), only where the two differ (meals that apply would not change are left out); `has_existing_absences` is true when the range has any recorded absence. Feeds the overwrite confirmation modal |
 | `/attendance/apply-defaults` | `POST` | Required | Apply defaults to `{ start_date, end_date }` (week only; the single-meal case is client-side, see 7.2b), in one transaction; get-or-creates missing slots of active default meal types; overwrites existing attendance of the scope |
 
 ### 5.7 Daily Meal Slots & Compatibility Engine
@@ -340,7 +340,7 @@ In the weekly planner (`CalendarView.tsx`), attendance is indicated directly ins
 
 - **Model**: "apply and overwrite", not a runtime fallback. Defaults live in `default_attendances` (absences only) and are copied into `attendances` on explicit request, so `compatibility.py`, `calendar.py` and `GET /attendance` are unchanged.
 - **Form**: a "Default Attendance" tab in the navbar shows a table, weekdays as rows (starting from the planner's week start day, kept in `localStorage`) and active default meal types as columns, with the same attendance selector as the meal attendance modal.
-- **Apply to the week**: an icon button in the planner calls `GET /attendance/defaults/preview` for the displayed range; with `has_existing_absences = false` it calls `POST /attendance/apply-defaults` directly, otherwise a confirmation modal shows, for each affected meal, the absences recorded now ("Before") and the absences the defaults will set ("After"); it is a modal dialog (`aria-modal`, focus on Cancel, Escape closes).
+- **Apply to the week**: an icon button in the planner calls `GET /attendance/defaults/preview` for the displayed range; with `has_existing_absences = false` it calls `POST /attendance/apply-defaults` directly, otherwise a confirmation modal shows one row per meal that apply would change, `day - meal | absences now -> absences after`, and is skipped when no row would change; it is a modal dialog (`aria-modal`, focus on Cancel, Escape closes).
 - **Apply to one meal**: the same icon in the meal attendance modal loads the defaults of that weekday and meal type into the modal's local state; the existing "Salva" persists it. Hidden for non-default meal types.
 - **Slots**: apply get-or-creates one slot per (date, active default meal type); `ensure_default_slots_for_dates` (which only fills days with no slot at all) is not used for this.
 

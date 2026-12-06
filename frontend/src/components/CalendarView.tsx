@@ -221,7 +221,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     setIsApplyingDefaults(true)
     try {
       const preview = onPreviewDefaults ? await onPreviewDefaults() : null
-      if (preview && preview.has_existing_absences) {
+      if (preview && preview.has_existing_absences && preview.rows.length > 0) {
         setOverwritePreview(preview)
       } else {
         await onApplyDefaults()
@@ -2063,7 +2063,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             role="dialog"
             aria-modal="true"
             aria-labelledby="apply-defaults-title"
-            className="bg-white rounded-lg shadow-xl border border-slate-200 max-w-md w-full overflow-hidden"
+            className="bg-white rounded-lg shadow-xl border border-slate-200 max-w-3xl w-full overflow-hidden"
           >
             <div className="px-4 py-3 bg-slate-50 border-b border-slate-200">
               <h3 id="apply-defaults-title" className="font-semibold text-sm text-slate-900">
@@ -2072,39 +2072,54 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
             <div className="p-4 space-y-3">
               <p className="text-xs text-slate-600">{t('calendar.apply_defaults_confirm_body')}</p>
-              <ul className="max-h-72 overflow-y-auto space-y-2 text-xs text-slate-800">
-                {overwritePreview.rows.map((row) => {
-                  const names = (list: { member_name: string }[]) =>
-                    list.length > 0 ? list.map((m) => m.member_name).join(', ') : t('calendar.apply_defaults_confirm_none')
-                  const mealType = mealTypes.find((mt) => mt.id === row.meal_type_id)
-                  return (
-                    <li key={`${row.date}-${row.meal_type_id}`} className="rounded-md border border-slate-200 px-2 py-2">
-                      <p className="font-medium">
-                        {new Intl.DateTimeFormat(currentLocale, { weekday: 'short', day: 'numeric', month: 'short' }).format(
-                          parseDate(row.date)
-                        )}
-                        {' - '}
-                        {getLocalizedMealTypeName(
-                          mealType ?? {
-                            id: row.meal_type_id,
-                            code: '',
-                            name: row.meal_type_name,
-                            default_sort_order: 0,
-                            is_default_active: true,
-                          },
-                          t
-                        )}
-                      </p>
-                      <p className="text-slate-500">
-                        <span className="font-medium">{t('calendar.apply_defaults_confirm_before')}:</span> {names(row.current_absent)}
-                      </p>
-                      <p className="text-slate-800">
-                        <span className="font-medium">{t('calendar.apply_defaults_confirm_after')}:</span> {names(row.default_absent)}
-                      </p>
-                    </li>
-                  )
-                })}
-              </ul>
+              <div className="max-h-80 overflow-auto">
+                <table className="w-full text-xs text-slate-800">
+                  <thead className="sr-only">
+                    <tr>
+                      <th scope="col">{t('calendar.apply_defaults_confirm_meal')}</th>
+                      <th scope="col">{t('calendar.apply_defaults_confirm_before')}</th>
+                      <th scope="col" />
+                      <th scope="col">{t('calendar.apply_defaults_confirm_after')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {overwritePreview.rows.map((row) => {
+                      const mealType = mealTypes.find((mt) => mt.id === row.meal_type_id)
+                      const names = (list: { member_name: string }[]) =>
+                        list.length > 0 ? (
+                          list.map((m) => m.member_name).join(', ')
+                        ) : (
+                          <span className="text-slate-400">{t('calendar.apply_defaults_confirm_none')}</span>
+                        )
+                      return (
+                        <tr key={`${row.date}-${row.meal_type_id}`} className="border-b border-slate-100 last:border-b-0 align-top">
+                          <th scope="row" className="py-2 pr-4 font-medium text-left whitespace-nowrap">
+                            {new Intl.DateTimeFormat(currentLocale, { weekday: 'short', day: 'numeric', month: 'short' }).format(
+                              parseDate(row.date)
+                            )}
+                            {' - '}
+                            {getLocalizedMealTypeName(
+                              mealType ?? {
+                                id: row.meal_type_id,
+                                code: '',
+                                name: row.meal_type_name,
+                                default_sort_order: 0,
+                                is_default_active: true,
+                              },
+                              t
+                            )}
+                          </th>
+                          <td className="py-2 pr-2 text-slate-600">{names(row.current_absent)}</td>
+                          <td className="py-2 pr-2">
+                            <ArrowRight aria-hidden="true" className="w-4 h-4 text-slate-400" />
+                          </td>
+                          <td className="py-2 font-medium">{names(row.default_absent)}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
             <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end space-x-2">
               <button

@@ -241,12 +241,18 @@ def test_preview_shows_current_and_resulting_absences_of_default_meal_types_only
     mon_lunch = by_key[(MONDAY.isoformat(), lunch)]
     assert [m["member_name"] for m in mon_lunch["current_absent"]] == ["Leo", "Papa"]
     assert [m["member_name"] for m in mon_lunch["default_absent"]] == ["Leo"]
-    # Wednesday dinner: Papa absent by default and already recorded by the earlier apply
-    wed_dinner = by_key[((MONDAY + timedelta(days=2)).isoformat(), dinner)]
-    assert [m["member_id"] for m in wed_dinner["default_absent"]] == [ids["Papa"]]
-    # rows only for default meal types, nothing for the manual brunch, nothing for empty/empty meals
-    assert {r["meal_type_id"] for r in body["rows"]} <= {lunch, dinner}
-    assert len(body["rows"]) == 2
+    # Wednesday dinner already equals the defaults (recorded by the earlier apply): not listed
+    assert ((MONDAY + timedelta(days=2)).isoformat(), dinner) not in by_key
+    # only the changing default meal; nothing for the manual brunch
+    assert len(body["rows"]) == 1
+
+
+def test_preview_lists_nothing_when_applying_would_not_change_anything(client, auth_headers):
+    ids = _members(client, auth_headers, "Leo")
+    lunch = _meal_types(client, auth_headers)["lunch"]["id"]
+    _put_defaults(client, auth_headers, [_entry(ids["Leo"], 0, lunch)])
+    _apply(client, auth_headers)
+    assert _preview(client, auth_headers).json() == {"has_existing_absences": True, "rows": []}
 
 
 def test_preview_includes_meals_without_slot_where_defaults_would_apply(client, auth_headers):
@@ -288,6 +294,11 @@ def test_tenant_isolation(client, auth_headers):
     a_defaults = client.get(f"{API}/attendance/defaults", headers=auth_headers).json()["absences"]
     assert [(x["member_id"], x["weekday"]) for x in a_defaults] == [(ids_a["Leo"], 0)]
     assert _absent(_slot(_matrix(client, auth_headers), MONDAY, lunch)) == {ids_a["Leo"]}
+    # a manual absence on Tuesday lunch makes each household's preview non-empty (it differs from the defaults)
+    tuesday = MONDAY + timedelta(days=1)
+    for h, member_id in ((auth_headers, ids_a["Leo"]), (hb, ids_b["Zoe"])):
+        slot = _slot(_matrix(client, h), tuesday, lunch)
+        client.put(f"{API}/attendance/{slot['meal_slot_id']}/members/{member_id}", headers=h, json={"is_attending": False})
     preview_b = _preview(client, hb).json()
     assert {m["member_id"] for r in preview_b["rows"] for m in r["current_absent"] + r["default_absent"]} == {ids_b["Zoe"]}
     preview_a = _preview(client, auth_headers).json()
