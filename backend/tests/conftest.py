@@ -81,20 +81,25 @@ def postgres_engine_factory():
 
     def _make():
         name = f"menu_test_{uuid.uuid4().hex[:12]}"
+        created.append([name, None])  # recorded before CREATE, so teardown drops it whatever fails next
         with admin.connect() as conn:
             conn.execute(text(f'CREATE DATABASE "{name}"'))
-        pg_engine = create_engine(base_url.set(database=name), poolclass=NullPool)
-        created.append((name, pg_engine))
+        created[-1][1] = pg_engine = create_engine(base_url.set(database=name), poolclass=NullPool)
         return pg_engine
 
     yield _make
-    try:
-        for name, pg_engine in created:
-            pg_engine.dispose()
+    errors = []
+    for name, pg_engine in created:  # every database is dropped even if another drop fails
+        try:
+            if pg_engine is not None:
+                pg_engine.dispose()
             with admin.connect() as conn:
                 conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
-    finally:
-        admin.dispose()
+        except Exception as exc:  # noqa: BLE001 - reported after the loop
+            errors.append(f"{name}: {exc}")
+    admin.dispose()
+    if errors:
+        pytest.fail("Could not drop test database(s): " + "; ".join(errors))
 
 
 @pytest.fixture(scope="function")

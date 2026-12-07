@@ -30,9 +30,9 @@ def index_definitions(engine, table: str) -> dict[str, str]:
 
 
 def is_unique_lower_trim_index(definition: str | None) -> bool:
-    """SQLite keeps the DDL as written (`LOWER(TRIM(title))`); PostgreSQL renders it as
-    `lower(TRIM(BOTH FROM title))`."""
+    """Unique index on (household_id, lower(trim(title))). SQLite keeps the DDL as written
+    (`LOWER(TRIM(title))`); PostgreSQL renders it as `lower(TRIM(BOTH FROM title))`."""
     if definition is None:
         return False
-    normalized = definition.lower()
-    return "unique" in normalized and "lower(" in normalized and "trim(" in normalized and "title" in normalized
+    normalized = "".join(definition.lower().replace("both from ", "").split())
+    return normalized.startswith("createuniqueindex") and "household_id" in normalized and "lower(trim(title))" in normalized

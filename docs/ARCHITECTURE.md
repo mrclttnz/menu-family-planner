@@ -62,7 +62,7 @@ flowchart TD
 | **Database & ORM** | **SQLAlchemy 2.0 + Alembic (ADR-0001, S34)** | Prisma, Tortoise ORM, Raw SQL | Industry-standard Python ORM. Bridges SQLite (development/tests) and PostgreSQL (production). Versioned Alembic migrations run at deploy/start time by the entrypoint. |
 | **Database Engines** | **SQLite (Dev) / PostgreSQL (Prod)** | MongoDB, DynamoDB | Relational integrity is mandatory for many-to-many relationships (dishes <-> courses, members <-> dish preferences, calendar slots). |
 | **Auth & Security** | **JWT (Bearer / Secure Cookie) + Bcrypt** | Session cookies, NextAuth | Stateless, secure, easily portable between mobile browsers and future native clients; resistant to CSRF when combined with Bearer/SameSite controls. |
-| **Testing** | **Pytest + HTTPX** (Backend); frontend harness planned in S27 (none today) | Jest, Unittest | Extremely fast test runners with fixture support for automated CI test execution. |
+| **Testing** | **Pytest + HTTPX** (Backend, SQLite plus PostgreSQL 16 variants of the migration and DB-dependent tests in CI since S52); **Vitest + React Testing Library** (Frontend, since S27) | Jest, Unittest | Extremely fast test runners with fixture support for automated CI test execution. |
 
 ---
 
