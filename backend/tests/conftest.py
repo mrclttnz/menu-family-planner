@@ -38,13 +38,12 @@ assert str(app_engine.url) == _TEST_DB_URL, (
 
 # Speed (#61): bcrypt at the production cost (12) takes ~0.25 s per hash and dominated the suite (every
 # `auth_headers` registers a household). Tests hash at the minimum cost instead; production is untouched
-# (`test_production_bcrypt_cost` checks it in a fresh interpreter). The login dummy hash is rebuilt at the
+# (`test_production_bcrypt_cost_is_12_outside_the_test_suite` checks it in a fresh interpreter). The login dummy hash is rebuilt at the
 # same cost, as in production, so unknown-email logins stay comparable to real ones.
 from app.core import security as _security  # noqa: E402
-from app.routers import auth as _auth_router  # noqa: E402
 
 _security.BCRYPT_ROUNDS = 4
-_security._DUMMY_HASH = _auth_router._DUMMY_HASH = _security.hash_password("dummy-password-for-timing-equalization")
+_security._DUMMY_HASH = _security.hash_password("dummy-password-for-timing-equalization")
 
 # Use in-memory SQLite for fast, isolated tests
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
