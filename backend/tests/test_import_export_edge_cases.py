@@ -126,7 +126,8 @@ def test_json_accepts_dishes_and_items_wrapper_keys_and_skips_non_object_items(c
 
 
 def test_json_row_numbers_are_item_indexes_unlike_csv_which_count_the_header(client, auth_headers):
-    """Characterization: JSON errors are numbered from 1 (item index); CSV/XLSX from 2 (spreadsheet row)."""
+    """Kept by decision (#62, 2026-12-08): JSON errors carry the 1-based item index, CSV/XLSX the spreadsheet
+    row (header is row 1, so data starts at 2). The UI labels them 'Item N' and 'Row N' respectively."""
     items = json.dumps([{"title": "", "status": "OK", "courses": ["Primo"]}])
     assert _import(client, auth_headers, items, filename="r.json").json()["errors"][0]["row"] == 1
     csv_body = HEADER + '"","","","OK","","Primo","","",""\n'
@@ -135,11 +136,20 @@ def test_json_row_numbers_are_item_indexes_unlike_csv_which_count_the_header(cli
 
 # --- extension / content-type handling ---------------------------------------------------------------
 
-@pytest.mark.parametrize("filename,content_type", [("dishes.txt", "text/plain"), ("dishes.pdf", "application/pdf"), ("noext", "")])
-def test_unknown_extension_is_currently_parsed_as_csv_regardless_of_content_type(client, auth_headers, filename, content_type):
-    body = _import(client, auth_headers, HEADER + '"Minestrone","","","OK","","Primo","","",""\n',
-                   filename=filename, content_type=content_type or "application/octet-stream").json()
-    assert body["created"] == 1
+@pytest.mark.parametrize("filename,content_type", [
+    ("dishes.txt", "text/plain"), ("dishes.pdf", "application/pdf"), ("noext", ""), ("dishes.csv.txt", "text/csv"),
+])
+def test_unknown_extension_is_rejected_even_with_csv_content(client, auth_headers, filename, content_type):
+    """#62 (decision 2026-12-08): only .xlsx, .csv and .json are accepted, as the UI states; valid CSV content
+    under another name is not guessed. Same shape as the other file-level errors (row 0, nothing created)."""
+    res = _import(client, auth_headers, HEADER + '"Minestrone","","","OK","","Primo","","",""\n',
+                  filename=filename, content_type=content_type or "application/octet-stream")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["created"] == 0 and body["total_rows"] == 0
+    assert [e["row"] for e in body["errors"]] == [0]
+    assert "Formato non supportato" in body["errors"][0]["error"]
+    assert _dishes(client, auth_headers) == []
 
 
 def test_extension_is_matched_case_insensitively(client, auth_headers):
@@ -222,8 +232,9 @@ def test_semicolon_csv_keeps_commas_inside_values(client, auth_headers):
 
 
 def test_tab_delimited_file_is_supported(client, auth_headers):
+    """Tab-delimited content is detected inside a .csv file (a .tsv name is rejected since #62)."""
     content = "title\tstatus\tcourses\nPasta\tOK\tPrimo\n"
-    assert _import(client, auth_headers, content, filename="d.tsv").json()["created"] == 1
+    assert _import(client, auth_headers, content, filename="d.csv").json()["created"] == 1
 
 
 def test_comma_remains_the_default_delimiter(client, auth_headers):

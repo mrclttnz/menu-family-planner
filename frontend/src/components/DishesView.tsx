@@ -33,6 +33,7 @@ import {
   Tag as TagIcon,
 } from 'lucide-react'
 import { Tag } from '../types'
+import { importErrorLabel } from './importErrorLabel'
 import { ImportNewItems } from './ImportNewItems'
 import { DishModal } from './DishModal'
 
@@ -885,7 +886,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
                       <div className="max-h-40 overflow-y-auto space-y-1 pr-1 text-xs">
                         {importResult.errors.map((err, i) => (
                           <div key={i} className="p-2 bg-white rounded-md border border-amber-100 text-slate-700">
-                            <span className="font-medium text-amber-800">Riga {err.row}:</span>{' '}
+                            <span className="font-medium text-amber-800">{importErrorLabel(err.row, importFile?.name, t)}:</span>{' '}
                             {err.dish_title ? <span className="font-medium text-slate-800">[{err.dish_title}] </span> : ''}
                             <span className="text-slate-600">{err.error}</span>
                           </div>

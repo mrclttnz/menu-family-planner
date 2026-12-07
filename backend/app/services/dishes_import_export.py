@@ -436,6 +436,9 @@ def _detect_csv_delimiter(text: str) -> str:
     return best if counts[best] > counts[","] else ","
 
 
+UNSUPPORTED_FORMAT_MESSAGE = "Formato non supportato: usa un file Excel (.xlsx), CSV (.csv) o JSON (.json)."
+
+
 def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[str, Any]], List[str]]:
     """Extracts rows as dictionaries with normalized English field names from xlsx, csv, or json."""
     rows: List[Dict[str, Any]] = []
@@ -506,8 +509,7 @@ def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[
         except Exception as e:
             return [], [f"Impossibile leggere il file Excel: {str(e)}"]
 
-    else:
-        # Default CSV parsing with utf-8-sig
+    elif fname.endswith(".csv"):
         try:
             text = file_bytes.decode("utf-8-sig", errors="replace")
             reader = csv.reader(io.StringIO(text), delimiter=_detect_csv_delimiter(text))
@@ -531,6 +533,10 @@ def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[
                 rows.append(row_dict)
         except Exception as e:
             return [], [f"Impossibile leggere il file CSV: {str(e)}"]
+
+    else:
+        # #62: only the formats the UI offers; anything else (.txt, .pdf, no extension) is not guessed as CSV.
+        return [], [UNSUPPORTED_FORMAT_MESSAGE]
 
     return rows, errors
 

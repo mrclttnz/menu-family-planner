@@ -153,6 +153,44 @@ def test_legacy_database_with_missing_late_columns_and_tables_is_repaired_and_ke
         assert current_revision(conn) == head_revision()
 
 
+def test_legacy_database_missing_late_tables_gets_them_from_the_models(make_engine):
+    """Issue #110: missing late tables come from create_all (models), not from raw DDL, so their integer
+    primary keys are generated on both dialects (the old raw `SERIAL` DDL gave id NULL on SQLite)."""
+    legacy = make_engine()
+    _create_legacy_tables(legacy)
+    for table in ("meal_slot_dish_ratings", "dish_tags", "tags"):
+        _exec(legacy, f"DROP TABLE {table}")
+    _exec(legacy, "INSERT INTO households (name, email, password_hash, created_at, updated_at) "
+                  "VALUES ('H', 'h@example.com', 'x', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+
+    upgrade_database(legacy)
+
+    from sqlalchemy.orm import sessionmaker
+
+    from app.services.seed_defaults import seed_household_statuses, seed_system_lookups
+    session = sessionmaker(bind=legacy)()
+    seed_system_lookups(session)
+    seed_household_statuses(session, 1)
+    session.close()
+    _exec(legacy, "INSERT INTO meal_slots (household_id, date, meal_type_id, sort_order, created_at, updated_at) "
+                  "VALUES (1, '2026-01-01', (SELECT MIN(id) FROM meal_types), 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+    _exec(legacy, "INSERT INTO dishes (household_id, status_id, title, created_at, updated_at) "
+                  "VALUES (1, (SELECT MIN(id) FROM dish_statuses), 'Pasta', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+    _exec(legacy, "INSERT INTO meal_slot_dishes (meal_slot_id, dish_id, sort_order) VALUES (1, 1, 1)")
+    for name in ("Anna", "Bruno"):
+        _exec(legacy, "INSERT INTO members (household_id, name, is_child, created_at, updated_at) "
+                      "VALUES (1, :n, FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)", n=name)
+        _exec(legacy, "INSERT INTO meal_slot_dish_ratings (meal_slot_dish_id, member_id, rating, created_at) "
+                      "VALUES (1, (SELECT MAX(id) FROM members), 'like', CURRENT_TIMESTAMP)")
+        _exec(legacy, "INSERT INTO tags (household_id, name, color, created_at) "
+                      "VALUES (1, :n, '#16a34a', CURRENT_TIMESTAMP)", n=name)
+    with legacy.connect() as conn:
+        for table in ("meal_slot_dish_ratings", "tags"):
+            ids = [r[0] for r in conn.execute(text(f"SELECT id FROM {table}"))]
+            assert all(isinstance(i, int) for i in ids) and len(set(ids)) == 2, table
+        assert current_revision(conn) == head_revision()
+
+
 def test_legacy_database_with_an_unrecoverable_gap_is_not_stamped(make_engine):
     legacy = make_engine()
     _create_legacy_tables(legacy)
