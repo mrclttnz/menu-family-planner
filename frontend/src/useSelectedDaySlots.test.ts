@@ -126,6 +126,22 @@ describe('useSelectedDaySlots', () => {
     expect(fetchDay).toHaveBeenCalledTimes(2)
   })
 
+  it('drops a late answer of a previous session instead of resetting the new cache', async () => {
+    const old = deferred<MealSlot[]>()
+    const fetchDay = vi
+      .fn()
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce([slot(2, '2026-12-10')])
+    const props = { selectedDate: '2026-12-10', calendarVersion: 0, calendarSlots: [] }
+    const { result, rerender } = setup(fetchDay, { ...props, scope: '0:1' })
+    rerender({ ...props, scope: '1:2' })
+    await waitFor(() => expect(result.current).toEqual([slot(2, '2026-12-10')]))
+
+    await act(async () => old.resolve([slot(1, '2026-12-10')]))
+    expect(result.current).toEqual([slot(2, '2026-12-10')])
+    expect(fetchDay).toHaveBeenCalledTimes(2)
+  })
+
   it('shows a day whose fetch failed as empty, and retries at the next version', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const fetchDay = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue([slot(5, '2026-12-10')])

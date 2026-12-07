@@ -62,9 +62,11 @@ export function useSelectedDaySlots({
   const [cache, setCache] = useState<DayCache>({ scope, days: EMPTY_DAYS, failed: EMPTY_FAILED })
   const fetchRef = useRef(fetchDay)
   const inFlight = useRef(new Set<string>())
+  const scopeRef = useRef(scope)
   useEffect(() => {
     fetchRef.current = fetchDay
-  }, [fetchDay])
+    scopeRef.current = scope
+  }, [fetchDay, scope])
 
   const sameScope = cache.scope === scope
   const days = sameScope ? cache.days : EMPTY_DAYS
@@ -79,11 +81,14 @@ export function useSelectedDaySlots({
     if (inFlight.current.has(key)) return
     inFlight.current.add(key)
 
-    // Writes go to the cache of the scope the request was made for; another scope starts from scratch.
-    const update = (change: (c: DayCache) => DayCache) =>
+    // An answer for a session that is no longer current is dropped; the first write of a new session
+    // starts its cache from scratch.
+    const update = (change: (c: DayCache) => DayCache) => {
+      if (scopeRef.current !== scope) return
       setCache((prev) =>
         change(prev.scope === scope ? prev : { scope, days: EMPTY_DAYS, failed: EMPTY_FAILED })
       )
+    }
 
     fetchRef
       .current(selectedDate)
