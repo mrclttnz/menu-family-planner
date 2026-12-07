@@ -54,7 +54,7 @@ const forbidden: Array<[string, RegExp | ((t: ClassToken) => boolean), boolean]>
   ['off-grid half step spacing', new RegExp(`^${SPACING}-(?:1\\.5|2\\.5|3\\.5)$`), true],
   // Arbitrary pixel values on spacing and sizing must stay on the 4px grid too (#79)
   ['off-grid arbitrary px', (t) => {
-    const m = new RegExp(`^${SPACING}-\\[-?(\\d+(?:\\.\\d+)?)px\\]$`).exec(t.utility)
+    const m = t.utility.match(new RegExp(`^${SPACING}-\\[-?(\\d+(?:\\.\\d+)?)px\\]$`))
     return m !== null && Number(m[1]) % 4 !== 0
   }, true],
   ['hover scale', (t) => t.variants.some((v) => /(?:^|-)hover$/.test(v)) && /^-?scale-/.test(t.utility), false],
