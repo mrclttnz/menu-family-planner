@@ -23,7 +23,10 @@ umask 077
 ts="$(date +%Y%m%d_%H%M%S)"
 final="$BACKUP_DIR/backup_${ts}.sql"
 partial="$final.partial.$$"
+# Removed on any exit, including docker stop (TERM) during the dump: BusyBox ash does not run an EXIT trap
+# when killed by a signal, so TERM/INT get their own (#83).
 trap 'rm -f "$partial"' EXIT
+trap 'rm -f "$partial"; exit 1' INT TERM
 
 log "Dumping ${PGDATABASE:-?} from ${PGHOST:-?}"
 if ! pg_dump > "$partial"; then
@@ -38,11 +41,17 @@ if [ ! -s "$partial" ] || ! tail -n 5 "$partial" | grep -q 'PostgreSQL database 
 fi
 
 mv "$partial" "$final"
-trap - EXIT
+trap - EXIT INT TERM
 log "OK: $final ($(wc -c < "$final") bytes)"
-touch "$BACKUP_DIR/.last_success"
 
-# Retention (after a successful backup only) and leftovers of killed runs.
-deleted="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'backup_*.sql' -mtime +"$RETENTION_DAYS" -print -delete | wc -l)"
-[ "$deleted" -eq 0 ] || log "Retention: deleted $deleted backup(s) older than $RETENTION_DAYS days"
-find "$BACKUP_DIR" -maxdepth 1 -type f -name 'backup_*.sql.partial.*' -mtime +1 -delete
+# From here the backup is safe on disk: bookkeeping problems are logged, never a failed run (#83).
+touch "$BACKUP_DIR/.last_success" || log "WARNING: could not update .last_success (the healthcheck may flag it)"
+
+# Retention (after a successful backup only) and leftovers of killed runs. `-mtime +N` matches files whose
+# age, in whole days rounded down, is greater than N: with N=90 a dump is deleted once it is 91 days old.
+deleted="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'backup_*.sql' -mtime +"$RETENTION_DAYS" -print -delete | wc -l)" \
+  || log "WARNING: retention cleanup failed"
+[ "${deleted:-0}" -eq 0 ] || log "Retention: deleted $deleted backup(s) older than $RETENTION_DAYS days"
+find "$BACKUP_DIR" -maxdepth 1 -type f -name 'backup_*.sql.partial.*' -mtime +1 -delete \
+  || log "WARNING: cleanup of leftover partial files failed"
+exit 0

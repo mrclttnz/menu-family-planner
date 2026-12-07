@@ -146,6 +146,7 @@ services:
       - BACKUP_TIME=${BACKUP_TIME:-03:00}
       - BACKUP_RETENTION_DAYS=${BACKUP_RETENTION_DAYS:-90}
     volumes:
+      # BACKUP_DIR is the host folder; /backups is the fixed path inside the container
       - ${BACKUP_DIR:-/share/Container/menu-design/db_backup}:/backups
     depends_on:
       postgres:
