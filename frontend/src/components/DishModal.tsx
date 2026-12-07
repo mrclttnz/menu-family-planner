@@ -105,13 +105,13 @@ export const DishModal: React.FC<DishModalProps> = ({
 
     const trimmedTitle = title.trim()
     if (!trimmedTitle) {
-      setFormError(t('dishes.error_title_required', 'Il titolo è obbligatorio'))
+      setFormError(t('dishes.error_title_required'))
       setSubmitting(false)
       return
     }
 
     if (selectedCourseIds.length === 0) {
-      setFormError(t('dishes.error_select_course', 'Seleziona almeno una portata'))
+      setFormError(t('dishes.error_courses_required'))
       setSubmitting(false)
       return
     }
@@ -356,7 +356,7 @@ export const DishModal: React.FC<DishModalProps> = ({
                         )}
                         {isFavorite && (
                           <span className="text-xs font-semibold text-sky-700 bg-sky-100 px-1 py-0.5 rounded-md border border-sky-200">
-                            {t('dishes.pref_favorite_btn', 'Piace')}
+                            {t('dishes.pref_favorite_btn')}
                           </span>
                         )}
                       </div>

@@ -669,7 +669,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     • {d.dish_title}
                   </span>
                   {hasAssignedMembers && (
-                    <span className="ml-1 text-xs text-amber-700 font-medium whitespace-nowrap print: print-meta-text">
+                    <span className="ml-1 text-xs text-amber-700 font-medium whitespace-nowrap print-meta-text">
                       ({namesStr})
                     </span>
                   )}
@@ -1932,7 +1932,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   {calendarAvailableTags.length > 0 && (
                     <div className="flex items-center gap-1 overflow-x-auto pb-0.5 text-xs flex-wrap">
                       <span className="text-slate-400 font-medium px-1 text-xs flex items-center">
-                        <TagIcon className="w-3 h-3 mr-0.5 text-brand-600" /> {t('tags.filter_by_tags', 'Tag (AND)')}:
+                        <TagIcon className="w-3 h-3 mr-0.5 text-brand-600" /> {t('tags.filter_by_tags')}:
                       </span>
                       {selectedCalendarTagFilters.length > 0 && (
                         <button
@@ -1940,7 +1940,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           onClick={() => setSelectedCalendarTagFilters([])}
                           className="px-2 py-0.5 rounded-full whitespace-nowrap bg-slate-200 text-slate-700 hover:bg-slate-300 text-xs font-medium"
                         >
-                          <X className="w-3 h-3" />{t('common.clear', 'Azzera')}
+                          <X className="w-3 h-3" />{t('common.clear')}
                         </button>
                       )}
                       {calendarAvailableTags.map((tItem) => {

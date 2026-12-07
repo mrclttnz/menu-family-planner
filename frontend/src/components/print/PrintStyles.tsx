@@ -46,7 +46,8 @@ export const PrintStyles: React.FC<{ landscape: boolean }> = ({ landscape }) => 
             container-type: size;
             /* PrintHeader (title row, its bottom padding, border and margin) + the meal-type table head */
             --print-v-chrome: 110px;
-            /* Vertical padding of one day row (print:py-2.5 on the cells, both sides) */
+            /* One day row beyond its text lines: cell padding (print:py-2 on the cells = 16px) plus borders and
+               slack; measured in headless Chromium (S43), not derived */
             --print-v-row-pad: 20px;
             /* Padding and gap around each text line inside a cell */
             --print-v-line-pad: 6px;

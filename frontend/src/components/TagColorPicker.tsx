@@ -57,7 +57,7 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
       setSelectedColor(val)
       setError(null)
     } else {
-      setError(t('tags.invalid_hex', 'Codice HEX non valido (es. #16a34a)'))
+      setError(t('tags.invalid_hex'))
     }
   }
 
@@ -70,7 +70,7 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
 
   const handleApply = () => {
     if (!/^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/.test(hexInput)) {
-      setError(t('tags.invalid_hex', 'Codice HEX non valido (es. #16a34a)'))
+      setError(t('tags.invalid_hex'))
       return
     }
     onSelectColor(selectedColor)

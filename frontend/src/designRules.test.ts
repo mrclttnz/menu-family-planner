@@ -43,7 +43,8 @@ function classTokens(src: string): ClassToken[] {
 // [rule, utility pattern (whole utility), exempt in print]
 const SPACING = '(?:-?(?:p|px|py|pt|pb|pl|pr|ps|pe|m|mx|my|mt|mb|ml|mr|ms|me|gap|gap-x|gap-y|space-x|space-y|inset|inset-x|inset-y|top|right|bottom|left|start|end|w|h|min-w|min-h|max-w|max-h|size|translate-x|translate-y))'
 const forbidden: Array<[string, RegExp | ((t: ClassToken) => boolean), boolean]> = [
-  ['text below 12px', /^text-\[(?:[0-9]|1[01])(?:\.\d+)?px\]$/, true],
+  // An optional line-height modifier (`text-[11px]/4`) does not hide a small size
+  ['text below 12px', /^text-\[(?:[0-9]|1[01])(?:\.\d+)?px\](?:\/\S+)?$/, true],
   ['hue gradient', /^bg-gradient-/, false],
   ['transition-all', /^transition-all$/, false],
   ['backdrop blur', /^backdrop-blur/, false],
@@ -53,10 +54,10 @@ const forbidden: Array<[string, RegExp | ((t: ClassToken) => boolean), boolean]>
   ['off-grid half step spacing', new RegExp(`^${SPACING}-(?:1\\.5|2\\.5|3\\.5)$`), true],
   // Arbitrary pixel values on spacing and sizing must stay on the 4px grid too (#79)
   ['off-grid arbitrary px', (t) => {
-    const m = new RegExp(`^${SPACING}-\\[(\\d+(?:\\.\\d+)?)px\\]$`).exec(t.utility)
+    const m = new RegExp(`^${SPACING}-\\[-?(\\d+(?:\\.\\d+)?)px\\]$`).exec(t.utility)
     return m !== null && Number(m[1]) % 4 !== 0
   }, true],
-  ['hover scale', (t) => t.variants.includes('hover') && /^-?scale-/.test(t.utility), false],
+  ['hover scale', (t) => t.variants.some((v) => /(?:^|-)hover$/.test(v)) && /^-?scale-/.test(t.utility), false],
 ]
 
 /** Names of the rules that a source snippet breaks (used to test the rules themselves). */
@@ -102,6 +103,7 @@ describe('design rule matchers (#79)', () => {
   it('treat a token as print whatever the variant order', () => {
     expect(violations('className="md:print:text-[10px] print:hover:font-bold hover:print:p-1.5"')).toEqual([])
     expect(violations('className="md:text-[10px]"')).toEqual(['text below 12px'])
+    expect(violations('className="md:text-[11px]/4"')).toEqual(['text below 12px'])
     expect(violations('className="hover:md:font-bold"')).toEqual(['heavy weight'])
   })
 
@@ -109,7 +111,7 @@ describe('design rule matchers (#79)', () => {
     for (const cls of ['top-1.5', 'inset-x-2.5', 'w-3.5', 'h-1.5', 'space-y-2.5', 'md:-translate-y-1.5']) {
       expect(violations(`className="${cls}"`), cls).toEqual(['off-grid half step spacing'])
     }
-    for (const cls of ['w-[30px]', 'min-h-[50px]', 'max-w-[1550px]', 'top-[3px]', 'gap-[10px]']) {
+    for (const cls of ['w-[30px]', 'min-h-[50px]', 'max-w-[1550px]', 'top-[3px]', 'top-[-3px]', 'gap-[10px]']) {
       expect(violations(`className="${cls}"`), cls).toEqual(['off-grid arbitrary px'])
     }
     expect(violations('className="w-[32px] min-h-[48px] max-w-[1552px] h-[calc(100%/8)] w-[50%] p-0.5"')).toEqual([])
@@ -117,6 +119,7 @@ describe('design rule matchers (#79)', () => {
 
   it('flag hover scale only, not a static scale', () => {
     expect(violations('className="hover:scale-105"')).toEqual(['hover scale'])
+    expect(violations('className="group-hover:scale-105 peer-hover:scale-110"')).toEqual(['hover scale'])
     expect(violations('className="scale-110"')).toEqual([])
   })
 })
@@ -137,9 +140,16 @@ describe('UI design rules', () => {
     expect(Object.entries(sources).filter(([, src]) => glyph.test(src)).map(([file]) => file)).toEqual([])
   })
 
+  it('no t() call with an inline fallback text (every string comes from the locale files)', () => {
+    const fallback = /\bt\(\s*'[\w.]+'\s*,\s*['"`]/
+    expect(Object.entries(sources).filter(([, src]) => fallback.test(src)).map(([file]) => file)).toEqual([])
+  })
+
   it('index.css follows the same rules on screen', () => {
     const css = screenCss(indexCss)
     expect(css).not.toMatch(/font-size:\s*(?:[0-9]|1[01])(?:\.\d+)?px/)
+    // rem/em below 12px (0.75rem at the 16px root)
+    expect(css).not.toMatch(/font-size:\s*0?\.(?:[0-6]\d*|7[0-4]\d*)r?em/)
     expect(css).not.toMatch(/font-weight:\s*(?:[7-9]00|bold|bolder)/)
     expect(css).not.toMatch(/text-transform:\s*uppercase|letter-spacing|backdrop-filter|transition:\s*all|font-style:\s*italic/)
     expect(css).not.toMatch(/(?:linear|radial|conic)-gradient/)

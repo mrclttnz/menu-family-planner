@@ -145,7 +145,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               onClick={() => setIsThemeModalOpen(true)}
               className="flex items-center space-x-1 px-2 py-1 rounded-md text-xs font-medium border border-slate-200 hover:bg-slate-100 text-slate-700 transition-colors cursor-pointer"
-              title={t('theme.select_theme', 'Personalizza tema e colori interfaccia')}
+              title={t('theme.select_theme')}
             >
               <Palette className="w-3 h-3 text-slate-500" />
             </button>

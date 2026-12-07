@@ -136,6 +136,12 @@ describe('@page CSS and font scale', () => {
     expect(longTitle).toHaveClass('truncate')
     expect(longTitle?.parentElement).toHaveClass('truncate')
     expect(longTitle?.className).not.toMatch(/print:whitespace-normal|print:break|print:line-clamp/)
+    // The slot note is counted as one line too: its container truncates as well
+    const note = Array.from(container.querySelectorAll('.print-fit-v table span')).find(
+      (el) => el.textContent === 'Ospiti a cena'
+    )
+    expect(note).toBeDefined()
+    expect(note?.closest('.truncate')).not.toBeNull()
   })
 
   it('names the vertical fit constants as CSS variables (#79)', () => {

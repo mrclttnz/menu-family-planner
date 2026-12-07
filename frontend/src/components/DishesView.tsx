@@ -451,7 +451,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
         {allHouseholdTags.length > 0 && (
           <div className="flex items-center space-x-1 overflow-x-auto pb-0.5 text-xs flex-wrap gap-y-1">
             <span className="text-slate-400 font-medium px-2 flex items-center text-xs">
-              <TagIcon className="w-3 h-3 mr-1 text-brand-600" /> {t('tags.filter_by_tags', 'Tag (AND)')}:
+              <TagIcon className="w-3 h-3 mr-1 text-brand-600" /> {t('tags.filter_by_tags')}:
             </span>
             {selectedTagNames.length > 0 && (
               <button
@@ -459,7 +459,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
                 onClick={() => setSelectedTagNames([])}
                 className="px-2 py-0.5 rounded-full font-medium whitespace-nowrap text-xs bg-slate-200 text-slate-700 hover:bg-slate-300 transition-colors mr-1 cursor-pointer"
               >
-                {t('common.clear', 'Azzera')} ({selectedTagNames.length})
+                {t('common.clear')} ({selectedTagNames.length})
               </button>
             )}
             {allHouseholdTags.map((tItem) => {
@@ -680,7 +680,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
                               )}
                               {isFavorite && (
                                 <span className="text-xs font-semibold text-sky-700 bg-sky-100 px-1 py-0.5 rounded-md border border-sky-200">
-                                  {t('dishes.pref_favorite_btn', 'Piace')}
+                                  {t('dishes.pref_favorite_btn')}
                                 </span>
                               )}
                             </div>
