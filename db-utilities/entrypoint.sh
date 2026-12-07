@@ -64,6 +64,7 @@ nap() {
 # Runs one backup in the background and keeps the heartbeat fresh until it ends, so a dump longer than
 # the healthcheck's 5 minutes does not turn the container unhealthy (#83). A failed run is logged and
 # flagged by the healthcheck, never fatal.
+# Returns non-zero when the backup failed.
 backup_pid=""
 run_backup() {
   /usr/local/bin/backup-now &
@@ -72,8 +73,11 @@ run_backup() {
     : > /tmp/alive
     nap 5
   done
-  wait "$backup_pid" || log "$1 backup FAILED (see above)"
+  status=0
+  wait "$backup_pid" || status=$?
   backup_pid=""
+  [ "$status" -eq 0 ] || log "$1 backup FAILED (see above)"
+  return "$status"
 }
 
 # On stop, end a running backup first (pg_dump, then backup-now: its trap removes the partial file).
@@ -93,19 +97,25 @@ log "Started. Daily backup at $BACKUP_TIME ($TZ), retention ${BACKUP_RETENTION_D
 
 # Catch-up (#83): if the container was down at BACKUP_TIME (e.g. NAS rebooting at 03:00), that day's backup
 # was skipped. Run one now when the last successful backup is missing or older than 24 hours.
+# A failed catch-up (e.g. the database still starting) is retried after 30 minutes, unless the daily run
+# comes first.
+CATCHUP_RETRY_SECONDS=1800
 last="$BACKUP_DIR/.last_success"
+next="$(next_run_epoch)"
 if [ ! -e "$last" ] || [ $(( $(date +%s) - $(stat -c %Y "$last") )) -gt 86400 ]; then
   log "No successful backup in the last 24 hours: running one now"
-  run_backup "Catch-up"
+  if ! run_backup "Catch-up"; then
+    retry=$(( $(date +%s) + CATCHUP_RETRY_SECONDS ))
+    [ "$retry" -ge "$next" ] || next="$retry"
+  fi
 fi
 
-next="$(next_run_epoch)"
 log "Next backup: $(date -d "@$next" '+%Y-%m-%d %H:%M:%S')"
 
 while :; do
   : > /tmp/alive   # heartbeat for the healthcheck
   if [ "$(date +%s)" -ge "$next" ]; then
-    run_backup "Scheduled"
+    run_backup "Scheduled" || true
     next="$(next_run_epoch)"
     log "Next backup: $(date -d "@$next" '+%Y-%m-%d %H:%M:%S')"
   fi
