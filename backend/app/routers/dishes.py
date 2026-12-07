@@ -334,7 +334,7 @@ async def import_dishes(
     current_household: Household = Depends(get_current_household),
     db: Session = Depends(get_db)
 ):
-    """Imports dishes from an uploaded Excel (.xlsx) or CSV (.csv) file."""
+    """Imports dishes from an uploaded Excel (.xlsx), CSV (.csv) or JSON (.json) file (other extensions are rejected)."""
     if mode not in ("skip", "update"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

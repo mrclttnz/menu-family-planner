@@ -1,8 +1,7 @@
 """S30 / TG-2: characterization of app.core.migrations.run_auto_migrations on legacy-shaped databases.
 
 Every test using `legacy_engine` runs on SQLite and, with TEST_POSTGRES_URL set, on PostgreSQL 16
-(Issue #60), which exercises the PostgreSQL branches: the `SERIAL` primary keys of the recreated
-`tags` / `meal_slot_dish_ratings` tables and the non-SQLite `tags` DDL.
+(Issue #60). Missing tables are no longer created here (#110): the bootstrap's create_all does it.
 """
 import pytest
 from dialects import DIALECTS, index_definitions
@@ -123,73 +122,47 @@ def test_existing_household_default_status_is_not_overridden(legacy_engine):
     assert codes == [("favorite",)]
 
 
-# --- missing tables ----------------------------------------------------------------------------
+# --- missing tables (#110) ---------------------------------------------------------------------
 
-def test_recreates_missing_tags_dish_tags_and_ratings_tables(legacy_engine):
-    for table in ("meal_slot_dish_ratings", "dish_tags", "tags"):
+def test_missing_tables_are_left_to_create_all(legacy_engine):
+    """Issue #110: the fix-ups no longer create tables (the old raw DDL made `meal_slot_dish_ratings.id`
+    a non-rowid `SERIAL` on SQLite). The bootstrap runs create_all first; that path is covered in
+    test_alembic_migrations.py (`test_legacy_database_missing_late_tables_gets_them_from_the_models`)."""
+    for table in ("meal_slot_dish_ratings", "dish_tags"):
         _exec(legacy_engine, f"DROP TABLE {table}")
-    assert not {"tags", "dish_tags", "meal_slot_dish_ratings"} & set(inspect(legacy_engine).get_table_names())
 
     run_auto_migrations(legacy_engine)
 
-    tables = set(inspect(legacy_engine).get_table_names())
-    assert {"tags", "dish_tags", "meal_slot_dish_ratings"} <= tables
-    assert {"id", "household_id", "name", "color", "created_at"} <= set(_columns(legacy_engine, "tags"))
-    assert set(_columns(legacy_engine, "dish_tags")) == {"dish_id", "tag_id"}
-    assert {"meal_slot_dish_id", "member_id", "rating"} <= set(_columns(legacy_engine, "meal_slot_dish_ratings"))
+    assert not {"meal_slot_dish_ratings", "dish_tags"} & set(inspect(legacy_engine).get_table_names())
 
 
-def test_recreated_tags_table_enforces_unique_name_per_household_and_default_color(legacy_engine):
-    household_id = _seed_household(legacy_engine)
-    for table in ("dish_tags", "tags"):
-        _exec(legacy_engine, f"DROP TABLE {table}")
-    run_auto_migrations(legacy_engine)
-
-    _exec(legacy_engine, "INSERT INTO tags (household_id, name) VALUES (:h, 'Veloce')", h=household_id)
-    assert _scalar(legacy_engine, "SELECT color FROM tags WHERE name = 'Veloce'") == "#16a34a"
-    with pytest.raises(IntegrityError):
-        _exec(legacy_engine, "INSERT INTO tags (household_id, name) VALUES (:h, 'Veloce')", h=household_id)
+def test_migrations_on_empty_database_create_nothing():
+    engine = create_engine("sqlite:///:memory:", poolclass=StaticPool)
+    run_auto_migrations(engine)
+    assert inspect(engine).get_table_names() == []
+    engine.dispose()
 
 
-def test_recreated_tags_table_generates_ids(legacy_engine):
-    """The tags DDL has a SQLite branch (AUTOINCREMENT) and a PostgreSQL one (SERIAL): both generate ids."""
-    household_id = _seed_household(legacy_engine)
-    for table in ("dish_tags", "tags"):
-        _exec(legacy_engine, f"DROP TABLE {table}")
-    run_auto_migrations(legacy_engine)
+# --- SQLite foreign keys (#64) -------------------------------------------------------------------
 
-    for name in ("Veloce", "Light"):
-        _exec(legacy_engine, "INSERT INTO tags (household_id, name) VALUES (:h, :n)", h=household_id, n=name)
-    ids = [r[0] for r in _rows(legacy_engine, "SELECT id FROM tags ORDER BY name")]
-    assert all(isinstance(i, int) for i in ids) and len(set(ids)) == 2
+def test_sqlite_fixups_run_with_foreign_keys_on_and_restore_the_previous_setting():
+    seen = []
+    engine = create_engine("sqlite:///:memory:", poolclass=StaticPool)
+    Base.metadata.create_all(bind=engine)
+    from sqlalchemy import event
 
+    @event.listens_for(engine, "before_cursor_execute")
+    def _record(conn, cursor, statement, params, context, executemany):
+        if statement.lstrip().upper().startswith("CREATE UNIQUE INDEX"):
+            seen.append(cursor.connection.execute("PRAGMA foreign_keys").fetchone()[0])
 
-def test_recreated_ratings_table_id_is_generated_only_on_postgresql(legacy_engine):
-    """Issue #60, characterization: `id SERIAL PRIMARY KEY` (no SQLite branch) is a sequence on PostgreSQL,
-    but on SQLite the type name is not INTEGER, so the column is not a rowid alias and inserts get id NULL.
-    Not reachable in practice: the only caller (app.core.db_bootstrap) runs create_all first, so this
-    CREATE TABLE never runs on a real database."""
-    household_id = _seed_household(legacy_engine)
-    _exec(legacy_engine, "DROP TABLE meal_slot_dish_ratings")
-    run_auto_migrations(legacy_engine)
-
-    meal_type = _scalar(legacy_engine, "SELECT id FROM meal_types WHERE code = 'lunch'")
-    _exec(legacy_engine, "INSERT INTO meal_slots (household_id, date, meal_type_id, sort_order, created_at, updated_at) "
-                         "VALUES (:h, '2026-01-01', :m, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)", h=household_id, m=meal_type)
-    dish_id = _insert_dish(legacy_engine, household_id, "Pasta")
-    _exec(legacy_engine, "INSERT INTO meal_slot_dishes (meal_slot_id, dish_id, sort_order) "
-                         "VALUES ((SELECT MAX(id) FROM meal_slots), :d, 1)", d=dish_id)
-    for name in ("Anna", "Bruno"):
-        _exec(legacy_engine, "INSERT INTO members (household_id, name, is_child, created_at, updated_at) "
-                             "VALUES (:h, :n, FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)", h=household_id, n=name)
-        _exec(legacy_engine, "INSERT INTO meal_slot_dish_ratings (meal_slot_dish_id, member_id, rating) VALUES "
-                             "((SELECT MAX(id) FROM meal_slot_dishes), (SELECT MAX(id) FROM members), 'like')")
-
-    ids = [r[0] for r in _rows(legacy_engine, "SELECT id FROM meal_slot_dish_ratings")]
-    if legacy_engine.dialect.name == "sqlite":
-        assert ids == [None, None]
-    else:
-        assert all(isinstance(i, int) for i in ids) and len(set(ids)) == 2
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql("PRAGMA foreign_keys").scalar() == 0
+    run_auto_migrations(engine)
+    assert seen == [1]  # enforced while the fix-ups ran
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql("PRAGMA foreign_keys").scalar() == 0  # pooled connection left as found
+    engine.dispose()
 
 
 # --- dedupe of dishes + unique index -----------------------------------------------------------
@@ -247,6 +220,42 @@ def test_dedupe_merges_duplicate_dishes_and_repoints_references(legacy_engine):
     assert DEDUPE_INDEX in _indexes(legacy_engine, "dishes")
 
 
+def test_dedupe_merges_tags_and_courses_into_the_kept_dish_without_orphans(legacy_engine):
+    """Issue #64: the duplicates' tags and courses are merged into the kept dish (union, no PK clash) and
+    no dish_tags / dish_courses / notes row is left pointing at a deleted dish (SQLite included)."""
+    ids = _build_duplicate_scenario(legacy_engine)
+    h1 = ids["h1"]
+    dup_spaces, dup_upper = sorted(r[0] for r in _rows(
+        legacy_engine, "SELECT id FROM dishes WHERE household_id = :h AND id NOT IN (:k, :r)",
+        h=h1, k=ids["keeper"], r=ids["risotto"]))
+    tag = {}
+    for name in ("Veloce", "Forno"):
+        _exec(legacy_engine, "INSERT INTO tags (household_id, name, color, created_at) "
+                             "VALUES (:h, :n, '#16a34a', CURRENT_TIMESTAMP)", h=h1, n=name)
+        tag[name] = _scalar(legacy_engine, "SELECT id FROM tags WHERE name = :n", n=name)
+    _exec(legacy_engine, "INSERT INTO course_types (household_id, name, sort_order, is_active) "
+                         "VALUES (:h, 'Unico', 9, TRUE)", h=h1)
+    course = _scalar(legacy_engine, "SELECT id FROM course_types WHERE name = 'Unico'")
+    for dish_id, tag_id in ((ids["keeper"], tag["Veloce"]), (dup_spaces, tag["Veloce"]),
+                            (dup_spaces, tag["Forno"]), (dup_upper, tag["Forno"])):
+        _exec(legacy_engine, "INSERT INTO dish_tags (dish_id, tag_id) VALUES (:d, :t)", d=dish_id, t=tag_id)
+    _exec(legacy_engine, "INSERT INTO dish_courses (dish_id, course_type_id) VALUES (:d, :c)", d=dup_upper, c=course)
+    # A note on the duplicate's row in slot 1, which is dropped because the keeper is already there.
+    _exec(legacy_engine, "INSERT INTO meal_slot_dish_notes (meal_slot_dish_id, note, created_at) "
+                         "VALUES ((SELECT id FROM meal_slot_dishes WHERE dish_id = :d), 'n', CURRENT_TIMESTAMP)",
+          d=dup_spaces)
+
+    run_auto_migrations(legacy_engine)
+
+    assert _rows(legacy_engine, "SELECT dish_id, tag_id FROM dish_tags ORDER BY tag_id") == sorted(
+        [(ids["keeper"], tag["Veloce"]), (ids["keeper"], tag["Forno"])], key=lambda r: r[1])
+    assert _rows(legacy_engine, "SELECT dish_id, course_type_id FROM dish_courses") == [(ids["keeper"], course)]
+    for table, column in (("dish_tags", "dish_id"), ("dish_courses", "dish_id"), ("meal_slot_dishes", "dish_id")):
+        assert _scalar(legacy_engine, f"SELECT COUNT(*) FROM {table} WHERE {column} NOT IN (SELECT id FROM dishes)") == 0
+    assert _scalar(legacy_engine, "SELECT COUNT(*) FROM meal_slot_dish_notes "
+                                  "WHERE meal_slot_dish_id NOT IN (SELECT id FROM meal_slot_dishes)") == 0
+
+
 def test_dedupe_does_not_merge_same_title_across_households(legacy_engine):
     ids = _build_duplicate_scenario(legacy_engine)
     run_auto_migrations(legacy_engine)
@@ -266,8 +275,6 @@ def test_unique_index_rejects_new_case_and_whitespace_duplicates_after_migration
 def test_migrations_are_idempotent(legacy_engine):
     ids = _build_duplicate_scenario(legacy_engine)
     _exec(legacy_engine, "ALTER TABLE dish_statuses DROP COLUMN is_default")
-    for table in ("meal_slot_dish_ratings", "dish_tags", "tags"):
-        _exec(legacy_engine, f"DROP TABLE {table}")
 
     run_auto_migrations(legacy_engine)
     snapshot = {
@@ -299,12 +306,3 @@ def test_migrations_on_up_to_date_database_change_nothing(legacy_engine):
 
     assert sorted(inspect(legacy_engine).get_table_names()) == before_tables
     assert _rows(legacy_engine, "SELECT id, title FROM dishes") == [(dish_id, "Pasta")]
-
-
-def test_migrations_on_empty_database_only_create_the_three_late_tables():
-    """Characterization: without create_all first, only the unconditional CREATE TABLE branches run
-    (the app lifespan always runs create_all before the migrations, so this is not a real-world path)."""
-    engine = create_engine("sqlite:///:memory:", poolclass=StaticPool)
-    run_auto_migrations(engine)
-    assert set(inspect(engine).get_table_names()) == {"meal_slot_dish_ratings", "tags", "dish_tags"}
-    engine.dispose()
