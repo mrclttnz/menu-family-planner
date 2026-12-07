@@ -5,7 +5,7 @@ Every test using `legacy_engine` runs on SQLite and, with TEST_POSTGRES_URL set,
 """
 import pytest
 from dialects import DIALECTS, index_definitions
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -149,7 +149,6 @@ def test_sqlite_fixups_run_with_foreign_keys_on_and_restore_the_previous_setting
     seen = []
     engine = create_engine("sqlite:///:memory:", poolclass=StaticPool)
     Base.metadata.create_all(bind=engine)
-    from sqlalchemy import event
 
     @event.listens_for(engine, "before_cursor_execute")
     def _record(conn, cursor, statement, params, context, executemany):
@@ -254,6 +253,40 @@ def test_dedupe_merges_tags_and_courses_into_the_kept_dish_without_orphans(legac
         assert _scalar(legacy_engine, f"SELECT COUNT(*) FROM {table} WHERE {column} NOT IN (SELECT id FROM dishes)") == 0
     assert _scalar(legacy_engine, "SELECT COUNT(*) FROM meal_slot_dish_notes "
                                   "WHERE meal_slot_dish_id NOT IN (SELECT id FROM meal_slot_dishes)") == 0
+
+
+def test_dedupe_drops_a_duplicate_tag_row_whose_tag_no_longer_exists():
+    """A legacy SQLite DB written without FKs can hold a dish_tags row for a deleted tag: copying it to the
+    kept dish under foreign_keys=ON would abort the whole bootstrap, so it is dropped instead."""
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(bind=engine)
+    ids = _build_duplicate_scenario(engine)
+    dup = _scalar(engine, "SELECT MAX(id) FROM dishes WHERE household_id = :h AND id NOT IN (:k, :r)",
+                  h=ids["h1"], k=ids["keeper"], r=ids["risotto"])
+    _exec(engine, "INSERT INTO dish_tags (dish_id, tag_id) VALUES (:d, 999)", d=dup)  # FKs off here: orphan
+
+    run_auto_migrations(engine)
+
+    assert _rows(engine, "SELECT dish_id, tag_id FROM dish_tags") == []
+    assert dup not in {r[0] for r in _rows(engine, "SELECT id FROM dishes")}
+    engine.dispose()
+
+
+def test_sqlite_foreign_keys_setting_is_restored_when_a_fixup_fails(monkeypatch):
+    import app.core.migrations as migrations
+
+    engine = create_engine("sqlite:///:memory:", poolclass=StaticPool)
+    Base.metadata.create_all(bind=engine)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("fix-up failed")
+
+    monkeypatch.setattr(migrations, "_run_fixups", boom)
+    with pytest.raises(RuntimeError, match="fix-up failed"):
+        run_auto_migrations(engine)
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql("PRAGMA foreign_keys").scalar() == 0
+    engine.dispose()
 
 
 def test_dedupe_does_not_merge_same_title_across_households(legacy_engine):

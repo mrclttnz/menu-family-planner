@@ -1,8 +1,9 @@
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import Connection, Engine
 
-# Many-to-many tables keyed by (dish_id, <other>): a duplicate dish's rows are merged into the kept dish.
-_DISH_ASSOCIATIONS = (("dish_tags", "tag_id"), ("dish_courses", "course_type_id"))
+# Many-to-many tables keyed by (dish_id, <other>), with the table <other> points to: a duplicate dish's rows
+# are merged into the kept dish (rows pointing at a missing tag or course are dropped, not copied).
+_DISH_ASSOCIATIONS = (("dish_tags", "tag_id", "tags"), ("dish_courses", "course_type_id", "course_types"))
 
 
 def run_auto_migrations(engine: Engine) -> None:
@@ -102,7 +103,7 @@ def _run_fixups(conn: Connection, inspector, table_names: list[str]) -> None:
                         text("UPDATE dish_member_preferences SET dish_id = :keeper_id WHERE dish_id = :dup_id"),
                         {"dup_id": dup_id, "keeper_id": keeper_id}
                     )
-                    for table, other in _DISH_ASSOCIATIONS:
+                    for table, other, parent in _DISH_ASSOCIATIONS:
                         if table not in table_names:
                             continue
                         conn.execute(
@@ -111,6 +112,7 @@ def _run_fixups(conn: Connection, inspector, table_names: list[str]) -> None:
                                 SELECT :keeper_id, {other} FROM {table}
                                 WHERE dish_id = :dup_id
                                   AND {other} NOT IN (SELECT {other} FROM {table} WHERE dish_id = :keeper_id)
+                                  AND {other} IN (SELECT id FROM {parent})
                             """),
                             {"dup_id": dup_id, "keeper_id": keeper_id}
                         )
