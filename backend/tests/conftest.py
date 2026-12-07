@@ -49,10 +49,12 @@ TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engin
 @pytest.fixture(autouse=True)
 def _reset_auth_rate_limiter():
     """Limiter state is process-global: start every test with an empty window."""
-    from app.core.rate_limit import auth_limiter
+    from app.core.rate_limit import account_limiter, auth_limiter
     auth_limiter.reset()
+    account_limiter.reset()
     yield
     auth_limiter.reset()
+    account_limiter.reset()
 
 
 @pytest.fixture(scope="function")

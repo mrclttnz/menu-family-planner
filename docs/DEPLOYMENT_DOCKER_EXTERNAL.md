@@ -146,6 +146,9 @@ POSTGRES_PASSWORD=a_strong_database_password_on_qnap!
 
 # Login/registration rate limiting (requests per minute per IP)
 AUTH_RATE_LIMIT_PER_MINUTE=10
+# Per-account login throttle (ADR-0002): failed logins per email allowed in the window (seconds)
+AUTH_ACCOUNT_FAILED_LOGIN_LIMIT=10
+AUTH_ACCOUNT_WINDOW_SECONDS=900
 
 # IP of the cloudflared container ONLY, as a /32 (never the whole Docker subnet).
 # Must match `ipv4_address` of the `tunnel` service in the compose file (see below).

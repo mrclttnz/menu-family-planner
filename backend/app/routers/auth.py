@@ -3,7 +3,12 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_household
 from app.core.database import get_db
-from app.core.rate_limit import rate_limit_login, rate_limit_register
+from app.core.rate_limit import (
+    clear_failed_logins,
+    rate_limit_login,
+    rate_limit_register,
+    reserve_account_login_attempt,
+)
 from app.core.security import _DUMMY_HASH, create_access_token, hash_password, verify_password
 from app.models.household import Household
 from app.schemas.auth import HouseholdLoginRequest, HouseholdRegisterRequest, HouseholdResponse, TokenResponse
@@ -17,6 +22,8 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 def register_household(req: HouseholdRegisterRequest, db: Session = Depends(get_db)):
     # Check duplicate email
     existing = db.query(Household).filter(Household.email == req.email.lower().strip()).first()
+    # Kept as an explicit 409 by decision (ADR-0002): the response cannot be made generic while
+    # register returns a token immediately and there is no email channel; per-IP limit applies.
     if existing:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -48,6 +55,9 @@ def register_household(req: HouseholdRegisterRequest, db: Session = Depends(get_
 
 @router.post("/login", response_model=TokenResponse, dependencies=[Depends(rate_limit_login)])
 def login_household(req: HouseholdLoginRequest, db: Session = Depends(get_db)):
+    # Per-account throttle (#35, ADR-0002): counted before any lookup, identical for known and
+    # unknown emails; a successful login clears it, so only failures accumulate.
+    reserve_account_login_attempt(req.email)
     household = db.query(Household).filter(Household.email == req.email.lower().strip()).first()
     # Always run one bcrypt verification, even for unknown emails (timing equalization).
     password_ok = verify_password(req.password, household.password_hash if household else _DUMMY_HASH)
@@ -58,6 +68,7 @@ def login_household(req: HouseholdLoginRequest, db: Session = Depends(get_db)):
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    clear_failed_logins(req.email)
     token = create_access_token(subject=household.id)
     return TokenResponse(
         access_token=token,

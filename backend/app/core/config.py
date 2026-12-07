@@ -1,7 +1,7 @@
 import os
 from typing import List
 
-from pydantic import field_validator
+from pydantic import ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     # Auth rate limiting (SEC-F02): max attempts per client IP per minute, per endpoint
     AUTH_RATE_LIMIT_ENABLED: bool = True
     AUTH_RATE_LIMIT_PER_MINUTE: int = 10
+    # Per-account login throttling (#35, ADR-0002): failed logins per normalized email in a sliding
+    # window; above it the email gets 429 until the oldest failure leaves the window (never a permanent lock).
+    AUTH_ACCOUNT_FAILED_LOGIN_LIMIT: int = 10
+    AUTH_ACCOUNT_WINDOW_SECONDS: int = 900
     # Comma-separated IPs/CIDRs of reverse proxies whose CF-Connecting-IP / X-Forwarded-For
     # headers are trusted (e.g. the docker network of cloudflared). Empty = never trust them.
     TRUSTED_PROXY_IPS: str = ""
@@ -28,11 +32,11 @@ class Settings(BaseSettings):
         extra="ignore"
     )
 
-    @field_validator("AUTH_RATE_LIMIT_PER_MINUTE")
+    @field_validator("AUTH_RATE_LIMIT_PER_MINUTE", "AUTH_ACCOUNT_FAILED_LOGIN_LIMIT", "AUTH_ACCOUNT_WINDOW_SECONDS")
     @classmethod
-    def validate_rate_limit(cls, v: int) -> int:
+    def validate_rate_limit(cls, v: int, info: ValidationInfo) -> int:
         if v < 1:
-            raise ValueError("AUTH_RATE_LIMIT_PER_MINUTE must be >= 1 (use AUTH_RATE_LIMIT_ENABLED=false to disable).")
+            raise ValueError(f"{info.field_name} must be >= 1 (use AUTH_RATE_LIMIT_ENABLED=false to disable).")
         return v
 
     @field_validator("SECRET_KEY")

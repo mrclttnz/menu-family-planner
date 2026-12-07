@@ -168,3 +168,13 @@ Verified: no DB URL or credentials in `alembic.ini`, logs or error messages (`en
 
 Release prerequisite `RP-02` (backup, then first start of the Alembic-enabled image on the QNAP) was completed and verified by the user on 2026-11-22.
 
+## 9. Slice S51 Addendum (2026-12-07): Account enumeration and per-account throttling (#35)
+Closes the items left open by findings 5 and 6 of section 6. Decisions in `docs/adr/0002-account-enumeration-and-per-account-throttling.md`.
+
+| ID | Severity | Finding | Status |
+| :--- | :--- | :--- | :--- |
+| S24-6a | LOW | Login timing reveals unknown emails | **Remediated in S24** (dummy bcrypt verification, `test_login_unknown_email_still_runs_bcrypt`) |
+| S24-6b | LOW | Register returns `409` for an existing email (enumeration) | **Accepted risk** (ADR-0002): a generic response is not possible while register returns a token immediately and there is no email channel; limited by the per-IP limit; to revisit with #5 |
+| S24-5 | LOW | No per-account throttling: distributed credential stuffing on one account is not slowed | **Remediated**: failed logins per normalized email capped (default 10 per 15 min), `429` + `Retry-After`, counted for unknown emails too (no new oracle), no permanent lock, each attempt counted atomically before bcrypt (exact cap under concurrency), blocked attempts not recorded and without bcrypt; tests in `backend/tests/test_account_throttle.py` |
+
+Residual (accepted, ADR-0002): an attacker who knows an email can keep that account throttled (the victim waits at most `Retry-After`, never locked out for longer than the window); state is in memory per process; the 50,000-key LRU cap can be flushed by more than 50,000 distinct failed emails inside one window (each still limited per IP, and each costing a bcrypt verification); a weak oracle (an existing account's counter is cleared when its owner logs in, an unknown email's never is: observable only if the victim logs in during the attacker's window). The Cloudflare WAF rate-limit rule stays the outer layer.

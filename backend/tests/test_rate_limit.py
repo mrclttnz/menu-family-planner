@@ -121,8 +121,7 @@ def test_ipv6_clients_share_bucket_per_64():
 
 
 def test_tracked_keys_are_hard_capped(monkeypatch):
-    import app.core.rate_limit as rl
-    monkeypatch.setattr(rl, "_MAX_TRACKED_KEYS", 50)
+    monkeypatch.setattr(auth_limiter, "max_keys", 50)
     for i in range(500):
         auth_limiter.hit(f"k{i}", 5)
     assert len(auth_limiter._hits) <= 50

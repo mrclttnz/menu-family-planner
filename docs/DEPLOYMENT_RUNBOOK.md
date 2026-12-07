@@ -42,15 +42,18 @@ POSTGRES_PASSWORD=<your_secure_password>
 CORS_ORIGINS=http://localhost:8000,http://<SERVER_LOCAL_IP>:8000,https://menu.yourdomain.com
 TUNNEL_TOKEN=<optional_cloudflare_token>
 AUTH_RATE_LIMIT_PER_MINUTE=10
+# Per-account login throttle (ADR-0002): failed logins per email allowed in the window (seconds)
+AUTH_ACCOUNT_FAILED_LOGIN_LIMIT=10
+AUTH_ACCOUNT_WINDOW_SECONDS=900
 TRUSTED_PROXY_IPS=<cloudflared_container_IP>/32
 ```
 
 ### Login/registration rate limiting and client IP (SEC-F02)
-`POST /api/v1/auth/login` and `/register` are limited to `AUTH_RATE_LIMIT_PER_MINUTE` requests per minute per IP and per endpoint (`429` response with a `Retry-After` header). The state is kept in process memory: the image uses a single uvicorn worker; with multiple workers/replicas the limit would have to move to a shared store.
+`POST /api/v1/auth/login` and `/register` are limited to `AUTH_RATE_LIMIT_PER_MINUTE` requests per minute per IP and per endpoint (`429` response with a `Retry-After` header). The state is kept in process memory: the image uses a single uvicorn worker; with multiple workers/replicas the limit would have to move to a shared store. On top of it, login is throttled per account (#35, ADR-0002): after `AUTH_ACCOUNT_FAILED_LOGIN_LIMIT` (default 10) failed logins for one email within `AUTH_ACCOUNT_WINDOW_SECONDS` (default 900), that email gets `429` until the oldest failure leaves the window. Both are optional settings with safe defaults, passed to the container by the compose files; to let a household in sooner, restart the app (the state is in memory).
 
 - **Direct LAN access (port 8000)**: leave `TRUSTED_PROXY_IPS` empty or restricted to the proxy; the IP used is the connection's peer address.
 - **Behind Cloudflare Tunnel**: `cloudflared` reaches the app over the Docker network, so without configuration all users share the same IP (an attacker would lock everyone out). Set `TRUSTED_PROXY_IPS` to **the IP of the `cloudflared` container only, as a `/32`** (e.g. `172.18.0.3/32`; `docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' <cloudflared_container>`, ideally pinned with `ipv4_address` in the compose file so it does not change on restart). **Do not trust the whole subnet**: with Docker's NAT/userland proxy, LAN clients on port 8000 can appear with the bridge gateway IP, which is inside the subnet, and could spoof `CF-Connecting-IP` to bypass the limit. Only trusted peers get their `CF-Connecting-IP` and `X-Forwarded-For` headers honored.
-- If you use a separate production compose file (`docker-compose.prod.yml`, not versioned; the versioned template is `docker-compose.prod.yml.example`, which already leaves port 8000 unpublished and pins the tunnel IP), it must also pass `TRUSTED_PROXY_IPS` and `AUTH_RATE_LIMIT_PER_MINUTE` to the app, like `docker-compose.yml`.
+- If you use a separate production compose file (`docker-compose.prod.yml`, not versioned; the versioned template is `docker-compose.prod.yml.example`, which already leaves port 8000 unpublished and pins the tunnel IP), it must also pass `TRUSTED_PROXY_IPS`, `AUTH_RATE_LIMIT_PER_MINUTE`, `AUTH_ACCOUNT_FAILED_LOGIN_LIMIT` and `AUTH_ACCOUNT_WINDOW_SECONDS` to the app (the last two are optional: without them the defaults 10 and 900 apply), like `docker-compose.yml`.
 - All attempts are counted (including successful logins and requests with an invalid body). IPv6 addresses are grouped per /64; IPv4-mapped addresses are normalized to IPv4.
 - **If the tunnel is the only entry point**: do not publish port 8000 on the host. In `docker-compose.yml` remove `"8000:8000"` from the `ports` section of the `app` service (or use `expose: ["8000"]`; `docker-compose.prod.yml.example` already does this): `cloudflared` still reaches the app over the internal Docker network, and no LAN client can bypass the tunnel or appear with the gateway IP. If you do need direct LAN access, leave the port published and keep `TRUSTED_PROXY_IPS` restricted to the `/32` of `cloudflared` only.
 - Optional: add a WAF rate limiting rule on Cloudflare for `/api/v1/auth/*` as an upstream defense (it does not cover LAN access).
