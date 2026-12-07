@@ -35,6 +35,8 @@ import {
 
 interface TodayViewProps {
   slots: MealSlot[]
+  /** True while the selected day (outside the loaded week) is being fetched: no empty-day message yet. */
+  loadingDay?: boolean
   selectedDate: string // YYYY-MM-DD
   todayStr: string
   onSelectedDateChange: (date: string) => void
@@ -59,6 +61,7 @@ interface TodayViewProps {
 
 export const TodayView: React.FC<TodayViewProps> = ({
   slots,
+  loadingDay = false,
   selectedDate,
   todayStr,
   onSelectedDateChange,
@@ -153,6 +156,11 @@ export const TodayView: React.FC<TodayViewProps> = ({
     month: 'long',
   }).format(parseDate(selectedDate))
   const isToday = selectedDate === todayStr
+  const pickerLabel = new Intl.DateTimeFormat(currentLocale, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(parseDate(selectedDate))
 
   const shiftDay = (delta: number) => {
     const d = parseDate(selectedDate)
@@ -206,11 +214,13 @@ export const TodayView: React.FC<TodayViewProps> = ({
         <button
           type="button"
           onClick={() => setPickerOpen(true)}
-          aria-label={t('today.pick_date')}
+          aria-label={t('today.pick_date_current', { date: pickerLabel })}
+          aria-haspopup="dialog"
+          aria-expanded={pickerOpen}
           className="flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
         >
           <CalendarDays className="w-4 h-4" />
-          <span>{selectedDate}</span>
+          <span>{pickerLabel}</span>
         </button>
         <button
           type="button"
@@ -234,7 +244,11 @@ export const TodayView: React.FC<TodayViewProps> = ({
       )}
 
       {/* Meals Grid */}
-      {slots.length === 0 ? (
+      {loadingDay ? (
+        <div className="bg-white rounded-lg p-5 text-center border border-slate-200" role="status">
+          <p className="text-slate-500 text-xs">{t('common.loading')}</p>
+        </div>
+      ) : slots.length === 0 ? (
         <div className="bg-white rounded-lg p-5 text-center border border-slate-200">
           <p className="text-slate-500 text-xs">{isToday ? t('today.no_meals') : t('today.no_meals_day')}</p>
         </div>

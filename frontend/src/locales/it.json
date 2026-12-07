@@ -62,6 +62,7 @@
   },
   "today": {
     "pick_date": "Scegli una data",
+    "pick_date_current": "Scegli una data, selezionata {{date}}",
     "prev_day": "Giorno precedente",
     "next_day": "Giorno successivo",
     "go_today": "Oggi",

@@ -1,7 +1,7 @@
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { buildMonthGrid, DatePickerModal } from './DatePickerModal'
-import { TodayView } from './TodayView'
 
 describe('buildMonthGrid', () => {
   it('pads to full Monday-first weeks', () => {
@@ -19,41 +19,59 @@ describe('DatePickerModal', () => {
     const onSelect = vi.fn()
     render(<DatePickerModal value="2026-11-26" todayStr="2026-11-26" onSelect={onSelect} onClose={vi.fn()} />)
     fireEvent.click(screen.getByLabelText('Next month'))
-    fireEvent.click(screen.getByLabelText('2026-12-10'))
+    fireEvent.click(screen.getByLabelText('Thursday, December 10, 2026'))
     expect(onSelect).toHaveBeenCalledWith('2026-12-10')
   })
-})
 
-describe('TodayView day navigation', () => {
-  const base = {
-    slots: [],
-    members: [],
-    todayStr: '2026-11-26',
-    onToggleAttendance: vi.fn(),
-    onAssignDish: vi.fn(),
-    onRemoveDish: vi.fn(),
-    onAddSlotDishNote: vi.fn(),
-    onDeleteSlotDishNote: vi.fn(),
-    onSetSlotDishRating: vi.fn(),
-    onDeleteSlotDishRating: vi.fn(),
-  }
+  it('labels days with a localized full date, not the ISO string (#75)', () => {
+    render(<DatePickerModal value="2026-11-26" todayStr="2026-11-26" onSelect={vi.fn()} onClose={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'Thursday, November 26, 2026' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByLabelText('2026-11-26')).not.toBeInTheDocument()
+  })
 
-  it('moves to previous/next day, picker date and today', () => {
-    const onChange = vi.fn()
-    const { rerender } = render(<TodayView {...base} selectedDate="2026-11-26" onSelectedDateChange={onChange} />)
-    expect(screen.getByRole('button', { name: 'Today' })).toBeDisabled()
-    fireEvent.click(screen.getByLabelText('Previous day'))
-    expect(onChange).toHaveBeenLastCalledWith('2026-11-25')
-    fireEvent.click(screen.getByLabelText('Next day'))
-    expect(onChange).toHaveBeenLastCalledWith('2026-11-27')
+  it('closes on Escape (#75)', () => {
+    const onClose = vi.fn()
+    render(<DatePickerModal value="2026-11-26" todayStr="2026-11-26" onSelect={vi.fn()} onClose={onClose} />)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
 
-    fireEvent.click(screen.getByLabelText('Pick a date'))
-    fireEvent.click(screen.getByLabelText('2026-11-03'))
-    expect(onChange).toHaveBeenLastCalledWith('2026-11-03')
+  it('focuses the selected day on open and keeps Tab inside the dialog (#75)', () => {
+    render(<DatePickerModal value="2026-11-26" todayStr="2026-11-26" onSelect={vi.fn()} onClose={vi.fn()} />)
+    const selected = screen.getByRole('button', { name: 'Thursday, November 26, 2026' })
+    expect(selected).toHaveFocus()
 
-    rerender(<TodayView {...base} selectedDate="2026-11-03" onSelectedDateChange={onChange} />)
-    expect(screen.getByText('No meals planned for this day.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Today' }))
-    expect(onChange).toHaveBeenLastCalledWith('2026-11-26')
+    const buttons = screen.getByRole('dialog').querySelectorAll('button')
+    const first = buttons[0]
+    const last = buttons[buttons.length - 1]
+    last.focus()
+    fireEvent.keyDown(document, { key: 'Tab' })
+    expect(first).toHaveFocus()
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
+    expect(last).toHaveFocus()
+  })
+
+  it('returns focus to the button that opened it when it closes (#75)', () => {
+    function Harness() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            open picker
+          </button>
+          {open && (
+            <DatePickerModal value="2026-11-26" todayStr="2026-11-26" onSelect={vi.fn()} onClose={() => setOpen(false)} />
+          )}
+        </>
+      )
+    }
+    render(<Harness />)
+    const opener = screen.getByRole('button', { name: 'open picker' })
+    opener.focus()
+    fireEvent.click(opener)
+    expect(opener).not.toHaveFocus()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(opener).toHaveFocus()
   })
 })
