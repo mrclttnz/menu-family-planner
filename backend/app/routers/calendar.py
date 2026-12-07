@@ -427,10 +427,11 @@ def delete_note_from_slot_dish(
         MealSlotDishNote.id == note_id,
         MealSlotDishNote.meal_slot_dish_id == assignment.id
     ).first()
-    if note_obj:
-        db.delete(note_obj)
-        db.commit()
-        db.refresh(slot)
+    if not note_obj:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Note not found on this dish assignment.")
+    db.delete(note_obj)
+    db.commit()
+    db.refresh(slot)
 
     members = db.query(Member).filter(Member.household_id == current_household.id).all()
     return build_slot_response(slot, members, db)
@@ -505,10 +506,11 @@ def delete_slot_dish_rating(
         meal_slot_dish_id=assignment.id,
         member_id=member_id
     ).first()
-    if rating_obj:
-        db.delete(rating_obj)
-        db.commit()
-        db.refresh(slot)
+    if not rating_obj:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No rating from this member on this dish assignment.")
+    db.delete(rating_obj)
+    db.commit()
+    db.refresh(slot)
 
     members = db.query(Member).filter(Member.household_id == current_household.id).all()
     return build_slot_response(slot, members, db)
@@ -530,10 +532,11 @@ def remove_dish_from_slot(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Meal slot not found.")
 
     assignment = db.query(MealSlotDish).filter_by(meal_slot_id=slot.id, dish_id=dish_id).first()
-    if assignment:
-        db.delete(assignment)
-        db.commit()
-        db.refresh(slot)
+    if not assignment:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dish is not assigned to this meal slot.")
+    db.delete(assignment)
+    db.commit()
+    db.refresh(slot)
 
     members = db.query(Member).filter(Member.household_id == current_household.id).all()
     return build_slot_response(slot, members, db)

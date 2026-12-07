@@ -254,15 +254,24 @@ export function App() {
     }
   }
 
+  // Reload the visible calendar; failures are logged, never thrown (used after removals).
+  const refreshCalendarQuietly = async () => {
+    try {
+      setCalendarSlots(await api.getCalendar(startDate, endDate))
+    } catch (err) {
+      console.error('Failed to reload calendar:', err)
+    }
+  }
+
   // Remove Dish from Slot
   const handleRemoveDish = async (slotId: number, dishId: number) => {
     try {
       await api.removeDishFromSlot(slotId, dishId)
-      const updatedCalendar = await api.getCalendar(startDate, endDate)
-      setCalendarSlots(updatedCalendar)
     } catch (err) {
+      // A 404 means it was already gone (double click, stale view): refresh anyway to realign (#86).
       console.error('Failed to remove dish:', err)
     }
+    await refreshCalendarQuietly()
   }
 
   // Add Note to Slot Dish (J001)
@@ -280,11 +289,11 @@ export function App() {
   const handleDeleteSlotDishNote = async (slotId: number, dishId: number, noteId: number) => {
     try {
       await api.deleteSlotDishNote(slotId, dishId, noteId)
-      const updatedCalendar = await api.getCalendar(startDate, endDate)
-      setCalendarSlots(updatedCalendar)
     } catch (err) {
+      // A 404 means it was already gone (double click, stale view): refresh anyway to realign (#86).
       console.error('Failed to delete note:', err)
     }
+    await refreshCalendarQuietly()
   }
 
   // Set Meal Rating for a Dish in a Specific Slot (J002)
@@ -307,11 +316,11 @@ export function App() {
   const handleDeleteSlotDishRating = async (slotId: number, dishId: number, memberId: number) => {
     try {
       await api.deleteSlotDishRating(slotId, dishId, memberId)
-      const updatedCalendar = await api.getCalendar(startDate, endDate)
-      setCalendarSlots(updatedCalendar)
     } catch (err) {
+      // A 404 means it was already gone (double click, stale view): refresh anyway to realign (#86).
       console.error('Failed to delete meal rating:', err)
     }
+    await refreshCalendarQuietly()
   }
 
   // Add Custom Slot (e.g. Brunch, Merenda)
