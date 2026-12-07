@@ -138,8 +138,7 @@ menu-design-2/
 │   ├── docker-entrypoint.sh      # Container entrypoint: bootstrap/migrate, then uvicorn
 │   ├── tests/                    # Pytest test suite
 │   ├── requirements.txt          # Runtime Python dependencies (pinned ~=X.Y.Z)
-│   ├── requirements-dev.txt      # + test and lint tools (CI, local dev)
-│   └── Dockerfile                # Production non-root container
+│   └── requirements-dev.txt      # + test and lint tools (CI, local dev)
 │
 ├── frontend/
 │   ├── src/
@@ -162,9 +161,9 @@ menu-design-2/
 │   │   └── main.tsx
 │   ├── package.json
 │   ├── tailwind.config.js
-│   ├── vite.config.ts
-│   └── Dockerfile
+│   └── vite.config.ts
 │
+├── Dockerfile                    # Production non-root container (builds the SPA, installs requirements.txt only)
 ├── docker-compose.yml            # Local dev / prod orchestration
 └── docs/                         # Specifications & Bottega state
 ```

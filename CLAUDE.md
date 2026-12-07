@@ -23,7 +23,7 @@ Family meal-planning web app (dish catalog, per-member preferences, exception-ba
 | DB migrations | `cd backend && DATABASE_URL=<throwaway> .venv/bin/alembic upgrade head` / `alembic revision --autogenerate -m "..."` (never against a real DB; deploys use `python -m app.core.db_bootstrap`) |
 | Security scan | `bash scripts/security-scan.sh . forge` (vendored copy of the Bottega plugin scanner; refresh manually from the plugin when it changes) |
 | CI | `.github/workflows/ci.yml`: backend (ruff+pytest), backend-postgres (`pytest -m postgres` on a PostgreSQL 16 service, `REQUIRE_POSTGRES=1`), frontend (lint+typecheck+test+build), security (scanner, pip-audit, npm audit enforcing at high+) |
-| Dependency audit | `cd backend && pip-audit -r requirements.txt`; `cd frontend && npm audit` |
+| Dependency audit | `cd backend && pip-audit -r requirements.txt -r requirements-dev.txt` (CI audits both); `cd frontend && npm audit` |
 
 ## Conventions
 - Layout: `backend/app/{routers,schemas,models,services,core,api}`, `frontend/src/components`; details in `docs/ARCHITECTURE.md`. API prefix `/api/v1`.

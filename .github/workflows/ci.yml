@@ -101,7 +101,7 @@ jobs:
       - name: Bottega security scanner (secrets + static anti-patterns)
         run: bash scripts/security-scan.sh . forge
       - name: pip-audit
-        run: pip install pip-audit==2.10.1 && pip-audit -r backend/requirements.txt
+        run: pip install pip-audit==2.10.1 && pip-audit -r backend/requirements.txt -r backend/requirements-dev.txt
       - name: npm audit (high+)
         working-directory: frontend
         run: npm audit --audit-level=high
