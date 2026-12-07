@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, type SetStateAction } from 'react'
 import { api, getToken, clearToken } from './api'
 import {
   Household,
@@ -22,6 +22,7 @@ import { DishesView } from './components/DishesView'
 import { MembersView } from './components/MembersView'
 import { DefaultAttendanceView } from './components/DefaultAttendanceView'
 import { Loader2 } from 'lucide-react'
+import { useSelectedDaySlots } from './useSelectedDaySlots'
 
 export function App() {
   const [household, setHousehold] = useState<Household | null>(null)
@@ -37,6 +38,11 @@ export function App() {
   const [tags, setTags] = useState<Tag[]>([])
   const [dishes, setDishes] = useState<Dish[]>([])
   const [calendarSlots, setCalendarSlots] = useState<MealSlot[]>([])
+  // Bumped after every change to meal data, so "Today's Table" refetches a day outside the loaded week (#76).
+  // Loading another week does not bump it (that changes what is shown, not the data).
+  const [calendarVersion, setCalendarVersion] = useState(0)
+  // Counts sign-outs: part of the Today's Table cache scope, so no cached day survives a sign-out (#76).
+  const [signOuts, setSignOuts] = useState(0)
   const [defaultAttendance, setDefaultAttendance] = useState<DefaultAttendanceData | null>(null)
 
   // P005: Week start day preference (1=Lunedì, 6=Sabato, 0=Domenica, -1=Oggi)
@@ -75,24 +81,16 @@ export function App() {
 
   // "Today's Table" day navigation (#73): independent from the calendar range.
   const [selectedDate, setSelectedDate] = useState(todayStr)
-  const [outsideDay, setOutsideDay] = useState<{ date: string; slots: MealSlot[] } | null>(null)
-  const selectedInRange = selectedDate >= startDate && selectedDate <= endDate
-
-  // Day outside the loaded calendar range: fetch it separately. Re-runs whenever the
-  // calendar slots change, since every mutation handler refreshes them.
-  useEffect(() => {
-    if (!household || selectedInRange) return
-    let cancelled = false
-    api
-      .getCalendar(selectedDate, selectedDate)
-      .then((data) => {
-        if (!cancelled) setOutsideDay({ date: selectedDate, slots: data })
-      })
-      .catch((err) => console.error('Failed to load selected day:', err))
-    return () => {
-      cancelled = true
-    }
-  }, [household, selectedDate, selectedInRange, calendarSlots])
+  const fetchDay = useCallback((date: string) => api.getCalendar(date, date), [])
+  const selectedDaySlots = useSelectedDaySlots({
+    scope: household ? `${signOuts}:${household.id}` : null,
+    selectedDate,
+    startDate,
+    endDate,
+    calendarSlots,
+    calendarVersion,
+    fetchDay,
+  })
 
   // Initial load: verify auth
   useEffect(() => {
@@ -146,6 +144,18 @@ export function App() {
     }
   }, [household, startDate, endDate])
 
+  // Calendar refresh after a change to meal data: also invalidates the days cached outside the week (#76).
+  const applyCalendarSlots = (action: SetStateAction<MealSlot[]>) => {
+    setCalendarSlots(action)
+    setCalendarVersion((v) => v + 1)
+  }
+
+  // Full reload after dish changes made elsewhere (import, catalog edits): dish data shown in meals may change.
+  const refreshDomainData = useCallback(async () => {
+    await loadDomainData()
+    setCalendarVersion((v) => v + 1)
+  }, [loadDomainData])
+
   useEffect(() => {
     if (household) {
       loadDomainData()
@@ -170,6 +180,9 @@ export function App() {
   const handleLogout = () => {
     clearToken()
     setHousehold(null)
+    // Never show this household's week to the next one while its data loads (#76 review)
+    setCalendarSlots([])
+    setSignOuts((n) => n + 1)
   }
 
   // Attendance Toggle (Exception-based)
@@ -181,7 +194,7 @@ export function App() {
       await api.toggleAttendance(slotId, memberId, targetState)
       // Refresh calendar slots to re-evaluate real-time compatibility alerts!
       const updatedCalendar = await api.getCalendar(startDate, endDate)
-      setCalendarSlots(updatedCalendar)
+      applyCalendarSlots(updatedCalendar)
     } catch (err) {
       console.error('Failed to toggle attendance:', err)
     }
@@ -210,7 +223,7 @@ export function App() {
       if (changes.length > 0) {
         await Promise.all(changes)
         const updatedCalendar = await api.getCalendar(startDate, endDate)
-        setCalendarSlots(updatedCalendar)
+        applyCalendarSlots(updatedCalendar)
       }
     } catch (err) {
       console.error('Failed to update slot attendance:', err)
@@ -224,7 +237,7 @@ export function App() {
   const handleApplyDefaults = async () => {
     await api.applyDefaultAttendance(startDate, endDate)
     const updatedCalendar = await api.getCalendar(startDate, endDate)
-    setCalendarSlots(updatedCalendar)
+    applyCalendarSlots(updatedCalendar)
   }
 
   // Assign Dish to Slot (supports alternative dishes with assigned_member_ids)
@@ -236,7 +249,7 @@ export function App() {
     try {
       await api.assignDishToSlot(slotId, { dish_id: dishId, assigned_member_ids: assignedMemberIds })
       const updatedCalendar = await api.getCalendar(startDate, endDate)
-      setCalendarSlots(updatedCalendar)
+      applyCalendarSlots(updatedCalendar)
     } catch (err) {
       console.error('Failed to assign dish:', err)
     }
@@ -247,7 +260,7 @@ export function App() {
     try {
       await api.updateSlotDish(slotId, dishId, { assigned_member_ids: assignedMemberIds })
       const updatedCalendar = await api.getCalendar(startDate, endDate)
-      setCalendarSlots(updatedCalendar)
+      applyCalendarSlots(updatedCalendar)
     } catch (err) {
       console.error('Failed to update slot dish:', err)
       throw err
@@ -257,7 +270,7 @@ export function App() {
   // Reload the visible calendar; failures are logged, never thrown (used after removals).
   const refreshCalendarQuietly = async () => {
     try {
-      setCalendarSlots(await api.getCalendar(startDate, endDate))
+      applyCalendarSlots(await api.getCalendar(startDate, endDate))
     } catch (err) {
       console.error('Failed to reload calendar:', err)
     }
@@ -279,7 +292,7 @@ export function App() {
     try {
       await api.addSlotDishNote(slotId, dishId, note)
       const updatedCalendar = await api.getCalendar(startDate, endDate)
-      setCalendarSlots(updatedCalendar)
+      applyCalendarSlots(updatedCalendar)
     } catch (err) {
       console.error('Failed to add note:', err)
     }
@@ -306,7 +319,7 @@ export function App() {
     try {
       await api.setSlotDishRating(slotId, dishId, memberId, rating)
       const updatedCalendar = await api.getCalendar(startDate, endDate)
-      setCalendarSlots(updatedCalendar)
+      applyCalendarSlots(updatedCalendar)
     } catch (err) {
       console.error('Failed to set meal rating:', err)
     }
@@ -328,7 +341,7 @@ export function App() {
     try {
       await api.createCustomSlot({ date, meal_type_id: mealTypeId })
       const updatedCalendar = await api.getCalendar(startDate, endDate)
-      setCalendarSlots(updatedCalendar)
+      applyCalendarSlots(updatedCalendar)
     } catch (err) {
       console.error('Failed to create custom slot:', err)
     }
@@ -339,7 +352,7 @@ export function App() {
     try {
       await api.deleteSlot(slotId)
       const updatedCalendar = await api.getCalendar(startDate, endDate)
-      setCalendarSlots(updatedCalendar)
+      applyCalendarSlots(updatedCalendar)
     } catch (err) {
       console.error('Failed to delete slot:', err)
     }
@@ -354,7 +367,7 @@ export function App() {
       api.getTags(),
     ])
     setDishes(dishesData)
-    setCalendarSlots(calendarData)
+    applyCalendarSlots(calendarData)
     setTags(tagsData)
     return newDish
   }
@@ -364,7 +377,7 @@ export function App() {
     try {
       await api.deleteSlotsByMealType(mealTypeId, startDate, endDate)
       const updatedCalendar = await api.getCalendar(startDate, endDate)
-      setCalendarSlots(updatedCalendar)
+      applyCalendarSlots(updatedCalendar)
     } catch (err) {
       console.error('Failed to delete meal type slots:', err)
     }
@@ -374,7 +387,7 @@ export function App() {
   const handleUpdateSlotNotes = async (slotId: number, notes: string | null) => {
     try {
       const updatedSlot = await api.updateSlotNotes(slotId, notes)
-      setCalendarSlots((prev) => prev.map((s) => (s.id === slotId ? updatedSlot : s)))
+      applyCalendarSlots((prev) => prev.map((s) => (s.id === slotId ? updatedSlot : s)))
     } catch (err) {
       console.error('Failed to update slot notes:', err)
     }
@@ -389,7 +402,7 @@ export function App() {
       api.getTags(),
     ])
     setDishes(dishesData)
-    setCalendarSlots(calendarData)
+    applyCalendarSlots(calendarData)
     setTags(tagsData)
   }
 
@@ -402,7 +415,7 @@ export function App() {
       api.getTags(),
     ])
     setDishes(dishesData)
-    setCalendarSlots(calendarData)
+    applyCalendarSlots(calendarData)
     setTags(tagsData)
   }
 
@@ -414,7 +427,7 @@ export function App() {
       api.getCalendar(startDate, endDate),
     ])
     setDishes(dishesData)
-    setCalendarSlots(calendarData)
+    applyCalendarSlots(calendarData)
   }
 
   // Add Member
@@ -427,7 +440,7 @@ export function App() {
     ])
     setMembers(membersData)
     setDishes(dishesData)
-    setCalendarSlots(calendarData)
+    applyCalendarSlots(calendarData)
   }
 
   // Update Member (G001)
@@ -440,7 +453,7 @@ export function App() {
     ])
     setMembers(membersData)
     setDishes(dishesData)
-    setCalendarSlots(calendarData)
+    applyCalendarSlots(calendarData)
   }
 
   // Delete Member
@@ -453,7 +466,7 @@ export function App() {
     ])
     setMembers(membersData)
     setDishes(dishesData)
-    setCalendarSlots(calendarData)
+    applyCalendarSlots(calendarData)
   }
 
   if (loading) {
@@ -469,13 +482,6 @@ export function App() {
     return <AuthModal onSuccess={(h) => setHousehold(h)} />
   }
 
-  // Slots of the day shown in "Today's Table"
-  const selectedDaySlots = selectedInRange
-    ? calendarSlots.filter((s) => s.date === selectedDate)
-    : outsideDay?.date === selectedDate
-      ? outsideDay.slots
-      : []
-
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans print:min-h-0 print:h-full print:max-h-full print:overflow-hidden print:bg-white">
       <Navbar
@@ -488,7 +494,8 @@ export function App() {
       <main className="flex-1 max-w-full xl:max-w-[1550px] w-full min-w-0 mx-auto px-2 sm:px-3 pt-2 pb-6 sm:pb-4 print:p-0 print:m-0 print:max-w-none print:w-full print:h-full print:overflow-hidden">
         {activeTab === 'today' && (
           <TodayView
-            slots={selectedDaySlots}
+            slots={selectedDaySlots ?? []}
+            loadingDay={selectedDaySlots === null}
             selectedDate={selectedDate}
             todayStr={todayStr}
             onSelectedDateChange={setSelectedDate}
@@ -564,7 +571,7 @@ export function App() {
             onUpdateDish={handleUpdateDish}
             onDeleteDish={handleDeleteDish}
             onSetPreference={handleSetPreference}
-            onRefreshDishes={loadDomainData}
+            onRefreshDishes={refreshDomainData}
           />
         )}
 
