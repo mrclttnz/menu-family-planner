@@ -11,7 +11,7 @@ if [ ! -d "backend/.venv" ]; then
     echo "Creating virtual environment in backend/.venv..."
     python3 -m venv backend/.venv
     source backend/.venv/bin/activate
-    pip install -r backend/requirements.txt
+    pip install -r backend/requirements-dev.txt  # runtime + test/lint tools
 else
     source backend/.venv/bin/activate
 fi

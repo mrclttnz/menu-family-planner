@@ -69,7 +69,7 @@ Requirements: Python 3.14, Node 24.
 ```bash
 # Backend dependencies
 python3 -m venv backend/.venv
-backend/.venv/bin/pip install -r backend/requirements.txt
+backend/.venv/bin/pip install -r backend/requirements-dev.txt   # runtime + test/lint tools (the image installs requirements.txt only)
 
 # Frontend dependencies and build
 cd frontend && npm ci && npm run build && cd ..
