@@ -41,6 +41,8 @@ export function App() {
   // Bumped after every change to meal data, so "Today's Table" refetches a day outside the loaded week (#76).
   // Loading another week does not bump it (that changes what is shown, not the data).
   const [calendarVersion, setCalendarVersion] = useState(0)
+  // Counts sign-outs: part of the Today's Table cache scope, so no cached day survives a sign-out (#76).
+  const [signOuts, setSignOuts] = useState(0)
   const [defaultAttendance, setDefaultAttendance] = useState<DefaultAttendanceData | null>(null)
 
   // P005: Week start day preference (1=Lunedì, 6=Sabato, 0=Domenica, -1=Oggi)
@@ -81,7 +83,7 @@ export function App() {
   const [selectedDate, setSelectedDate] = useState(todayStr)
   const fetchDay = useCallback((date: string) => api.getCalendar(date, date), [])
   const selectedDaySlots = useSelectedDaySlots({
-    enabled: household !== null,
+    scope: household ? `${signOuts}:${household.id}` : null,
     selectedDate,
     startDate,
     endDate,
@@ -178,6 +180,9 @@ export function App() {
   const handleLogout = () => {
     clearToken()
     setHousehold(null)
+    // Never show this household's week to the next one while its data loads (#76 review)
+    setCalendarSlots([])
+    setSignOuts((n) => n + 1)
   }
 
   // Attendance Toggle (Exception-based)

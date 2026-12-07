@@ -13,10 +13,10 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-type Props = { selectedDate: string; calendarVersion: number; calendarSlots: MealSlot[]; enabled: boolean }
+type Props = { selectedDate: string; calendarVersion: number; calendarSlots: MealSlot[]; scope: string | null }
 
 function setup(fetchDay: (d: string) => Promise<MealSlot[]>, initial: Partial<Props> = {}) {
-  const props: Props = { selectedDate: '2026-11-26', calendarVersion: 0, calendarSlots: [], enabled: true, ...initial }
+  const props: Props = { selectedDate: '2026-11-26', calendarVersion: 0, calendarSlots: [], scope: '0:1', ...initial }
   return renderHook((p: Props) => useSelectedDaySlots({ ...WEEK, ...p, fetchDay }), { initialProps: props })
 }
 
@@ -30,7 +30,7 @@ describe('useSelectedDaySlots', () => {
 
   it('fetches nothing while disabled (signed out)', () => {
     const fetchDay = vi.fn()
-    const { result } = setup(fetchDay, { selectedDate: '2026-12-10', enabled: false })
+    const { result } = setup(fetchDay, { selectedDate: '2026-12-10', scope: null })
     expect(result.current).toBeNull()
     expect(fetchDay).not.toHaveBeenCalled()
   })
@@ -49,7 +49,7 @@ describe('useSelectedDaySlots', () => {
     const { result, rerender } = setup(fetchDay, { selectedDate: '2026-12-10' })
     await waitFor(() => expect(result.current).not.toBeNull())
     // Initial load of the week assigns a new array: before #76 this alone triggered a second request.
-    rerender({ selectedDate: '2026-12-10', calendarVersion: 0, calendarSlots: [slot(1, '2026-11-26')], enabled: true })
+    rerender({ selectedDate: '2026-12-10', calendarVersion: 0, calendarSlots: [slot(1, '2026-11-26')], scope: '0:1' })
     expect(fetchDay).toHaveBeenCalledTimes(1)
   })
 
@@ -58,11 +58,11 @@ describe('useSelectedDaySlots', () => {
     const { result, rerender } = setup(fetchDay, { selectedDate: '2026-12-10' })
     await waitFor(() => expect(result.current).toEqual([slot(10, '2026-12-10')]))
 
-    rerender({ selectedDate: '2026-12-11', calendarVersion: 0, calendarSlots: [], enabled: true })
+    rerender({ selectedDate: '2026-12-11', calendarVersion: 0, calendarSlots: [], scope: '0:1' })
     expect(result.current).toBeNull() // loading, not the previous day's slots
     await waitFor(() => expect(result.current).toEqual([slot(11, '2026-12-11')]))
 
-    rerender({ selectedDate: '2026-12-10', calendarVersion: 0, calendarSlots: [], enabled: true })
+    rerender({ selectedDate: '2026-12-10', calendarVersion: 0, calendarSlots: [], scope: '0:1' })
     expect(result.current).toEqual([slot(10, '2026-12-10')])
     expect(fetchDay).toHaveBeenCalledTimes(2)
   })
@@ -73,7 +73,7 @@ describe('useSelectedDaySlots', () => {
     const { result, rerender } = setup(fetchDay, { selectedDate: '2026-12-10' })
     await waitFor(() => expect(result.current).toEqual([slot(1, '2026-12-10')]))
 
-    rerender({ selectedDate: '2026-12-10', calendarVersion: 1, calendarSlots: [], enabled: true })
+    rerender({ selectedDate: '2026-12-10', calendarVersion: 1, calendarSlots: [], scope: '0:1' })
     expect(result.current).toBeNull()
     await waitFor(() => expect(result.current).toEqual([slot(2, '2026-12-10')]))
     expect(fetchDay).toHaveBeenCalledTimes(2)
@@ -83,13 +83,13 @@ describe('useSelectedDaySlots', () => {
     const slow = deferred<MealSlot[]>()
     const fetchDay = vi.fn((d: string) => (d === '2026-12-10' ? slow.promise : Promise.resolve([slot(11, d)])))
     const { result, rerender } = setup(fetchDay, { selectedDate: '2026-12-10' })
-    rerender({ selectedDate: '2026-12-11', calendarVersion: 0, calendarSlots: [], enabled: true })
+    rerender({ selectedDate: '2026-12-11', calendarVersion: 0, calendarSlots: [], scope: '0:1' })
     await waitFor(() => expect(result.current).toEqual([slot(11, '2026-12-11')]))
 
     await act(async () => slow.resolve([slot(10, '2026-12-10')]))
     expect(result.current).toEqual([slot(11, '2026-12-11')])
     // ...but it was cached: going back shows it with no new request.
-    rerender({ selectedDate: '2026-12-10', calendarVersion: 0, calendarSlots: [], enabled: true })
+    rerender({ selectedDate: '2026-12-10', calendarVersion: 0, calendarSlots: [], scope: '0:1' })
     expect(result.current).toEqual([slot(10, '2026-12-10')])
     expect(fetchDay).toHaveBeenCalledTimes(2)
   })
@@ -100,15 +100,63 @@ describe('useSelectedDaySlots', () => {
     const { result, rerender } = setup(fetchDay, { selectedDate: day(1) })
     await waitFor(() => expect(result.current).not.toBeNull())
     for (let i = 2; i <= OUTSIDE_DAY_CACHE_SIZE + 1; i++) {
-      rerender({ selectedDate: day(i), calendarVersion: 0, calendarSlots: [], enabled: true })
+      rerender({ selectedDate: day(i), calendarVersion: 0, calendarSlots: [], scope: '0:1' })
       await waitFor(() => expect(result.current).not.toBeNull())
     }
     expect(fetchDay).toHaveBeenCalledTimes(OUTSIDE_DAY_CACHE_SIZE + 1)
-    rerender({ selectedDate: day(2), calendarVersion: 0, calendarSlots: [], enabled: true })
+    rerender({ selectedDate: day(2), calendarVersion: 0, calendarSlots: [], scope: '0:1' })
     expect(result.current).not.toBeNull() // still cached
-    rerender({ selectedDate: day(1), calendarVersion: 0, calendarSlots: [], enabled: true })
+    rerender({ selectedDate: day(1), calendarVersion: 0, calendarSlots: [], scope: '0:1' })
     expect(result.current).toBeNull() // evicted: fetched again
     await waitFor(() => expect(result.current).not.toBeNull())
     expect(fetchDay).toHaveBeenCalledTimes(OUTSIDE_DAY_CACHE_SIZE + 2)
+  })
+
+  it('drops every cached day when the scope changes: no data across sign-out and sign-in (#76 review)', async () => {
+    const fetchDay = vi.fn((d: string) => Promise.resolve([slot(fetchDay.mock.calls.length, d)]))
+    const props = { selectedDate: '2026-12-10', calendarVersion: 0, calendarSlots: [] }
+    const { result, rerender } = setup(fetchDay, { ...props, scope: '0:1' })
+    await waitFor(() => expect(result.current).toEqual([slot(1, '2026-12-10')]))
+
+    rerender({ ...props, scope: null }) // signed out
+    expect(result.current).toBeNull()
+    rerender({ ...props, scope: '1:2' }) // another household signs in, same day and version
+    expect(result.current).toBeNull() // never household 1's slots
+    await waitFor(() => expect(result.current).toEqual([slot(2, '2026-12-10')]))
+    expect(fetchDay).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows a day whose fetch failed as empty, and retries at the next version', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const fetchDay = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue([slot(5, '2026-12-10')])
+    const { result, rerender } = setup(fetchDay, { selectedDate: '2026-12-10' })
+    await waitFor(() => expect(result.current).toEqual([]))
+    expect(fetchDay).toHaveBeenCalledTimes(1)
+
+    rerender({ selectedDate: '2026-12-10', calendarVersion: 1, calendarSlots: [], scope: '0:1' })
+    await waitFor(() => expect(result.current).toEqual([slot(5, '2026-12-10')]))
+    expect(fetchDay).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the newer answer when an older request for the same day finishes last', async () => {
+    const old = deferred<MealSlot[]>()
+    const fetchDay = vi.fn().mockReturnValueOnce(old.promise).mockResolvedValueOnce([slot(2, '2026-12-10')])
+    const { result, rerender } = setup(fetchDay, { selectedDate: '2026-12-10' })
+    rerender({ selectedDate: '2026-12-10', calendarVersion: 1, calendarSlots: [], scope: '0:1' })
+    await waitFor(() => expect(result.current).toEqual([slot(2, '2026-12-10')]))
+
+    await act(async () => old.resolve([slot(1, '2026-12-10')]))
+    expect(result.current).toEqual([slot(2, '2026-12-10')])
+    expect(fetchDay).toHaveBeenCalledTimes(2)
+  })
+
+  it('sends one request per day and version even when effects run twice (StrictMode)', async () => {
+    const fetchDay = vi.fn().mockResolvedValue([slot(9, '2026-12-10')])
+    const { result } = renderHook(
+      () => useSelectedDaySlots({ ...WEEK, selectedDate: '2026-12-10', calendarVersion: 0, calendarSlots: [], scope: '0:1', fetchDay }),
+      { reactStrictMode: true }
+    )
+    await waitFor(() => expect(result.current).toEqual([slot(9, '2026-12-10')]))
+    expect(fetchDay).toHaveBeenCalledTimes(1)
   })
 })

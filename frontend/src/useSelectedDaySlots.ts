@@ -9,9 +9,23 @@ interface CachedDay {
   version: number
 }
 
+/** Cache of one signed-in household: data of another household (or of a previous sign-in) is never shown. */
+interface DayCache {
+  scope: string | null
+  days: ReadonlyMap<string, CachedDay>
+  /** Days whose last fetch failed, with the version it was for: shown as empty until a retry succeeds. */
+  failed: ReadonlyMap<string, number>
+}
+
+const EMPTY_DAYS: ReadonlyMap<string, CachedDay> = new Map()
+const EMPTY_FAILED: ReadonlyMap<string, number> = new Map()
+
 interface Options {
-  /** False until the user is signed in: nothing is fetched. */
-  enabled: boolean
+  /**
+   * Identity of the signed-in session (e.g. the household id), `null` when signed out: nothing is fetched,
+   * and changing it drops every cached day (#76, no data across sign-out / sign-in).
+   */
+  scope: string | null
   selectedDate: string // YYYY-MM-DD
   startDate: string
   endDate: string
@@ -30,11 +44,13 @@ interface Options {
  * Inside the loaded week they come from `calendarSlots`. Outside it the day is fetched on its own and cached
  * per date: going back to a day already seen shows it at once with no request, unless meal data changed since
  * (`calendarVersion`). While a day has no up-to-date data the result is `null` (loading), never another day's
- * slots or stale ones. A late answer for a day that is no longer selected is cached but not shown.
- * An answer fetched before a version bump is stored with its old version, so it is treated as stale.
+ * slots or stale ones. A late answer for a day that is no longer selected is cached but not shown; an answer
+ * older than the cached one is dropped. A failed fetch shows the day as empty (retried when meal data changes,
+ * i.e. on the next version, or after a reload). One request at a time per day and version (StrictMode runs
+ * effects twice in dev).
  */
 export function useSelectedDaySlots({
-  enabled,
+  scope,
   selectedDate,
   startDate,
   endDate,
@@ -43,34 +59,55 @@ export function useSelectedDaySlots({
   fetchDay,
 }: Options): MealSlot[] | null {
   const inRange = selectedDate >= startDate && selectedDate <= endDate
-  const [cache, setCache] = useState<ReadonlyMap<string, CachedDay>>(() => new Map())
+  const [cache, setCache] = useState<DayCache>({ scope, days: EMPTY_DAYS, failed: EMPTY_FAILED })
   const fetchRef = useRef(fetchDay)
+  const inFlight = useRef(new Set<string>())
   useEffect(() => {
     fetchRef.current = fetchDay
   }, [fetchDay])
 
-  const cached = cache.get(selectedDate)
+  const sameScope = cache.scope === scope
+  const days = sameScope ? cache.days : EMPTY_DAYS
+  const cached = days.get(selectedDate)
   const fresh = cached !== undefined && cached.version === calendarVersion
+  const failed = sameScope && cache.failed.get(selectedDate) === calendarVersion
 
   useEffect(() => {
-    if (!enabled || inRange || fresh) return
+    if (scope === null || inRange || fresh || failed) return
     const version = calendarVersion
+    const key = `${scope}|${selectedDate}|${version}`
+    if (inFlight.current.has(key)) return
+    inFlight.current.add(key)
+
+    // Writes go to the cache of the scope the request was made for; another scope starts from scratch.
+    const update = (change: (c: DayCache) => DayCache) =>
+      setCache((prev) =>
+        change(prev.scope === scope ? prev : { scope, days: EMPTY_DAYS, failed: EMPTY_FAILED })
+      )
+
     fetchRef
       .current(selectedDate)
       .then((slots) => {
-        // Cached even if the user has moved on (an answer for another day is never shown: the cache is keyed
-        // by date), so going back to this day needs no new request.
-        setCache((prev) => {
-          const days = new Map(prev)
-          days.delete(selectedDate)
-          days.set(selectedDate, { slots, version })
-          while (days.size > OUTSIDE_DAY_CACHE_SIZE) days.delete(days.keys().next().value as string)
-          return days
+        update((c) => {
+          const current = c.days.get(selectedDate)
+          if (current && current.version > version) return c // a newer answer is already there
+          const next = new Map(c.days)
+          next.delete(selectedDate)
+          next.set(selectedDate, { slots, version })
+          while (next.size > OUTSIDE_DAY_CACHE_SIZE) next.delete(next.keys().next().value as string)
+          const failedDays = new Map(c.failed)
+          failedDays.delete(selectedDate)
+          return { ...c, days: next, failed: failedDays }
         })
       })
-      .catch((err) => console.error('Failed to load selected day:', err))
-  }, [enabled, inRange, fresh, selectedDate, calendarVersion])
+      .catch((err) => {
+        console.error('Failed to load selected day:', err)
+        update((c) => ({ ...c, failed: new Map(c.failed).set(selectedDate, version) }))
+      })
+      .finally(() => inFlight.current.delete(key))
+  }, [scope, inRange, fresh, failed, selectedDate, calendarVersion])
 
   if (inRange) return calendarSlots.filter((s) => s.date === selectedDate)
-  return fresh ? cached.slots : null
+  if (fresh) return cached.slots
+  return failed ? [] : null
 }
