@@ -163,8 +163,8 @@ Verified: no DB URL or credentials in `alembic.ini`, logs or error messages (`en
 | S34-1 | MEDIUM | The legacy fix-up that merges/deletes duplicate dishes ran automatically at the first boot | **Remediated**: refuses to run unless `ALLOW_LEGACY_DEDUP=true` is set (test added); runbook requires a backup immediately before |
 | S34-2 | LOW | Runbook suggested `alembic downgrade -1`, which at baseline drops every table | **Remediated**: runbook forbids downgrading past `0001` on real data |
 | S34-3 | LOW | Bootstrap engine has no SQLite `foreign_keys` pragma: dedupe leaves orphan `dish_tags` (dev only) | **Remediated** (S54, #64): the SQLite fix-ups run with `foreign_keys=ON` and the duplicates' tags and courses are merged into the kept dish |
-| S34-4 | LOW | `alembic>=1.13.0` unpinned, no lockfile; test dependencies in the production requirements | Open: issue #65 |
-| S34-5 | LOW | Postgres path verified by hand, not in CI | Open: issue #60 |
+| S34-4 | LOW | `alembic>=1.13.0` unpinned, no lockfile; test dependencies in the production requirements | **Remediated** (S55, #65): direct dependencies pinned to their patch series (`~=X.Y.Z`), test tools moved to `requirements-dev.txt` (the image no longer ships `pytest`/`httpx`); transitive dependencies are not locked (accepted, `pip-audit` in CI) |
+| S34-5 | LOW | Postgres path verified by hand, not in CI | **Remediated** (S52, #60): CI job `backend-postgres` |
 
 Release prerequisite `RP-02` (backup, then first start of the Alembic-enabled image on the QNAP) was completed and verified by the user on 2026-11-22.
 
