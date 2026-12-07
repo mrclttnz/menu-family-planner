@@ -1,8 +1,9 @@
-"""In-memory sliding-window rate limiting for authentication endpoints (SEC-F02).
+"""In-memory sliding-window rate limiting for authentication endpoints (SEC-F02, #35).
 
 State is per process: the production image runs a single uvicorn worker. If the
 app is ever scaled to several workers/replicas, move the store to a shared backend.
 """
+import hashlib
 import ipaddress
 import math
 import threading
@@ -19,8 +20,9 @@ _MAX_TRACKED_KEYS = 10_000
 
 
 class SlidingWindowLimiter:
-    def __init__(self, window_seconds: int = WINDOW_SECONDS) -> None:
+    def __init__(self, window_seconds: int = WINDOW_SECONDS, max_keys: int = _MAX_TRACKED_KEYS) -> None:
         self.window = window_seconds
+        self.max_keys = max_keys
         # Ordered by last hit (oldest first) so the size cap can evict in O(1).
         self._hits: "OrderedDict[str, Deque[float]]" = OrderedDict()
         self._lock = threading.Lock()
@@ -36,7 +38,7 @@ class SlidingWindowLimiter:
             if q is None:
                 q = self._hits[key] = deque()
                 # Hard cap: evict the least recently used key (O(1)); expired keys age out first.
-                while len(self._hits) > _MAX_TRACKED_KEYS:
+                while len(self._hits) > self.max_keys:
                     self._hits.popitem(last=False)
             while q and now - q[0] >= self.window:
                 q.popleft()
@@ -46,12 +48,85 @@ class SlidingWindowLimiter:
             self._hits.move_to_end(key)
             return None
 
+    def retry_after(self, key: str, limit: int) -> Optional[int]:
+        """Check only (records nothing). Returns None if below the limit, else seconds until retry."""
+        now = self._now()
+        with self._lock:
+            q = self._hits.get(key)
+            if q is None:
+                return None
+            while q and now - q[0] >= self.window:
+                q.popleft()
+            if not q:
+                del self._hits[key]
+                return None
+            if len(q) >= limit:
+                return max(1, math.ceil(self.window - (now - q[0])))
+            return None
+
+    def record(self, key: str) -> None:
+        """Record one event (e.g. a failed login) without checking the limit."""
+        now = self._now()
+        with self._lock:
+            q = self._hits.get(key)
+            if q is None:
+                q = self._hits[key] = deque()
+                while len(self._hits) > self.max_keys:
+                    self._hits.popitem(last=False)
+            while q and now - q[0] >= self.window:
+                q.popleft()
+            q.append(now)
+            self._hits.move_to_end(key)
+
+    def clear(self, key: str) -> None:
+        with self._lock:
+            self._hits.pop(key, None)
+
     def reset(self) -> None:
         with self._lock:
             self._hits.clear()
 
 
 auth_limiter = SlidingWindowLimiter()
+
+# Failed logins per account (#35). Keys are digests of the normalized email (fixed size, no raw
+# emails kept in memory). The larger cap makes evicting a victim's counter by spraying random
+# emails expensive: it needs more than this many distinct failed logins inside the window,
+# each one still subject to the per-IP limit (residual risk accepted in ADR-0002).
+_MAX_TRACKED_ACCOUNTS = 50_000
+account_limiter = SlidingWindowLimiter(window_seconds=settings.AUTH_ACCOUNT_WINDOW_SECONDS,
+                                       max_keys=_MAX_TRACKED_ACCOUNTS)
+
+
+def account_key(email: str) -> str:
+    """Same normalization as the login lookup; unknown emails get a bucket too (no enumeration oracle)."""
+    return hashlib.sha256(email.lower().strip().encode("utf-8")).hexdigest()
+
+
+def _too_many(retry_after: int) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail="Too many requests. Please try again later.",
+        headers={"Retry-After": str(retry_after)},
+    )
+
+
+def check_account_login_allowed(email: str) -> None:
+    """Raise 429 if this account has too many recent failed logins. Records nothing."""
+    if not settings.AUTH_RATE_LIMIT_ENABLED:
+        return
+    retry_after = account_limiter.retry_after(account_key(email), settings.AUTH_ACCOUNT_FAILED_LOGIN_LIMIT)
+    if retry_after is not None:
+        raise _too_many(retry_after)
+
+
+def record_failed_login(email: str) -> None:
+    if settings.AUTH_RATE_LIMIT_ENABLED:
+        account_limiter.record(account_key(email))
+
+
+def clear_failed_logins(email: str) -> None:
+    account_limiter.clear(account_key(email))
 
 
 def _parse_networks(raw: str) -> List[ipaddress._BaseNetwork]:
@@ -121,11 +196,7 @@ def _enforce(scope: str, request: Request) -> None:
     ip = resolve_client_ip(peer, request.headers, settings.TRUSTED_PROXY_IPS)
     retry_after = auth_limiter.hit(f"{scope}:{limiter_key(ip)}", settings.AUTH_RATE_LIMIT_PER_MINUTE)
     if retry_after is not None:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many requests. Please try again later.",
-            headers={"Retry-After": str(retry_after)},
-        )
+        raise _too_many(retry_after)
 
 
 def rate_limit_login(request: Request) -> None:
