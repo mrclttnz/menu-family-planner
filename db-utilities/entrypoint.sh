@@ -16,6 +16,9 @@ BACKUP_DIR="${BACKUP_DIR:-/backups}"
 TZ="${TZ:-Europe/Rome}"
 export TZ BACKUP_DIR
 
+# BACKUP_DIR is the path INSIDE the container (always /backups with the compose files); the host folder is
+# the BACKUP_DIR of .env.production, mounted on it.
+
 # Time: strict HH:MM, 24h.
 case "$BACKUP_TIME" in
   [01][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) ;;
@@ -52,21 +55,69 @@ next_run_epoch() {
   echo "$target"
 }
 
-trap 'log "Stopping"; exit 0' TERM INT
+# Short sleep (not one long one): robust to clock changes and quick to stop.
+nap() {
+  sleep "$1" &
+  wait $! || true
+}
+
+# Runs one backup in the background and keeps the heartbeat fresh until it ends, so a dump longer than
+# the healthcheck's 5 minutes does not turn the container unhealthy (#83). A failed run is logged and
+# flagged by the healthcheck, never fatal.
+# Returns non-zero when the backup failed.
+backup_pid=""
+run_backup() {
+  /usr/local/bin/backup-now &
+  backup_pid=$!
+  while kill -0 "$backup_pid" 2>/dev/null; do
+    : > /tmp/alive
+    nap 5
+  done
+  status=0
+  wait "$backup_pid" || status=$?
+  backup_pid=""
+  [ "$status" -eq 0 ] || log "$1 backup FAILED (see above)"
+  return "$status"
+}
+
+# On stop, end a running backup first (pg_dump, then backup-now: its trap removes the partial file).
+stop() {
+  log "Stopping"
+  if [ -n "$backup_pid" ]; then
+    pkill -TERM -P "$backup_pid" 2>/dev/null || true
+    kill -TERM "$backup_pid" 2>/dev/null || true
+    wait "$backup_pid" 2>/dev/null || true
+  fi
+  exit 0
+}
+trap stop TERM INT
 
 log "Started. Daily backup at $BACKUP_TIME ($TZ), retention ${BACKUP_RETENTION_DAYS:-90} days, folder $BACKUP_DIR"
+: > /tmp/alive
+
+# Catch-up (#83): if the container was down at BACKUP_TIME (e.g. NAS rebooting at 03:00), that day's backup
+# was skipped. Run one now when the last successful backup is missing or older than 24 hours.
+# A failed catch-up (e.g. the database still starting) is retried after 30 minutes, unless the daily run
+# comes first.
+CATCHUP_RETRY_SECONDS=1800
+last="$BACKUP_DIR/.last_success"
 next="$(next_run_epoch)"
+if [ ! -e "$last" ] || [ $(( $(date +%s) - $(stat -c %Y "$last") )) -gt 86400 ]; then
+  log "No successful backup in the last 24 hours: running one now"
+  if ! run_backup "Catch-up"; then
+    retry=$(( $(date +%s) + CATCHUP_RETRY_SECONDS ))
+    [ "$retry" -ge "$next" ] || next="$retry"
+  fi
+fi
+
 log "Next backup: $(date -d "@$next" '+%Y-%m-%d %H:%M:%S')"
 
 while :; do
   : > /tmp/alive   # heartbeat for the healthcheck
   if [ "$(date +%s)" -ge "$next" ]; then
-    # A failed run is logged and flagged by the healthcheck, never fatal.
-    /usr/local/bin/backup-now || log "Scheduled backup FAILED (see above)"
+    run_backup "Scheduled" || true
     next="$(next_run_epoch)"
     log "Next backup: $(date -d "@$next" '+%Y-%m-%d %H:%M:%S')"
   fi
-  # Short sleeps (not one long one): robust to clock changes and quick to stop.
-  sleep 30 &
-  wait $! || true
+  nap 30
 done

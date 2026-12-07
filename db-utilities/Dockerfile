@@ -6,6 +6,7 @@
 # dump a server newer than itself, so keep this tag in sync with the compose
 # `postgres` service.
 # ==============================================================================
+# By tag, not digest (#83): a rebuild picks up 16.x patch releases and Alpine security fixes.
 FROM postgres:16-alpine
 
 # tzdata: schedules run in BACKUP_TZ, not in UTC.

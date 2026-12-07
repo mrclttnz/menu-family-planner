@@ -105,3 +105,23 @@ jobs:
       - name: npm audit (high+)
         working-directory: frontend
         run: npm audit --audit-level=high
+
+  containers:
+    name: Containers (shellcheck + docker build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # shellcheck is preinstalled on the GitHub Ubuntu runners; the db-utilities scripts run in BusyBox ash.
+      - name: shellcheck (db-utilities, POSIX sh)
+        run: shellcheck --version && shellcheck -s sh db-utilities/entrypoint.sh db-utilities/bin/*.sh
+      - name: docker build db-utilities
+        run: docker build --pull -t menu-design-db-utilities:ci db-utilities
+      - name: docker build app
+        run: docker build --pull -t menu-design-app:ci .
+      - name: app image ships no test tools
+        run: |
+          docker run --rm --entrypoint python menu-design-app:ci -c "
+          import importlib.util as u, sys
+          extra = [m for m in ('pytest', 'httpx', 'pytest_asyncio') if u.find_spec(m)]
+          sys.exit(f'test tools in the image: {extra}' if extra else 0)"
