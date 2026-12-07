@@ -6,16 +6,21 @@ import jwt
 
 from app.core.config import settings
 
+# bcrypt work factor. Deliberately not a setting: production always hashes at this cost. Only the
+# test suite lowers `BCRYPT_ROUNDS` (tests/conftest.py, #61) to keep it fast.
+PRODUCTION_BCRYPT_ROUNDS = 12
+BCRYPT_ROUNDS = PRODUCTION_BCRYPT_ROUNDS
+
 
 def hash_password(plain_password: str) -> str:
     pwd_bytes = plain_password.encode("utf-8")
-    salt = bcrypt.gensalt(rounds=12)
+    salt = bcrypt.gensalt(rounds=BCRYPT_ROUNDS)
     return bcrypt.hashpw(pwd_bytes, salt).decode("utf-8")
 
 
-# Valid bcrypt hash (cost 12) of a random secret, used to equalize login timing when the
-# account does not exist, so response time does not reveal which emails are registered.
-_DUMMY_HASH = bcrypt.hashpw(b"dummy-password-for-timing-equalization", bcrypt.gensalt(rounds=12)).decode("utf-8")
+# Valid bcrypt hash (same cost as real hashes) of a random secret, used to equalize login timing when
+# the account does not exist, so response time does not reveal which emails are registered.
+_DUMMY_HASH = hash_password("dummy-password-for-timing-equalization")
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:

@@ -209,3 +209,31 @@ def test_token_of_deleted_household_stops_working(client, auth_headers, db_sessi
     db_session.query(Household).filter(Household.id == household_id).delete()
     db_session.commit()
     assert client.get(ME_URL, headers=auth_headers).status_code == 401
+
+
+# --- bcrypt cost (#61) ----------------------------------------------------------------------------------
+
+def test_production_bcrypt_cost_is_12_outside_the_test_suite(tmp_path):
+    """conftest lowers BCRYPT_ROUNDS for speed: prove a plain import (as in production) still hashes at 12,
+    for real hashes and for the login timing-equalization dummy."""
+    import os
+    import subprocess
+    import sys
+
+    code = (
+        "from app.core import security as s; "
+        "print(s.PRODUCTION_BCRYPT_ROUNDS, s.BCRYPT_ROUNDS, s.hash_password('x')[:7], s._DUMMY_HASH[:7])"
+    )
+    env = {**os.environ, "DATABASE_URL": f"sqlite:///{tmp_path / 'unused.db'}"}
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                         cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), env=env).stdout.split()
+    assert out == ["12", "12", "$2b$12$", "$2b$12$"]
+
+
+def test_suite_hashes_at_reduced_cost_and_dummy_matches():
+    from app.core import security
+    from app.routers import auth as auth_router
+
+    assert security.BCRYPT_ROUNDS == 4
+    assert security.hash_password("x").startswith("$2b$04$")
+    assert auth_router._DUMMY_HASH is security._DUMMY_HASH and security._DUMMY_HASH.startswith("$2b$04$")
