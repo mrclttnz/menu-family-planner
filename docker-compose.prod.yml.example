@@ -136,8 +136,10 @@ services:
     environment:
       - PGHOST=postgres
       - PGDATABASE=${POSTGRES_DB:-menu_design}
-      - PGUSER=${POSTGRES_USER:-menu_user}
-      - PGPASSWORD=${POSTGRES_PASSWORD:?Database password required in .env.production}
+      # Read-only role (issue #71), created once with scripts/create_backup_role.sh:
+      # never the application credentials.
+      - PGUSER=${BACKUP_DB_USER:-menu_backup}
+      - PGPASSWORD=${BACKUP_DB_PASSWORD:?BACKUP_DB_PASSWORD required in .env.production (read-only backup role, see scripts/create_backup_role.sh)}
       - TZ=${BACKUP_TZ:-Europe/Rome}
       - BACKUP_TIME=${BACKUP_TIME:-03:00}
       - BACKUP_RETENTION_DAYS=${BACKUP_RETENTION_DAYS:-90}

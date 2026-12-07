@@ -101,6 +101,7 @@ Log in to the QNAP via SSH (or use QNAP File Station):
 3. Copy the required files to the QNAP:
    - `docker-compose.prod.yml.example` (to be renamed `docker-compose.prod.yml`; the real file is ignored by git)
    - `.env.production.example` (to be renamed `.env.production`)
+   - `scripts/create_backup_role.sh` (creates the read-only backup role, see the backup test in Phase 5)
 
    *You can transfer them via SCP, SFTP, or by creating them directly on the QNAP with a text editor (`nano` / `vi`).*
 
@@ -159,6 +160,8 @@ BACKUP_DIR=/share/Container/menu-design/db_backup   # host folder, owned by 1000
 BACKUP_TIME=03:00                                   # daily, HH:MM (24h) in BACKUP_TZ
 BACKUP_TZ=Europe/Rome
 BACKUP_RETENTION_DAYS=90                            # older dumps are deleted after a successful backup
+BACKUP_DB_USER=menu_backup                          # read-only role, created with scripts/create_backup_role.sh
+BACKUP_DB_PASSWORD=<openssl rand -hex 24>           # its own password, never POSTGRES_PASSWORD
 ```
 
 ---
@@ -246,7 +249,11 @@ In the **Cloudflare Zero Trust** dashboard:
    - User: `menu_user`
    - Password: `<POSTGRES_PASSWORD>`
 
-5. **Backup test**:
+5. **Backup test**. First, once per database, create the read-only backup role (idempotent; re-run it to rotate the password). Run it from `/share/Container/menu-design`, with the same `BACKUP_DB_PASSWORD` as in `.env.production` (the leading space keeps the line out of the shell history in most shells):
+   ```bash
+    BACKUP_DB_PASSWORD='<value from .env.production>' sh ./create_backup_role.sh
+   ```
+   It must end with `Role menu_backup ready (read-only)`. Then:
    ```bash
    docker compose -f docker-compose.prod.yml exec -T db-utilities backup-now
    ls -l /share/Container/menu-design/db_backup/
@@ -301,7 +308,8 @@ The backup is done by the `db-utilities` container (`menu-design-db-utilities`),
 - **What**: a plain SQL dump (`pg_dump`) written to `/share/Container/menu-design/db_backup/backup_YYYYMMDD_HHMMSS.sql`. The files are created with mode `0600` and owned by UID `10002`: read them as `admin`/root.
 - **Failures**: the dump is written to a temporary file and renamed only when `pg_dump` succeeded and the file is complete, so a failed run never leaves a truncated backup. The error is in the container log, and the container turns `unhealthy` if there has been no successful backup for 36 hours.
 - **Retention**: dumps older than `BACKUP_RETENTION_DAYS` (default `90`) are deleted, only after a successful backup. Only `backup_*.sql` files in that folder are ever deleted.
-- **Credentials**: it uses the same database user as the application (read-only dedicated role: GitHub issue #71).
+- **Credentials**: it connects as the read-only role `BACKUP_DB_USER` (default `menu_backup`, issue #71), never with the application credentials. The role has `CONNECT` on the database and membership of `pg_read_all_data` (PostgreSQL 14+), so tables and sequences added by future migrations are backed up with no extra `GRANT`; `INSERT`/`UPDATE`/`DELETE`/`DROP`/`CREATE` fail with permission denied. It is created by `scripts/create_backup_role.sh` (see the backup test in Phase 5), which takes the password from the environment, never from the command line. Restores always use the application/admin role (`menu_user`), never this one.
+- **Rotating the backup password**: change `BACKUP_DB_PASSWORD` in `.env.production`, re-run `create_backup_role.sh` with the new value, then `docker compose -f docker-compose.prod.yml --env-file .env.production up -d db-utilities`.
 
 Day-to-day commands (from `/share/Container/menu-design`):
 ```bash
