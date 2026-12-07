@@ -141,7 +141,7 @@ describe('UI design rules', () => {
   })
 
   it('no t() call with an inline fallback text (every string comes from the locale files)', () => {
-    const fallback = /\bt\(\s*'[\w.]+'\s*,\s*['"`]/
+    const fallback = /\bt\(\s*['"`][\w.]+['"`]\s*,\s*['"`]/
     expect(Object.entries(sources).filter(([, src]) => fallback.test(src)).map(([file]) => file)).toEqual([])
   })
 
@@ -149,7 +149,7 @@ describe('UI design rules', () => {
     const css = screenCss(indexCss)
     expect(css).not.toMatch(/font-size:\s*(?:[0-9]|1[01])(?:\.\d+)?px/)
     // rem/em below 12px (0.75rem at the 16px root)
-    expect(css).not.toMatch(/font-size:\s*0?\.(?:[0-6]\d*|7[0-4]\d*)r?em/)
+    expect(css).not.toMatch(/font-size:\s*0?\.(?:[0-6]\d*|7(?:[0-4]\d*)?)r?em/)
     expect(css).not.toMatch(/font-weight:\s*(?:[7-9]00|bold|bolder)/)
     expect(css).not.toMatch(/text-transform:\s*uppercase|letter-spacing|backdrop-filter|transition:\s*all|font-style:\s*italic/)
     expect(css).not.toMatch(/(?:linear|radial|conic)-gradient/)
