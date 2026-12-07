@@ -1,10 +1,11 @@
 """S30 / TG-2: characterization of app.core.migrations.run_auto_migrations on legacy-shaped databases.
 
-Only the SQLite dialect can run here. The Postgres-only DDL branches (the `SERIAL` primary keys in the
-`tags` / `meal_slot_dish_ratings` CREATE TABLE statements, `ELSE` branch of the tags table) are NOT
-exercised by this suite; they need a Postgres service job (tracked as a CI follow-up).
+Every test using `legacy_engine` runs on SQLite and, with TEST_POSTGRES_URL set, on PostgreSQL 16
+(Issue #60), which exercises the PostgreSQL branches: the `SERIAL` primary keys of the recreated
+`tags` / `meal_slot_dish_ratings` tables and the non-SQLite `tags` DDL.
 """
 import pytest
+from dialects import DIALECTS, index_definitions
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
@@ -17,9 +18,15 @@ from app.services.seed_defaults import seed_household_statuses, seed_system_look
 DEDUPE_INDEX = "uq_dishes_household_lower_title"
 
 
-@pytest.fixture
-def legacy_engine():
-    """A SQLite database with the current schema (FKs not enforced, like the pre-pragma legacy DBs)."""
+@pytest.fixture(params=DIALECTS)
+def legacy_engine(request):
+    """A database with the current schema. On SQLite FKs are not enforced (like the pre-pragma legacy DBs);
+    PostgreSQL enforces them."""
+    if request.param == "postgresql":
+        engine = request.getfixturevalue("postgres_engine_factory")()
+        Base.metadata.create_all(bind=engine)
+        yield engine
+        return
     engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(bind=engine)
     yield engine
@@ -46,8 +53,8 @@ def _columns(engine, table):
 
 
 def _indexes(engine, table):
-    # Read sqlite_master directly: the SQLAlchemy inspector cannot reflect the functional (LOWER/TRIM) index.
-    return {r[0] for r in _rows(engine, "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = :t", t=table)}
+    # The SQLAlchemy inspector cannot reflect the functional (LOWER/TRIM) index on SQLite.
+    return set(index_definitions(engine, table))
 
 
 def _seed_household(engine, email="h@example.com"):
@@ -95,16 +102,16 @@ def test_adds_missing_is_default_columns_and_marks_ok_status_as_default(legacy_e
     household_defaults = _rows(
         legacy_engine,
         "SELECT l.code FROM dish_statuses s JOIN dish_status_lookups l ON l.id = s.status_lookup_id "
-        "WHERE s.household_id = :h AND s.is_default = 1", h=household_id)
+        "WHERE s.household_id = :h AND s.is_default = TRUE", h=household_id)
     assert household_defaults == [("ok",)]
 
 
 def test_existing_household_default_status_is_not_overridden(legacy_engine):
     household_id = _seed_household(legacy_engine)
     # Simulate a household whose default was already set to something other than 'ok'.
-    _exec(legacy_engine, "UPDATE dish_statuses SET is_default = 0 WHERE household_id = :h", h=household_id)
+    _exec(legacy_engine, "UPDATE dish_statuses SET is_default = FALSE WHERE household_id = :h", h=household_id)
     _exec(legacy_engine,
-          "UPDATE dish_statuses SET is_default = 1 WHERE household_id = :h AND status_lookup_id = "
+          "UPDATE dish_statuses SET is_default = TRUE WHERE household_id = :h AND status_lookup_id = "
           "(SELECT id FROM dish_status_lookups WHERE code = 'favorite')", h=household_id)
 
     run_auto_migrations(legacy_engine)
@@ -112,7 +119,7 @@ def test_existing_household_default_status_is_not_overridden(legacy_engine):
     codes = _rows(
         legacy_engine,
         "SELECT l.code FROM dish_statuses s JOIN dish_status_lookups l ON l.id = s.status_lookup_id "
-        "WHERE s.household_id = :h AND s.is_default = 1", h=household_id)
+        "WHERE s.household_id = :h AND s.is_default = TRUE", h=household_id)
     assert codes == [("favorite",)]
 
 
@@ -144,6 +151,47 @@ def test_recreated_tags_table_enforces_unique_name_per_household_and_default_col
         _exec(legacy_engine, "INSERT INTO tags (household_id, name) VALUES (:h, 'Veloce')", h=household_id)
 
 
+def test_recreated_tags_table_generates_ids(legacy_engine):
+    """The tags DDL has a SQLite branch (AUTOINCREMENT) and a PostgreSQL one (SERIAL): both generate ids."""
+    household_id = _seed_household(legacy_engine)
+    for table in ("dish_tags", "tags"):
+        _exec(legacy_engine, f"DROP TABLE {table}")
+    run_auto_migrations(legacy_engine)
+
+    for name in ("Veloce", "Light"):
+        _exec(legacy_engine, "INSERT INTO tags (household_id, name) VALUES (:h, :n)", h=household_id, n=name)
+    ids = [r[0] for r in _rows(legacy_engine, "SELECT id FROM tags ORDER BY name")]
+    assert all(isinstance(i, int) for i in ids) and len(set(ids)) == 2
+
+
+def test_recreated_ratings_table_id_is_generated_only_on_postgresql(legacy_engine):
+    """Issue #60, characterization: `id SERIAL PRIMARY KEY` (no SQLite branch) is a sequence on PostgreSQL,
+    but on SQLite the type name is not INTEGER, so the column is not a rowid alias and inserts get id NULL.
+    Not reachable in practice: the only caller (app.core.db_bootstrap) runs create_all first, so this
+    CREATE TABLE never runs on a real database."""
+    household_id = _seed_household(legacy_engine)
+    _exec(legacy_engine, "DROP TABLE meal_slot_dish_ratings")
+    run_auto_migrations(legacy_engine)
+
+    meal_type = _scalar(legacy_engine, "SELECT id FROM meal_types WHERE code = 'lunch'")
+    _exec(legacy_engine, "INSERT INTO meal_slots (household_id, date, meal_type_id, sort_order, created_at, updated_at) "
+                         "VALUES (:h, '2026-01-01', :m, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)", h=household_id, m=meal_type)
+    dish_id = _insert_dish(legacy_engine, household_id, "Pasta")
+    _exec(legacy_engine, "INSERT INTO meal_slot_dishes (meal_slot_id, dish_id, sort_order) "
+                         "VALUES ((SELECT MAX(id) FROM meal_slots), :d, 1)", d=dish_id)
+    for name in ("Anna", "Bruno"):
+        _exec(legacy_engine, "INSERT INTO members (household_id, name, is_child, created_at, updated_at) "
+                             "VALUES (:h, :n, FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)", h=household_id, n=name)
+        _exec(legacy_engine, "INSERT INTO meal_slot_dish_ratings (meal_slot_dish_id, member_id, rating) VALUES "
+                             "((SELECT MAX(id) FROM meal_slot_dishes), (SELECT MAX(id) FROM members), 'like')")
+
+    ids = [r[0] for r in _rows(legacy_engine, "SELECT id FROM meal_slot_dish_ratings")]
+    if legacy_engine.dialect.name == "sqlite":
+        assert ids == [None, None]
+    else:
+        assert all(isinstance(i, int) for i in ids) and len(set(ids)) == 2
+
+
 # --- dedupe of dishes + unique index -----------------------------------------------------------
 
 def _build_duplicate_scenario(engine):
@@ -171,7 +219,7 @@ def _build_duplicate_scenario(engine):
 
     for member_id, name in ((1, "Anna"), (2, "Bruno")):
         _exec(engine, "INSERT INTO members (id, household_id, name, is_child, created_at, updated_at) "
-                      "VALUES (:i, :h, :n, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)", i=member_id, h=h1, n=name)
+                      "VALUES (:i, :h, :n, FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)", i=member_id, h=h1, n=name)
     # Anna rated both keeper and a duplicate (keeper's rating must win); Bruno only the duplicate (repointed).
     for dish_id, member_id, rating in ((keeper, 1, "favorite"), (dup_spaces, 1, "dislike"), (dup_upper, 2, "dislike")):
         _exec(engine, "INSERT INTO dish_member_preferences (dish_id, member_id, rating, updated_at) "

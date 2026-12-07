@@ -1,11 +1,13 @@
 """S34 (ADR-0001): Alembic revisions and the deploy-time bootstrap (app.core.db_bootstrap).
 
-SQLite only (the Postgres-only DDL of the legacy path is verified by hand, see docs/TEST_PLAN.md).
+Every test runs on SQLite and, with TEST_POSTGRES_URL set, on PostgreSQL 16 (Issue #60: this replaces the
+manual PostgreSQL check of S34).
 """
 import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
+from dialects import DIALECTS, index_definitions, is_unique_lower_trim_index
 from sqlalchemy import create_engine, inspect, text
 
 import app.models  # noqa: F401
@@ -24,8 +26,14 @@ from app.core.db_bootstrap import (
 FUNCTIONAL_INDEX = "uq_dishes_household_lower_title"
 
 
-@pytest.fixture
-def make_engine(tmp_path):
+@pytest.fixture(params=DIALECTS)
+def make_engine(request, tmp_path):
+    """Engine factory on a fresh, empty database of the parametrized dialect."""
+    if request.param == "postgresql":
+        factory = request.getfixturevalue("postgres_engine_factory")
+        yield lambda name=None: factory()
+        return
+
     engines = []
 
     def _make(name="db.sqlite"):
@@ -51,10 +59,6 @@ def _create_legacy_tables(engine):
 def _fingerprint(engine):
     """Comparable description of the whole schema (tables, columns, FKs, unique constraints, indexes)."""
     insp = inspect(engine)
-    with engine.connect() as conn:
-        index_rows = conn.execute(
-            text("SELECT tbl_name, name FROM sqlite_master WHERE type='index' AND sql IS NOT NULL")
-        ).fetchall()
     result = {}
     for table in sorted(insp.get_table_names()):
         if table == "alembic_version":
@@ -67,7 +71,7 @@ def _fingerprint(engine):
                 for f in insp.get_foreign_keys(table)
             ),
             "uniques": sorted(tuple(u["column_names"]) for u in insp.get_unique_constraints(table)),
-            "indexes": sorted(name for tbl, name in index_rows if tbl == table),
+            "indexes": sorted(index_definitions(engine, table).items()),
         }
     return result
 
@@ -90,10 +94,8 @@ def test_fresh_database_reaches_head_and_matches_the_models(make_engine):
         assert current_revision(conn) == head_revision()
     assert _diff(engine) == []
     assert set(inspect(engine).get_table_names()) == set(Base.metadata.tables) | {"alembic_version"}
-    # The inspector cannot reflect expression indexes on SQLite: check sqlite_master directly.
-    with engine.connect() as conn:
-        sql = conn.execute(text("SELECT sql FROM sqlite_master WHERE name = :n"), {"n": FUNCTIONAL_INDEX}).scalar()
-    assert sql is not None and "lower(trim(title))" in sql.lower() and "UNIQUE" in sql.upper()
+    # Not compared by autogenerate (include_object): check its definition directly.
+    assert is_unique_lower_trim_index(index_definitions(engine, "dishes").get(FUNCTIONAL_INDEX))
 
 
 def test_upgrade_is_idempotent(make_engine):
@@ -228,7 +230,7 @@ def test_revision_0002_keeps_existing_data_up_and_down(make_engine):
     _exec(engine, "INSERT INTO households (id, name, email, password_hash, created_at, updated_at) "
                   "VALUES (1, 'Casa', 'c@example.com', 'x', '2026-01-01', '2026-01-01')")
     _exec(engine, "INSERT INTO members (id, household_id, name, is_child, created_at, updated_at) "
-                  "VALUES (1, 1, 'Leo', 0, '2026-01-01', '2026-01-01')")
+                  "VALUES (1, 1, 'Leo', FALSE, '2026-01-01', '2026-01-01')")
 
     upgrade_database(engine)
     with engine.connect() as conn:

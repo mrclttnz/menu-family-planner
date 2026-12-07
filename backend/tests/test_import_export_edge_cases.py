@@ -9,6 +9,7 @@ import json
 
 import openpyxl
 import pytest
+from dialects import ON_BOTH_DIALECTS
 
 from app.routers.dishes import IMPORT_READ_CHUNK_SIZE
 from app.services.dishes_import_export import MAX_FILE_SIZE
@@ -379,8 +380,10 @@ def test_row_without_status_is_an_error(client, auth_headers):
 
 
 # --- long values -----------------------------------------------------------------------------------------
+# PostgreSQL enforces VARCHAR lengths (SQLite does not), so these also run there (Issue #60).
 
 # fixes #49: the column limits are enforced per row (PostgreSQL would otherwise fail the whole import at commit)
+@ON_BOTH_DIALECTS
 def test_title_over_200_chars_is_reported_as_a_row_error_and_valid_rows_are_imported(client, auth_headers):
     content = f"title,status,courses\n{'T' * 201},OK,Primo\nPasta,OK,Primo\n{'T' * 200},OK,Primo\n"
     body = _import(client, auth_headers, content).json()
@@ -390,6 +393,7 @@ def test_title_over_200_chars_is_reported_as_a_row_error_and_valid_rows_are_impo
     assert sorted(len(d["title"]) for d in _dishes(client, auth_headers)) == [5, 200]
 
 
+@ON_BOTH_DIALECTS
 def test_source_reference_and_url_over_the_column_limit_are_row_errors(client, auth_headers):
     content = ("title,status,courses,source_reference,source_url\n"
                f"A,OK,Primo,{'r' * 256},\n"
@@ -401,6 +405,7 @@ def test_source_reference_and_url_over_the_column_limit_are_row_errors(client, a
     assert [d["title"] for d in _dishes(client, auth_headers)] == ["C"]
 
 
+@ON_BOTH_DIALECTS
 def test_a_row_rejected_for_length_does_not_create_courses_tags_or_sources(client, auth_headers):
     content = f"title,status,courses,tags,source_type,source_reference\nA,OK,Novita,NuovoTag,NuovaFonte,{'r' * 256}\n"
     assert _import(client, auth_headers, content).json()["created"] == 0
@@ -409,6 +414,7 @@ def test_a_row_rejected_for_length_does_not_create_courses_tags_or_sources(clien
     assert "NuovaFonte" not in [x["name"] for x in client.get("/api/v1/taxonomies/sources", headers=auth_headers).json()]
 
 
+@ON_BOTH_DIALECTS
 def test_course_and_source_names_over_50_chars_are_row_errors(client, auth_headers):
     content = ("title,status,courses,source_type\n"
                f"A,OK,{'c' * 51},\n"
@@ -419,6 +425,7 @@ def test_course_and_source_names_over_50_chars_are_row_errors(client, auth_heade
     assert [e["row"] for e in body["errors"]] == [2, 3]
 
 
+@ON_BOTH_DIALECTS
 def test_create_dish_api_does_enforce_title_limit(client, auth_headers):
     status_id = client.get("/api/v1/taxonomies/statuses", headers=auth_headers).json()[0]["id"]
     course_id = client.get("/api/v1/taxonomies/courses", headers=auth_headers).json()[0]["id"]
@@ -427,6 +434,7 @@ def test_create_dish_api_does_enforce_title_limit(client, auth_headers):
     assert res.status_code == 422
 
 
+@ON_BOTH_DIALECTS
 def test_long_description_and_notes_are_stored_in_full(client, auth_headers):
     text = "lorem " * 5000
     content = f'title,status,courses,description,notes\nPasta,OK,Primo,"{text}","{text}"\n'
@@ -435,6 +443,7 @@ def test_long_description_and_notes_are_stored_in_full(client, auth_headers):
     assert dish["description"] == text.strip() and dish["notes"] == text.strip()
 
 
+@ON_BOTH_DIALECTS
 def test_imported_tag_longer_than_50_chars_is_truncated(client, auth_headers):
     content = f"title,status,courses,tags\nPasta,OK,Primo,{'x' * 80}\n"
     assert _import(client, auth_headers, content).json()["created"] == 1
