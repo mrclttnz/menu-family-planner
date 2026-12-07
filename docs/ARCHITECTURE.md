@@ -137,7 +137,8 @@ menu-design-2/
 │   ├── alembic.ini, alembic/     # Alembic config, env.py and versions/ (baseline 0001)
 │   ├── docker-entrypoint.sh      # Container entrypoint: bootstrap/migrate, then uvicorn
 │   ├── tests/                    # Pytest test suite
-│   ├── requirements.txt          # Python dependencies
+│   ├── requirements.txt          # Runtime Python dependencies (pinned ~=X.Y.Z)
+│   ├── requirements-dev.txt      # + test and lint tools (CI, local dev)
 │   └── Dockerfile                # Production non-root container
 │
 ├── frontend/

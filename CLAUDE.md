@@ -3,7 +3,7 @@
 Family meal-planning web app (dish catalog, per-member preferences, exception-based attendance, meal calendar with compatibility alerts, IT/EN UI). Bottega profile: `forge`. Read `docs/PROJECT_STATE.md` first: phase, slices, gates and the index of every spec.
 
 ## Stack
-- Backend: Python 3.14, FastAPI, Pydantic v2, SQLAlchemy 2, JWT (pyjwt) + bcrypt, pytest; venv in `backend/.venv`, deps in `backend/requirements.txt`
+- Backend: Python 3.14, FastAPI, Pydantic v2, SQLAlchemy 2, JWT (pyjwt) + bcrypt, pytest; venv in `backend/.venv`, runtime deps in `backend/requirements.txt` (direct dependencies pinned `~=X.Y.Z`: a minor/major bump is an explicit edit), test/lint tools in `backend/requirements-dev.txt`
 - Frontend: TypeScript (Node 24), React 18, Vite 5, Tailwind 3, i18next; npm (`frontend/package-lock.json`)
 - Database: SQLite (dev, `backend/app.db`) / PostgreSQL 16 (prod, docker compose). Schema managed by Alembic (`backend/alembic/`, ADR-0001); `python -m app.core.db_bootstrap` migrates (and stamps legacy DBs) before the server starts; the app no longer runs `create_all`
 - Single container in prod: FastAPI serves the built SPA from `frontend/dist`
@@ -11,7 +11,7 @@ Family meal-planning web app (dish catalog, per-member preferences, exception-ba
 ## Commands
 | Purpose | Command |
 | :--- | :--- |
-| Install dependencies | `TBD` (not run during onboarding; `backend/.venv` and `frontend/node_modules` already exist. Expected: `pip install -r backend/requirements-dev.txt` / `cd frontend && npm ci`; CI uses the same) |
+| Install dependencies | `backend/.venv/bin/pip install -r backend/requirements-dev.txt` (runtime `requirements.txt` + test/lint tools; verified in a clean venv in S55) / `cd frontend && npm ci`; CI uses the same |
 | Run locally | `./run_dev.sh` (unverified; serves API + built SPA on :8000; DB is whatever `DATABASE_URL` in `.env` points to) |
 | Full test suite | `cd backend && .venv/bin/python -m pytest -q` (364 pass, 31 PostgreSQL variants skipped, about 50 s; isolated from the real DB by `tests/conftest.py`, which also lowers the bcrypt cost to 4 for speed: production stays at 12) |
 | PostgreSQL tests | `cd backend && TEST_POSTGRES_URL=postgresql+psycopg://menu_test:menu_test@localhost:55432/menu_test .venv/bin/python -m pytest -q -m postgres` (needs a throwaway `postgres:16-alpine`, see `docs/TEST_PLAN.md`; each test creates and drops its own database; the URL's database name must contain `test`) |
