@@ -311,8 +311,34 @@ def test_rating_values_are_validated_and_upserted(client, auth_headers, planned_
     assert _slot_dish(client, auth_headers, p)["ratings"] == []
 
 
-def test_deleting_a_missing_note_is_a_silent_noop(client, auth_headers, planned_meal):
+def test_deleting_a_missing_note_is_404_and_changes_nothing(client, auth_headers, planned_meal):
+    # fixes #86: was a silent 200 no-op
     p = planned_meal
     res = client.delete(f"/api/v1/calendar/slots/{p['slot']}/dishes/{p['dish']}/notes/999999", headers=auth_headers)
-    assert res.status_code == 200
+    assert res.status_code == 404
+    assert res.json()["detail"] == "Note not found on this dish assignment."
     assert len(_slot_dish(client, auth_headers, p)["notes_list"]) == 1
+
+
+def test_deleting_a_missing_rating_is_404(client, auth_headers, planned_meal):
+    # fixes #86: was a silent 200 no-op; a second toggle-off of the same rating now fails
+    p = planned_meal
+    url = f"/api/v1/calendar/slots/{p['slot']}/dishes/{p['dish']}/ratings"
+    other = client.post("/api/v1/members", headers=auth_headers, json={"name": "Luca"}).json()
+    client.post(url, headers=auth_headers, json={"member_id": other["id"], "rating": "thumbs_down"})
+    assert client.delete(f"{url}/{p['member']}", headers=auth_headers).status_code == 200
+    res = client.delete(f"{url}/{p['member']}", headers=auth_headers)
+    assert res.status_code == 404
+    assert res.json()["detail"] == "No rating from this member on this dish assignment."
+    # the other member's rating is untouched by both calls
+    assert [(r["member_id"], r["rating"]) for r in _slot_dish(client, auth_headers, p)["ratings"]] == [(other["id"], "thumbs_down")]
+
+
+def test_removing_an_unassigned_dish_is_404(client, auth_headers, planned_meal):
+    # fixes #86: was a silent 200 no-op; a second removal of the same dish now fails
+    p = planned_meal
+    url = f"/api/v1/calendar/slots/{p['slot']}/dishes/{p['dish']}"
+    assert client.delete(url, headers=auth_headers).status_code == 200
+    res = client.delete(url, headers=auth_headers)
+    assert res.status_code == 404
+    assert res.json()["detail"] == "Dish is not assigned to this meal slot."
