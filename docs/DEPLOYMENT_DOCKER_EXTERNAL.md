@@ -249,16 +249,16 @@ In the **Cloudflare Zero Trust** dashboard:
    - User: `menu_user`
    - Password: `<POSTGRES_PASSWORD>`
 
-5. **Backup test**. First, once per database, create the read-only backup role (idempotent; re-run it to rotate the password). Run it from `/share/Container/menu-design`, with the same `BACKUP_DB_PASSWORD` as in `.env.production` (the leading space keeps the line out of the shell history in most shells):
+5. **Backup test**. First, once per database, create the read-only backup role (idempotent; re-run it to rotate the password). Run it from `/share/Container/menu-design`: it reads `BACKUP_DB_USER` and `BACKUP_DB_PASSWORD` from `./.env.production`, so the password is never typed:
    ```bash
-    BACKUP_DB_PASSWORD='<value from .env.production>' sh ./create_backup_role.sh
+   sh ./create_backup_role.sh
    ```
-   It must end with `Role menu_backup ready (read-only)`. Then:
+   It must end with `Role menu_backup ready (read-only)`. It refuses (exit code not 0) a `BACKUP_DB_USER` that is a superuser or owns the database or its tables, e.g. `menu_user`. Then:
    ```bash
    docker compose -f docker-compose.prod.yml exec -T db-utilities backup-now
    ls -l /share/Container/menu-design/db_backup/
    ```
-   A new `backup_YYYYMMDD_HHMMSS.sql` file must appear and the log must end with `OK: ... bytes`. `docker compose -f docker-compose.prod.yml logs db-utilities` also shows the time of the next scheduled backup.
+   A new `backup_YYYYMMDD_HHMMSS.sql` file must appear and the log must end with `OK: ... bytes`. `docker compose -f docker-compose.prod.yml exec -T db-utilities printenv PGUSER` must print `menu_backup` (not the application user). `docker compose -f docker-compose.prod.yml logs db-utilities` also shows the time of the next scheduled backup.
 
 ---
 
@@ -308,8 +308,8 @@ The backup is done by the `db-utilities` container (`menu-design-db-utilities`),
 - **What**: a plain SQL dump (`pg_dump`) written to `/share/Container/menu-design/db_backup/backup_YYYYMMDD_HHMMSS.sql`. The files are created with mode `0600` and owned by UID `10002`: read them as `admin`/root.
 - **Failures**: the dump is written to a temporary file and renamed only when `pg_dump` succeeded and the file is complete, so a failed run never leaves a truncated backup. The error is in the container log, and the container turns `unhealthy` if there has been no successful backup for 36 hours.
 - **Retention**: dumps older than `BACKUP_RETENTION_DAYS` (default `90`) are deleted, only after a successful backup. Only `backup_*.sql` files in that folder are ever deleted.
-- **Credentials**: it connects as the read-only role `BACKUP_DB_USER` (default `menu_backup`, issue #71), never with the application credentials. The role has `CONNECT` on the database and membership of `pg_read_all_data` (PostgreSQL 14+), so tables and sequences added by future migrations are backed up with no extra `GRANT`; `INSERT`/`UPDATE`/`DELETE`/`DROP`/`CREATE` fail with permission denied. It is created by `scripts/create_backup_role.sh` (see the backup test in Phase 5), which takes the password from the environment, never from the command line. Restores always use the application/admin role (`menu_user`), never this one.
-- **Rotating the backup password**: change `BACKUP_DB_PASSWORD` in `.env.production`, re-run `create_backup_role.sh` with the new value, then `docker compose -f docker-compose.prod.yml --env-file .env.production up -d db-utilities`.
+- **Credentials**: it connects as the read-only role `BACKUP_DB_USER` (default `menu_backup`, issue #71), never with the application credentials. The role has `CONNECT` on the database and membership of `pg_read_all_data` (PostgreSQL 14+), so tables and sequences added by future migrations are backed up with no extra `GRANT`; `INSERT`/`UPDATE`/`DELETE`/`TRUNCATE`/`ALTER`/`DROP` and `CREATE` in the `public` schema fail with permission denied. What it can still do (PostgreSQL defaults granted to every role): create temporary tables in its own session and connect to the server's other databases (`postgres`, `template1`); and `pg_read_all_data` also lets it read system catalogs, including the SCRAM password hashes in `pg_authid`. That is why the application password must be long and random (a SCRAM hash of a random 24+ character password cannot be cracked; an old `md5...` hash would be directly usable, see RP-04). It is created by `scripts/create_backup_role.sh` (see the backup test in Phase 5), which reads the password from `.env.production` or the environment, never from the command line, and keeps it out of the server log. Restores always use the application/admin role (`menu_user`), never this one.
+- **Rotating the backup password**: change `BACKUP_DB_PASSWORD` in `.env.production`, re-run `sh ./create_backup_role.sh`, then `docker compose -f docker-compose.prod.yml --env-file .env.production up -d db-utilities`.
 
 Day-to-day commands (from `/share/Container/menu-design`):
 ```bash
