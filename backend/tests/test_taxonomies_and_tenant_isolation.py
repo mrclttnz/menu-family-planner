@@ -324,11 +324,14 @@ def test_deleting_a_missing_rating_is_404(client, auth_headers, planned_meal):
     # fixes #86: was a silent 200 no-op; a second toggle-off of the same rating now fails
     p = planned_meal
     url = f"/api/v1/calendar/slots/{p['slot']}/dishes/{p['dish']}/ratings"
-    client.post(url, headers=auth_headers, json={"member_id": p["member"], "rating": "thumbs_up"})
+    other = client.post("/api/v1/members", headers=auth_headers, json={"name": "Luca"}).json()
+    client.post(url, headers=auth_headers, json={"member_id": other["id"], "rating": "thumbs_down"})
     assert client.delete(f"{url}/{p['member']}", headers=auth_headers).status_code == 200
     res = client.delete(f"{url}/{p['member']}", headers=auth_headers)
     assert res.status_code == 404
     assert res.json()["detail"] == "No rating from this member on this dish assignment."
+    # the other member's rating is untouched by both calls
+    assert [(r["member_id"], r["rating"]) for r in _slot_dish(client, auth_headers, p)["ratings"]] == [(other["id"], "thumbs_down")]
 
 
 def test_removing_an_unassigned_dish_is_404(client, auth_headers, planned_meal):
