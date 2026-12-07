@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_household
+from app.core import security
 from app.core.database import get_db
 from app.core.rate_limit import (
     clear_failed_logins,
@@ -9,7 +10,7 @@ from app.core.rate_limit import (
     rate_limit_register,
     reserve_account_login_attempt,
 )
-from app.core.security import _DUMMY_HASH, create_access_token, hash_password, verify_password
+from app.core.security import create_access_token, hash_password, verify_password
 from app.models.household import Household
 from app.schemas.auth import HouseholdLoginRequest, HouseholdRegisterRequest, HouseholdResponse, TokenResponse
 from app.services.seed_defaults import seed_household_statuses
@@ -60,7 +61,7 @@ def login_household(req: HouseholdLoginRequest, db: Session = Depends(get_db)):
     reserve_account_login_attempt(req.email)
     household = db.query(Household).filter(Household.email == req.email.lower().strip()).first()
     # Always run one bcrypt verification, even for unknown emails (timing equalization).
-    password_ok = verify_password(req.password, household.password_hash if household else _DUMMY_HASH)
+    password_ok = verify_password(req.password, household.password_hash if household else security._DUMMY_HASH)
     if not household or not password_ok:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

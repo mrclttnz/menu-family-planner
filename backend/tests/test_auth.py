@@ -84,4 +84,4 @@ def test_login_unknown_email_still_runs_bcrypt(client, monkeypatch):
     monkeypatch.setattr(auth_router, "verify_password", lambda p, h: calls.append(h) or real(p, h))
     res = client.post("/api/v1/auth/login", json={"email": "ghost@example.com", "password": "Password123!"})
     assert res.status_code == 401
-    assert calls == [auth_router._DUMMY_HASH]
+    assert calls == [auth_router.security._DUMMY_HASH]
