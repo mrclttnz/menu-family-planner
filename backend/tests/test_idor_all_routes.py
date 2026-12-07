@@ -49,15 +49,6 @@ ROUTE_BODIES = {
 # (The SPA catch-all `/{full_path}` is outside /api/v1 and therefore outside this sweep.)
 EXEMPT: dict[tuple[str, str], str] = {}
 
-# Mixed-ID cases where a 200 is accepted: the DELETE is idempotent, scoped by the caller's own slot/assignment, so a
-# foreign child ID simply matches nothing (no-op, nothing of A's is read or changed; the snapshot check below
-# enforces it). (METHOD, path template, foreign key) -> reason.
-IDEMPOTENT_NOOP = {
-    ("DELETE", "/calendar/slots/{slot_id}/dishes/{dish_id}", "dish_id"): "removing an unassigned dish from own slot is a no-op by design",
-    ("DELETE", "/calendar/slots/{slot_id}/dishes/{dish_id}/notes/{note_id}", "note_id"): "unknown note on own assignment is a no-op",
-    ("DELETE", "/calendar/slots/{slot_id}/dishes/{dish_id}/ratings/{member_id}", "member_id"): "unknown rating on own assignment is a no-op",
-}
-
 # Path parameter name -> key in the ids dict built from household A's data.
 PARAM_IDS = {
     "member_id": "member_id", "status_id": "status_id", "tag_id": "tag_id", "dish_id": "dish_id",
@@ -183,8 +174,7 @@ def test_foreign_household_gets_404_on_every_id_route(client, auth_headers, hous
 
     res_b = _call(client, household_b, method, template, ids)
     assert _snapshot(client, auth_headers, ids_a) == before, f"{method} {template}: household A's data changed"
-    allowed = (200, 403, 404) if (method, template, foreign_key) in IDEMPOTENT_NOOP else (403, 404)
-    assert res_b.status_code in allowed, (
+    assert res_b.status_code in (403, 404), (
         f"{method} {template} (foreign={foreign_key or 'all'}): household B got {res_b.status_code} {res_b.text[:200]}")
 
     # Control: B's own IDs as the owner must get past auth/validation/lookup (guards against a vacuous 404).
