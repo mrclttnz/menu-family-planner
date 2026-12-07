@@ -124,17 +124,51 @@ def test_register_is_not_counted(client, household):
     assert _login(client, password=PASSWORD).status_code == 200
 
 
-def test_limiter_check_does_not_record_and_cap_holds():
+def test_limiter_blocked_hit_is_not_recorded_and_cap_holds():
+    now = [0.0]
     lim = SlidingWindowLimiter(window_seconds=60, max_keys=5)
-    assert lim.retry_after("a", 1) is None
-    assert "a" not in lim._hits  # a check alone never creates a bucket
-    for i in range(20):
-        lim.record(f"k{i}")
-    assert len(lim._hits) <= 5
-    lim.record("a")
-    assert lim.retry_after("a", 1) is not None
+    lim._now = lambda: now[0]
+    assert lim.hit("a", 1) is None
+    for _ in range(3):
+        now[0] += 10
+        assert lim.hit("a", 1) is not None
+    assert len(lim._hits["a"]) == 1  # blocked hits did not extend the block
+    now[0] = 60.0
+    assert lim.hit("a", 1) is None  # window slid from the first (only recorded) hit
     lim.clear("a")
-    assert lim.retry_after("a", 1) is None
+    assert "a" not in lim._hits
+    for i in range(20):
+        lim.hit(f"k{i}", 1)
+    assert len(lim._hits) <= 5
+
+
+def test_concurrent_attempts_cannot_exceed_the_cap():
+    """Check and record are one atomic step before bcrypt: parallel guesses get at most LIMIT tries.
+
+    Unit level (no DB): many threads released together race on the same account.
+    """
+    import threading
+
+    from fastapi import HTTPException
+
+    from app.core.rate_limit import reserve_account_login_attempt
+    start, allowed, blocked = threading.Barrier(16), [], []
+
+    def attempt():
+        start.wait()
+        try:
+            reserve_account_login_attempt(EMAIL)
+            allowed.append(1)
+        except HTTPException as exc:
+            assert exc.status_code == 429
+            blocked.append(1)
+
+    threads = [threading.Thread(target=attempt) for _ in range(16)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(allowed) == LIMIT and len(blocked) == 16 - LIMIT
 
 
 @pytest.mark.parametrize("field", ["AUTH_ACCOUNT_FAILED_LOGIN_LIMIT", "AUTH_ACCOUNT_WINDOW_SECONDS"])

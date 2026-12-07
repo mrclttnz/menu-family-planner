@@ -1,7 +1,7 @@
 import os
 from typing import List
 
-from pydantic import field_validator
+from pydantic import ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -34,7 +34,7 @@ class Settings(BaseSettings):
 
     @field_validator("AUTH_RATE_LIMIT_PER_MINUTE", "AUTH_ACCOUNT_FAILED_LOGIN_LIMIT", "AUTH_ACCOUNT_WINDOW_SECONDS")
     @classmethod
-    def validate_rate_limit(cls, v: int, info) -> int:
+    def validate_rate_limit(cls, v: int, info: ValidationInfo) -> int:
         if v < 1:
             raise ValueError(f"{info.field_name} must be >= 1 (use AUTH_RATE_LIMIT_ENABLED=false to disable).")
         return v

@@ -103,6 +103,8 @@ Full details: `docs/DEPLOYMENT_RUNBOOK.md` and `docs/DEPLOYMENT_DOCKER_EXTERNAL.
 | `DATABASE_URL` | SQLAlchemy URL (`postgresql+psycopg://...` or SQLite) |
 | `CORS_ORIGINS` | Comma-separated allowed origins |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | Max login/register attempts per client IP per minute |
+| `AUTH_ACCOUNT_FAILED_LOGIN_LIMIT` | Max failed logins per account (email) in the window, then 429 (default 10, ADR-0002) |
+| `AUTH_ACCOUNT_WINDOW_SECONDS` | Window of the per-account login throttle in seconds (default 900) |
 | `TRUSTED_PROXY_IPS` | Proxies whose forwarded client-IP headers are trusted |
 | `TUNNEL_TOKEN` | Optional Cloudflare Tunnel token |
 

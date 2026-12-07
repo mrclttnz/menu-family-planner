@@ -34,6 +34,8 @@ services:
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:8000}
       - TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-}
       - AUTH_RATE_LIMIT_PER_MINUTE=${AUTH_RATE_LIMIT_PER_MINUTE:-10}
+      - AUTH_ACCOUNT_FAILED_LOGIN_LIMIT=${AUTH_ACCOUNT_FAILED_LOGIN_LIMIT:-10}
+      - AUTH_ACCOUNT_WINDOW_SECONDS=${AUTH_ACCOUNT_WINDOW_SECONDS:-900}
     depends_on:
       postgres:
         condition: service_healthy

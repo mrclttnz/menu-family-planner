@@ -48,36 +48,6 @@ class SlidingWindowLimiter:
             self._hits.move_to_end(key)
             return None
 
-    def retry_after(self, key: str, limit: int) -> Optional[int]:
-        """Check only (records nothing). Returns None if below the limit, else seconds until retry."""
-        now = self._now()
-        with self._lock:
-            q = self._hits.get(key)
-            if q is None:
-                return None
-            while q and now - q[0] >= self.window:
-                q.popleft()
-            if not q:
-                del self._hits[key]
-                return None
-            if len(q) >= limit:
-                return max(1, math.ceil(self.window - (now - q[0])))
-            return None
-
-    def record(self, key: str) -> None:
-        """Record one event (e.g. a failed login) without checking the limit."""
-        now = self._now()
-        with self._lock:
-            q = self._hits.get(key)
-            if q is None:
-                q = self._hits[key] = deque()
-                while len(self._hits) > self.max_keys:
-                    self._hits.popitem(last=False)
-            while q and now - q[0] >= self.window:
-                q.popleft()
-            q.append(now)
-            self._hits.move_to_end(key)
-
     def clear(self, key: str) -> None:
         with self._lock:
             self._hits.pop(key, None)
@@ -94,6 +64,7 @@ auth_limiter = SlidingWindowLimiter()
 # emails expensive: it needs more than this many distinct failed logins inside the window,
 # each one still subject to the per-IP limit (residual risk accepted in ADR-0002).
 _MAX_TRACKED_ACCOUNTS = 50_000
+# The window is read once at startup (environment configuration); tests patch `account_limiter.window`.
 account_limiter = SlidingWindowLimiter(window_seconds=settings.AUTH_ACCOUNT_WINDOW_SECONDS,
                                        max_keys=_MAX_TRACKED_ACCOUNTS)
 
@@ -111,18 +82,18 @@ def _too_many(retry_after: int) -> HTTPException:
     )
 
 
-def check_account_login_allowed(email: str) -> None:
-    """Raise 429 if this account has too many recent failed logins. Records nothing."""
+def reserve_account_login_attempt(email: str) -> None:
+    """Count one login attempt for this account, or raise 429 if it is over the limit.
+
+    Check and record happen atomically under the limiter lock *before* the bcrypt verification,
+    so concurrent attempts cannot all pass the check (exact cap). A blocked attempt is not recorded.
+    A successful login then clears the bucket, so in effect only failed attempts accumulate.
+    """
     if not settings.AUTH_RATE_LIMIT_ENABLED:
         return
-    retry_after = account_limiter.retry_after(account_key(email), settings.AUTH_ACCOUNT_FAILED_LOGIN_LIMIT)
+    retry_after = account_limiter.hit(account_key(email), settings.AUTH_ACCOUNT_FAILED_LOGIN_LIMIT)
     if retry_after is not None:
         raise _too_many(retry_after)
-
-
-def record_failed_login(email: str) -> None:
-    if settings.AUTH_RATE_LIMIT_ENABLED:
-        account_limiter.record(account_key(email))
 
 
 def clear_failed_logins(email: str) -> None:

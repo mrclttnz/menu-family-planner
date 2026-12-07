@@ -4,11 +4,10 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_household
 from app.core.database import get_db
 from app.core.rate_limit import (
-    check_account_login_allowed,
     clear_failed_logins,
     rate_limit_login,
     rate_limit_register,
-    record_failed_login,
+    reserve_account_login_attempt,
 )
 from app.core.security import _DUMMY_HASH, create_access_token, hash_password, verify_password
 from app.models.household import Household
@@ -56,13 +55,13 @@ def register_household(req: HouseholdRegisterRequest, db: Session = Depends(get_
 
 @router.post("/login", response_model=TokenResponse, dependencies=[Depends(rate_limit_login)])
 def login_household(req: HouseholdLoginRequest, db: Session = Depends(get_db)):
-    # Per-account throttle (#35): checked before any lookup, identical for known and unknown emails.
-    check_account_login_allowed(req.email)
+    # Per-account throttle (#35, ADR-0002): counted before any lookup, identical for known and
+    # unknown emails; a successful login clears it, so only failures accumulate.
+    reserve_account_login_attempt(req.email)
     household = db.query(Household).filter(Household.email == req.email.lower().strip()).first()
     # Always run one bcrypt verification, even for unknown emails (timing equalization).
     password_ok = verify_password(req.password, household.password_hash if household else _DUMMY_HASH)
     if not household or not password_ok:
-        record_failed_login(req.email)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password.",
