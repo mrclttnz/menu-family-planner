@@ -31,6 +31,44 @@ jobs:
       - run: ruff check .
       - run: python -m pytest -q
 
+  backend-postgres:
+    # Issue #60: the PostgreSQL variants (marker `postgres`) of the migration and DB-dependent tests,
+    # on the same major version as production. Each test creates and drops its own database.
+    name: Backend on PostgreSQL 16 (migrations + DB-dependent tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          # Throwaway CI-only service, not a secret: nothing outside this job can reach it.
+          POSTGRES_USER: menu_test
+          POSTGRES_PASSWORD: menu_test
+          POSTGRES_DB: menu_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U menu_test -d menu_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      TEST_POSTGRES_URL: postgresql+psycopg://menu_test:menu_test@localhost:5432/menu_test
+      # Fail (instead of skip) if the URL is missing, so this job can never go green by skipping everything.
+      REQUIRE_POSTGRES: "1"
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q -m postgres
+
   frontend:
     name: Frontend (lint + typecheck + test + build)
     runs-on: ubuntu-latest

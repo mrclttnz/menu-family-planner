@@ -2,6 +2,7 @@ import atexit
 import os
 import shutil
 import tempfile
+import uuid
 
 # Isolation from the real database: this MUST run before any `app.*` import,
 # because app.core.database builds its engine from settings.DATABASE_URL at import
@@ -21,9 +22,9 @@ upgrade_database()
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool, StaticPool
 
 from app.core.database import Base, get_db
 from app.core.database import engine as app_engine
@@ -57,8 +58,60 @@ def _reset_auth_rate_limiter():
     account_limiter.reset()
 
 
+@pytest.fixture
+def postgres_engine_factory():
+    """Makes engines on fresh, empty PostgreSQL databases created on the `TEST_POSTGRES_URL` server.
+
+    Each call creates its own `menu_test_<random>` database (so a test can hold two independent ones,
+    e.g. fresh vs legacy); all of them are dropped at teardown. The database named in the URL is only
+    used to connect and is never written to. Without the URL the test is skipped, unless
+    `REQUIRE_POSTGRES=1` (the CI job), where it fails."""
+    url = os.environ.get("TEST_POSTGRES_URL")
+    if not url:
+        if os.environ.get("REQUIRE_POSTGRES") == "1":
+            pytest.fail("REQUIRE_POSTGRES=1 but TEST_POSTGRES_URL is not set")
+        pytest.skip("TEST_POSTGRES_URL not set (PostgreSQL variant)")
+    base_url = make_url(url)
+    # Safety net: tests create and drop databases, so refuse anything that does not look like a test server.
+    if not base_url.drivername.startswith("postgresql") or "test" not in (base_url.database or ""):
+        pytest.fail("TEST_POSTGRES_URL must be a postgresql URL whose database name contains 'test'")
+
+    admin = create_engine(base_url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
+    created = []
+
+    def _make():
+        name = f"menu_test_{uuid.uuid4().hex[:12]}"
+        with admin.connect() as conn:
+            conn.execute(text(f'CREATE DATABASE "{name}"'))
+        pg_engine = create_engine(base_url.set(database=name), poolclass=NullPool)
+        created.append((name, pg_engine))
+        return pg_engine
+
+    yield _make
+    try:
+        for name, pg_engine in created:
+            pg_engine.dispose()
+            with admin.connect() as conn:
+                conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+    finally:
+        admin.dispose()
+
+
 @pytest.fixture(scope="function")
-def db_session():
+def db_session(request):
+    """SQLite in memory by default. Parametrized with `tests.dialects.ON_BOTH_DIALECTS`, the PostgreSQL
+    variant runs on a fresh database migrated to Alembic head (the real production path)."""
+    if getattr(request, "param", "sqlite") == "postgresql":
+        pg_engine = request.getfixturevalue("postgres_engine_factory")()
+        upgrade_database(pg_engine)
+        session = sessionmaker(autocommit=False, autoflush=False, bind=pg_engine)()
+        seed_system_lookups(session)
+        try:
+            yield session
+        finally:
+            session.close()
+        return
+
     Base.metadata.create_all(bind=engine)
     session = TestingSessionLocal()
     seed_system_lookups(session)

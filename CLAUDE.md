@@ -13,7 +13,8 @@ Family meal-planning web app (dish catalog, per-member preferences, exception-ba
 | :--- | :--- |
 | Install dependencies | `TBD` (not run during onboarding; `backend/.venv` and `frontend/node_modules` already exist. Expected: `pip install -r backend/requirements-dev.txt` / `cd frontend && npm ci`; CI uses the same) |
 | Run locally | `./run_dev.sh` (unverified; serves API + built SPA on :8000; DB is whatever `DATABASE_URL` in `.env` points to) |
-| Full test suite | `cd backend && .venv/bin/python -m pytest -q` (360 pass; isolated from the real DB by `tests/conftest.py`) |
+| Full test suite | `cd backend && .venv/bin/python -m pytest -q` (362 pass, 31 PostgreSQL variants skipped; isolated from the real DB by `tests/conftest.py`) |
+| PostgreSQL tests | `cd backend && TEST_POSTGRES_URL=postgresql+psycopg://menu_test:menu_test@localhost:55432/menu_test .venv/bin/python -m pytest -q -m postgres` (needs a throwaway `postgres:16-alpine`, see `docs/TEST_PLAN.md`; each test creates and drops its own database; the URL's database name must contain `test`) |
 | Single test | `cd backend && .venv/bin/python -m pytest tests/test_auth.py::<name>` |
 | Lint | `cd backend && .venv/bin/ruff check .`; `cd frontend && npm run lint` (ESLint, baseline of 20 warnings via `--max-warnings`; no formatter enforced) |
 | Frontend tests | `cd frontend && npm test` (Vitest 5 + React Testing Library + jsdom; needs Node >= 24.15 locally; `npm run test:watch` for watch mode) |
@@ -21,7 +22,7 @@ Family meal-planning web app (dish catalog, per-member preferences, exception-ba
 | Build | `cd frontend && npm run build` (= `tsc && vite build`; verified with `--outDir` elsewhere) |
 | DB migrations | `cd backend && DATABASE_URL=<throwaway> .venv/bin/alembic upgrade head` / `alembic revision --autogenerate -m "..."` (never against a real DB; deploys use `python -m app.core.db_bootstrap`) |
 | Security scan | `bash scripts/security-scan.sh . forge` (vendored copy of the Bottega plugin scanner; refresh manually from the plugin when it changes) |
-| CI | `.github/workflows/ci.yml`: backend (ruff+pytest), frontend (lint+typecheck+test+build), security (scanner, pip-audit, npm audit enforcing at high+) |
+| CI | `.github/workflows/ci.yml`: backend (ruff+pytest), backend-postgres (`pytest -m postgres` on a PostgreSQL 16 service, `REQUIRE_POSTGRES=1`), frontend (lint+typecheck+test+build), security (scanner, pip-audit, npm audit enforcing at high+) |
 | Dependency audit | `cd backend && pip-audit -r requirements.txt`; `cd frontend && npm audit` |
 
 ## Conventions

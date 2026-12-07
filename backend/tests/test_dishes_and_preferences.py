@@ -1,3 +1,6 @@
+from dialects import ON_BOTH_DIALECTS
+
+
 def test_taxonomies(client, auth_headers):
     # Meal types
     res_meals = client.get("/api/v1/taxonomies/meal-types", headers=auth_headers)
@@ -216,6 +219,8 @@ def test_slot_dish_multiple_notes_and_history(client, auth_headers):
     assert history[0]["meal_date"] == "2026-11-01"
 
 
+# Case-insensitive matching and unique constraints depend on the database: also run on PostgreSQL (Issue #60).
+@ON_BOTH_DIALECTS
 def test_tags_taxonomy_crud_and_validation(client, auth_headers):
     # 1. Create a tag with default color
     res_create = client.post("/api/v1/taxonomies/tags", headers=auth_headers, json={"name": "Veloce"})
@@ -256,6 +261,8 @@ def test_tags_taxonomy_crud_and_validation(client, auth_headers):
     assert res_del.status_code == 204
 
 
+# Case-insensitive matching and unique constraints depend on the database: also run on PostgreSQL (Issue #60).
+@ON_BOTH_DIALECTS
 def test_dishes_with_tags_and_filtering_and_search(client, auth_headers):
     res_statuses = client.get("/api/v1/taxonomies/statuses", headers=auth_headers)
     status_id = res_statuses.json()[0]["id"]
@@ -388,6 +395,8 @@ def test_dish_title_trim_and_validation(client, auth_headers):
     assert len(res_search_empty.json()) >= 1
 
 
+# Case-insensitive matching and unique constraints depend on the database: also run on PostgreSQL (Issue #60).
+@ON_BOTH_DIALECTS
 def test_prevent_duplicate_dish_names(client, auth_headers):
     """P017 / Issue #17: Prevent duplicate dish names in catalog (case-insensitive & trimmed)."""
     res_statuses = client.get("/api/v1/taxonomies/statuses", headers=auth_headers)
