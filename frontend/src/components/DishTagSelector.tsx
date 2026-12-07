@@ -48,7 +48,7 @@ export const DishTagSelector: React.FC<DishTagSelectorProps> = ({
       (t) => t.name.toLowerCase() === cleanName.toLowerCase()
     )
     if (alreadySelected) {
-      setInputError(t('tags.already_added', 'Tag già presente'))
+      setInputError(t('tags.already_added'))
       setInputValue('')
       return
     }
@@ -119,10 +119,10 @@ export const DishTagSelector: React.FC<DishTagSelectorProps> = ({
       <label className="text-xs font-medium text-slate-700 flex items-center justify-between">
         <span className="flex items-center space-x-2">
           <TagIcon className="w-4 h-4 text-brand-600" />
-          <span>{t('tags.label', 'Tag')}</span>
+          <span>{t('tags.label')}</span>
         </span>
         <span className="text-xs text-slate-400 font-normal">
-          {t('tags.helper_hint', 'Premi Invio o virgola per aggiungere')}
+          {t('tags.helper_hint')}
         </span>
       </label>
 
@@ -143,7 +143,7 @@ export const DishTagSelector: React.FC<DishTagSelectorProps> = ({
                 <button
                   type="button"
                   onClick={() => setColorPickerTargetIndex(index)}
-                  title={t('tags.change_color', 'Modifica colore')}
+                  title={t('tags.change_color')}
                   className="p-0.5 rounded-full hover:bg-black/20 text-white/90 hover:text-white transition-colors cursor-pointer"
                 >
                   <Palette className="w-3 h-3" />
@@ -153,7 +153,7 @@ export const DishTagSelector: React.FC<DishTagSelectorProps> = ({
                 <button
                   type="button"
                   onClick={() => handleRemoveTag(index)}
-                  title={t('tags.remove_tag', 'Rimuovi tag')}
+                  title={t('tags.remove_tag')}
                   className="p-0.5 rounded-full hover:bg-black/20 text-white/90 hover:text-white transition-colors cursor-pointer"
                 >
                   <X className="w-3 h-3" />
@@ -171,7 +171,7 @@ export const DishTagSelector: React.FC<DishTagSelectorProps> = ({
             onFocus={() => setIsDropdownOpen(true)}
             placeholder={
               selectedTags.length === 0
-                ? t('tags.input_placeholder', 'Aggiungi tag (es. Veloce, Invernale, Pesce)...')
+                ? t('tags.input_placeholder')
                 : ''
             }
             className="flex-1 min-w-[120px] bg-transparent border-none outline-none text-xs text-slate-800 placeholder-slate-400 py-1 px-1"
@@ -186,13 +186,13 @@ export const DishTagSelector: React.FC<DishTagSelectorProps> = ({
         {isDropdownOpen && filteredSuggestions.length > 0 && (
           <div className="mt-2 p-2 bg-slate-50 border border-slate-200/90 rounded-lg space-y-2 animate-in fade-in duration-100">
             <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>{t('tags.existing_tags', 'Tag esistenti')}</span>
+              <span>{t('tags.existing_tags')}</span>
               <button
                 type="button"
                 onClick={() => setIsDropdownOpen(false)}
                 className="text-slate-400 hover:text-slate-600 font-normal lowercase cursor-pointer"
               >
-                {t('common.close', 'Chiudi')}
+                {t('common.close')}
               </button>
             </div>
             <div className="flex flex-wrap gap-2 max-h-36 overflow-y-auto pr-0.5">

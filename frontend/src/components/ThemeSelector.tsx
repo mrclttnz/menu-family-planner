@@ -82,7 +82,7 @@ export const ThemeSelector: React.FC<ThemeSelectorProps> = ({ isOpen, onClose })
       setActiveTheme(normalized)
       applyTheme(normalized)
     } else {
-      setHexInputError(t('tags.invalid_hex', 'Codice HEX non valido'))
+      setHexInputError(t('tags.invalid_hex'))
     }
   }
 
@@ -108,11 +108,11 @@ export const ThemeSelector: React.FC<ThemeSelectorProps> = ({ isOpen, onClose })
             </div>
             <div>
               <h3 className="text-sm sm:text-base font-semibold text-slate-900 flex items-center gap-2">
-                {t('theme.title', 'Tema & Colori UI')}
+                {t('theme.title')}
                 <Sparkles className="w-4 h-4 text-brand-500" />
               </h3>
               <p className="text-xs text-slate-500">
-                {t('theme.subtitle', "Scegli il colore di base dell'applicazione")}
+                {t('theme.subtitle')}
               </p>
             </div>
           </div>
@@ -129,7 +129,7 @@ export const ThemeSelector: React.FC<ThemeSelectorProps> = ({ isOpen, onClose })
         <div className="mb-5 p-3 rounded-xl bg-slate-50/80 border border-slate-200/80">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-semibold text-slate-700">
-              {t('theme.preview', 'Anteprima Sfumature')}
+              {t('theme.preview')}
             </span>
             <span className="text-xs font-mono font-medium px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 shadow-2xs">
               {activeTheme.toUpperCase()}
@@ -160,7 +160,7 @@ export const ThemeSelector: React.FC<ThemeSelectorProps> = ({ isOpen, onClose })
         {/* Preset Palettes */}
         <div className="mb-5">
           <label className="block text-xs font-semibold text-slate-700 mb-2">
-            {t('theme.presets', 'Palette Predefinite')}
+            {t('theme.presets')}
           </label>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {THEME_PRESETS.map((preset) => {
@@ -194,13 +194,10 @@ export const ThemeSelector: React.FC<ThemeSelectorProps> = ({ isOpen, onClose })
         {/* Custom Base Color */}
         <div className="mb-6 pt-4 border-t border-slate-100">
           <label className="block text-xs font-semibold text-slate-700 mb-1">
-            {t('theme.custom_color', 'Colore Personalizzato')}
+            {t('theme.custom_color')}
           </label>
           <p className="text-xs text-slate-500 mb-3">
-            {t(
-              'theme.custom_color_hint',
-              "Scegli qualsiasi colore e l'interfaccia adatterà automaticamente tutte le sue sfumature."
-            )}
+            {t('theme.custom_color_hint')}
           </p>
 
           <div className="flex items-center space-x-3">
@@ -221,7 +218,7 @@ export const ThemeSelector: React.FC<ThemeSelectorProps> = ({ isOpen, onClose })
                 type="text"
                 value={customHex}
                 onChange={handleCustomHexChange}
-                placeholder={t('theme.hex_placeholder', 'es. #2563eb')}
+                placeholder={t('theme.hex_placeholder')}
                 className={`w-full px-3 py-2 rounded-xl text-xs sm:text-sm font-mono border focus:outline-none transition-colors ${
                   hexInputError
                     ? 'border-rose-400 focus:ring-1 focus:ring-rose-400 bg-rose-50/30'
@@ -241,7 +238,7 @@ export const ThemeSelector: React.FC<ThemeSelectorProps> = ({ isOpen, onClose })
             className="flex items-center space-x-2 px-3 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
-            <span>{t('theme.reset_default', 'Reimposta Predefinito')}</span>
+            <span>{t('theme.reset_default')}</span>
           </button>
 
           <button
@@ -249,7 +246,7 @@ export const ThemeSelector: React.FC<ThemeSelectorProps> = ({ isOpen, onClose })
             onClick={onClose}
             className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white font-medium text-xs sm:text-sm rounded-lg shadow-2xs transition-colors cursor-pointer"
           >
-            {t('common.close', 'Chiudi')}
+            {t('common.close')}
           </button>
         </div>
       </div>

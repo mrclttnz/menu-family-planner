@@ -126,6 +126,31 @@ describe('@page CSS and font scale', () => {
     expect((container.querySelector('.print-page-box') as HTMLElement).style.getPropertyValue('--print-lines')).toBe('4')
   })
 
+  it('a long dish title is truncated on one line in the vertical grid, so it counts as one line (#79)', () => {
+    // maxPrintLines counts one line per dish: valid only while the vertical cell never wraps a title.
+    const { container } = render(<CalendarView {...baseProps} />)
+    const longTitle = Array.from(container.querySelectorAll('.print-fit-v table .print-dish-title')).find((el) =>
+      el.textContent?.includes('X'.repeat(120))
+    )
+    expect(longTitle).toBeDefined()
+    expect(longTitle).toHaveClass('truncate')
+    expect(longTitle?.parentElement).toHaveClass('truncate')
+    expect(longTitle?.className).not.toMatch(/print:whitespace-normal|print:break|print:line-clamp/)
+    // The slot note is counted as one line too: its container truncates as well
+    const note = Array.from(container.querySelectorAll('.print-fit-v table span')).find(
+      (el) => el.textContent === 'Ospiti a cena'
+    )
+    expect(note).toBeDefined()
+    expect(note?.closest('.truncate')).not.toBeNull()
+  })
+
+  it('names the vertical fit constants as CSS variables (#79)', () => {
+    const { container } = render(<CalendarView {...baseProps} />)
+    const styles = css(container)
+    expect(styles).toMatch(/--print-v-chrome: 110px;/)
+    expect(styles).toMatch(/100cqh - var\(--print-v-chrome\)/)
+  })
+
   it('defines the three text scales', () => {
     const { container } = render(<CalendarView {...baseProps} />)
     for (const s of ['normal', 'large', 'xlarge']) expect(css(container)).toContain(`.print-scale-${s}`)
