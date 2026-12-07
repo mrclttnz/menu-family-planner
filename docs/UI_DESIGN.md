@@ -17,7 +17,7 @@ Result of the UI polish pass (Slice S43, "unslop" method): every size, color, wo
 | Accent | `brand-*` CSS variables (user theme, S19). Used for the primary action, the selection and links, not for chrome or icons. |
 | Font | Figtree Variable (`@fontsource-variable/figtree`, self-hosted, bundled by Vite; no external request), system font fallback. Tabular figures on by default (`index.css`). |
 | Type scale | Minimum 12px (`text-xs`). Weights 400/500; 600 (`font-semibold`) only for titles. No uppercase or tracked labels, no italic, no `bold`. |
-| Spacing | 4px grid: use Tailwind steps `0.5, 1, 2, 3, 4, 5, 6, 8…`; no `1.5/2.5/3.5` steps and no off-grid `[Npx]` paddings. The `print:` variants keep their own print sizes. |
+| Spacing | 4px grid: use Tailwind steps `0.5, 1, 2, 3, 4, 5, 6, 8…`; no `1.5/2.5/3.5` steps and no off-grid `[Npx]` values (multiple of 4) on paddings, margins, gaps, positions (`inset`, `top`…) and sizes (`w`, `h`, min/max). Tokens with a `print:` variant (in any position, e.g. `md:print:`) keep their own print sizes. |
 | Icons | `lucide-react` only, 16px (`w-4 h-4`) in controls, 12px inline in dense meta text, text color of the surrounding role. No emoji or text glyphs (`✕ ✓ ➔ >>`) as icons, in code or in i18n strings. |
 | Radius | Controls `rounded-md`, cards `rounded-lg`/`rounded-xl`, pills `rounded-full`. Inner radius = outer radius − padding. |
 | Surfaces | White cards on `slate-50`, hairline borders (`slate-200`). No hue gradients, no colored shadows, no backdrop blur. |

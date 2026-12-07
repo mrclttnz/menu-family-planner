@@ -153,7 +153,7 @@ export const DishTagSelector: React.FC<DishTagSelectorProps> = ({
                 <button
                   type="button"
                   onClick={() => handleRemoveTag(index)}
-                  title={t('tags.remove_tag', 'Rimuovi tag')}
+                  title={t('tags.remove_tag')}
                   className="p-0.5 rounded-full hover:bg-black/20 text-white/90 hover:text-white transition-colors cursor-pointer"
                 >
                   <X className="w-3 h-3" />

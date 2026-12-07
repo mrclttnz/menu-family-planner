@@ -16,6 +16,7 @@ export const PrintHeader: React.FC<PrintHeaderProps> = ({ householdName, startDa
   const { t } = useTranslation()
   return (
       <div className="hidden print:flex print:items-center print:justify-between print:mb-2 print:pb-1.5 border-b-2 border-brand-500 shrink-0">
+        {/* Its printed height is part of --print-v-chrome (PrintStyles.tsx, vertical grid fit): keep them in step. */}
         <div className="flex items-center space-x-3">
           <Utensils className="w-5 h-5 text-slate-900" />
           <div>

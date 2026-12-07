@@ -921,11 +921,11 @@ export const DishesView: React.FC<DishesViewProps> = ({
                               </p>
                             </div>
                           </div>
-                          <button aria-label={t('common.close')}
+                          <button aria-label={t('dishes.remove_file')}
                             type="button"
                             onClick={() => setImportFile(null)}
                             className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md cursor-pointer"
-                            title="Rimuovi file"
+                            title={t('dishes.remove_file')}
                           >
                             <X className="w-4 h-4" />
                           </button>

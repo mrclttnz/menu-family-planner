@@ -4,40 +4,147 @@ import en from './locales/en.json'
 import it_ from './locales/it.json'
 
 // Guard for the UI design rules (docs/UI_DESIGN.md): regressions of the unslop polish (S43) fail here.
-const sources = import.meta.glob(['./App.tsx', './components/**/*.tsx', '!./components/**/*.test.tsx'], {
+// Every non-test .tsx under src (components and helpers such as App.tsx, main.tsx) plus index.css (#79).
+const sources = import.meta.glob(['./**/*.tsx', '!./**/*.test.tsx'], {
   query: '?raw',
   import: 'default',
   eager: true,
 }) as Record<string, string>
+const indexCss = (import.meta.glob('./index.css', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)[
+  './index.css'
+]
 
 const EMOJI = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}]/u
-// Utility must not be preceded by `print:` (the print layout keeps its own sizes)
-const forbidden: Array<[string, RegExp]> = [
-  ['text below 12px', /(?<!print:)(?<![\w-])text-\[(?:8|9|10|11)px\]/],
-  ['hue gradient', /(?<![\w-])bg-gradient-/],
-  ['transition-all', /(?<![\w-])transition-all(?![\w-])/],
-  ['backdrop blur', /(?<![\w-])backdrop-blur/],
-  ['uppercase tracked label', /(?<![\w-])(?:uppercase|tracking-wide|tracking-wider|tracking-widest)(?![\w-])/],
-  ['heavy weight', /(?<!print:)(?<![\w-])font-(?:bold|extrabold|black)(?![\w-])/],
-  ['italic emphasis', /(?<![\w-])italic(?![\w-])/],
-  ['off-grid half step spacing', /(?<!print:)(?<![\w-])(?:p|px|py|pt|pb|pl|pr|mt|mb|ml|mr|gap|space-x|space-y)-(?:1\.5|2\.5|3\.5)(?![\w.])/],
-  ['hover scale', /(?<![\w-])hover:scale-/],
-  ['text glyph used as icon', />\s*(?:✕|✓|➔|>>|<<)\s*</],
+
+/**
+ * Tailwind class tokens of a source, split into variants and utility: `md:print:hover:p-1.5` gives
+ * variants ['md', 'print', 'hover'] and utility 'p-1.5'. A token is a print token when any of its variants
+ * is `print`, whatever the order (#79: `md:print:...`, `print:hover:...`).
+ */
+interface ClassToken {
+  token: string
+  utility: string
+  variants: string[]
+  print: boolean
+}
+
+function classTokens(src: string): ClassToken[] {
+  // Word characters, or an arbitrary value in brackets (which may hold parentheses, e.g. h-[calc(100%/8)])
+  return (src.match(/(?:[!\w:.\-/%#]|\[[^\]\s]*\])+/g) ?? [])
+    .filter((t) => /[a-z]/.test(t))
+    .map((token) => {
+      const parts = token.split(/:(?![^[]*\])/)
+      const utility = parts[parts.length - 1].replace(/^!/, '')
+      const variants = parts.slice(0, -1)
+      return { token, utility, variants, print: variants.includes('print') }
+    })
+}
+
+// [rule, utility pattern (whole utility), exempt in print]
+const SPACING = '(?:-?(?:p|px|py|pt|pb|pl|pr|ps|pe|m|mx|my|mt|mb|ml|mr|ms|me|gap|gap-x|gap-y|space-x|space-y|inset|inset-x|inset-y|top|right|bottom|left|start|end|w|h|min-w|min-h|max-w|max-h|size|translate-x|translate-y))'
+const forbidden: Array<[string, RegExp | ((t: ClassToken) => boolean), boolean]> = [
+  ['text below 12px', /^text-\[(?:[0-9]|1[01])(?:\.\d+)?px\]$/, true],
+  ['hue gradient', /^bg-gradient-/, false],
+  ['transition-all', /^transition-all$/, false],
+  ['backdrop blur', /^backdrop-blur/, false],
+  ['uppercase tracked label', /^(?:uppercase|tracking-wide|tracking-wider|tracking-widest)$/, false],
+  ['heavy weight', /^font-(?:bold|extrabold|black)$/, true],
+  ['italic emphasis', /^italic$/, false],
+  ['off-grid half step spacing', new RegExp(`^${SPACING}-(?:1\\.5|2\\.5|3\\.5)$`), true],
+  // Arbitrary pixel values on spacing and sizing must stay on the 4px grid too (#79)
+  ['off-grid arbitrary px', (t) => {
+    const m = new RegExp(`^${SPACING}-\\[(\\d+(?:\\.\\d+)?)px\\]$`).exec(t.utility)
+    return m !== null && Number(m[1]) % 4 !== 0
+  }, true],
+  ['hover scale', (t) => t.variants.includes('hover') && /^-?scale-/.test(t.utility), false],
 ]
+
+/** Names of the rules that a source snippet breaks (used to test the rules themselves). */
+function violations(src: string): string[] {
+  const tokens = classTokens(src)
+  return forbidden
+    .filter(([, rule, printExempt]) =>
+      tokens.some((t) => (typeof rule === 'function' ? rule(t) : rule.test(t.utility)) && !(printExempt && t.print))
+    )
+    .map(([name]) => name)
+}
+
+/** Class tokens that break a rule, as "file: token" for a readable failure. */
+function offenders(rule: RegExp | ((t: ClassToken) => boolean), printExempt: boolean): string[] {
+  const breaks = typeof rule === 'function' ? rule : (t: ClassToken) => rule.test(t.utility)
+  return Object.entries(sources).flatMap(([file, src]) =>
+    classTokens(src)
+      .filter((t) => breaks(t) && !(printExempt && t.print))
+      .map((t) => `${file}: ${t.token}`)
+  )
+}
+
+/** index.css without its @media print blocks (print keeps its own sizes). */
+function screenCss(css: string): string {
+  let out = ''
+  let i = 0
+  while (i < css.length) {
+    const at = css.indexOf('@media print', i)
+    if (at === -1) return out + css.slice(i)
+    out += css.slice(i, at)
+    let depth = 0
+    let j = css.indexOf('{', at)
+    for (; j < css.length; j++) {
+      if (css[j] === '{') depth++
+      else if (css[j] === '}' && --depth === 0) break
+    }
+    i = j + 1
+  }
+  return out
+}
+
+describe('design rule matchers (#79)', () => {
+  it('treat a token as print whatever the variant order', () => {
+    expect(violations('className="md:print:text-[10px] print:hover:font-bold hover:print:p-1.5"')).toEqual([])
+    expect(violations('className="md:text-[10px]"')).toEqual(['text below 12px'])
+    expect(violations('className="hover:md:font-bold"')).toEqual(['heavy weight'])
+  })
+
+  it('apply the 4px grid to positions, sizes and arbitrary px values', () => {
+    for (const cls of ['top-1.5', 'inset-x-2.5', 'w-3.5', 'h-1.5', 'space-y-2.5', 'md:-translate-y-1.5']) {
+      expect(violations(`className="${cls}"`), cls).toEqual(['off-grid half step spacing'])
+    }
+    for (const cls of ['w-[30px]', 'min-h-[50px]', 'max-w-[1550px]', 'top-[3px]', 'gap-[10px]']) {
+      expect(violations(`className="${cls}"`), cls).toEqual(['off-grid arbitrary px'])
+    }
+    expect(violations('className="w-[32px] min-h-[48px] max-w-[1552px] h-[calc(100%/8)] w-[50%] p-0.5"')).toEqual([])
+  })
+
+  it('flag hover scale only, not a static scale', () => {
+    expect(violations('className="hover:scale-105"')).toEqual(['hover scale'])
+    expect(violations('className="scale-110"')).toEqual([])
+  })
+})
 
 describe('UI design rules', () => {
   it('finds the component sources', () => {
     expect(Object.keys(sources).length).toBeGreaterThan(10)
   })
 
-  for (const [rule, pattern] of forbidden) {
+  for (const [rule, pattern, printExempt] of forbidden) {
     it(`no ${rule} in components`, () => {
-      const offenders = Object.entries(sources)
-        .filter(([, src]) => pattern.test(src))
-        .map(([file]) => file)
-      expect(offenders).toEqual([])
+      expect(offenders(pattern, printExempt)).toEqual([])
     })
   }
+
+  it('no text glyph used as icon', () => {
+    const glyph = />\s*(?:✕|✓|➔|>>|<<)\s*</
+    expect(Object.entries(sources).filter(([, src]) => glyph.test(src)).map(([file]) => file)).toEqual([])
+  })
+
+  it('index.css follows the same rules on screen', () => {
+    const css = screenCss(indexCss)
+    expect(css).not.toMatch(/font-size:\s*(?:[0-9]|1[01])(?:\.\d+)?px/)
+    expect(css).not.toMatch(/font-weight:\s*(?:[7-9]00|bold|bolder)/)
+    expect(css).not.toMatch(/text-transform:\s*uppercase|letter-spacing|backdrop-filter|transition:\s*all|font-style:\s*italic/)
+    expect(css).not.toMatch(/(?:linear|radial|conic)-gradient/)
+    expect(EMOJI.test(indexCss)).toBe(false)
+  })
 
   it('every icon-only X button has an accessible name', () => {
     const iconOnly = /<button((?:[^>]|=>)*)>\s*<X\s[^>]*\/>\s*<\/button>/g

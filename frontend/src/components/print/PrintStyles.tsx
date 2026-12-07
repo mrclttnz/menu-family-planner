@@ -39,12 +39,19 @@ export const PrintStyles: React.FC<{ landscape: boolean }> = ({ landscape }) => 
           }
 
           /* Vertical grid: always fit the 7 rows on one A4 page. The page box is a size container, so
-             100cqh is its fixed height. 110px covers the print header and the table head, 20px the row padding,
-             6px the padding and gap around each line, 1.25 the line height. Text only shrinks when the busiest
-             row would not fit (never below 8px). */
+             100cqh is its fixed height. Text only shrinks when the busiest row would not fit (never below 8px).
+             The fixed heights are named here; if PrintHeader.tsx or the table head of the vertical grid
+             (CalendarView.tsx) change height, update --print-v-chrome (#79). */
           .print-fit-v {
             container-type: size;
-            --print-dish-fit: min(var(--print-dish-size), max(8px, calc((((100cqh - 110px) / 7 - 20px) / var(--print-lines) - 6px) / 1.25)));
+            /* PrintHeader (title row, its bottom padding, border and margin) + the meal-type table head */
+            --print-v-chrome: 110px;
+            /* Vertical padding of one day row (print:py-2.5 on the cells, both sides) */
+            --print-v-row-pad: 20px;
+            /* Padding and gap around each text line inside a cell */
+            --print-v-line-pad: 6px;
+            --print-v-line-height: 1.25;
+            --print-dish-fit: min(var(--print-dish-size), max(8px, calc((((100cqh - var(--print-v-chrome)) / 7 - var(--print-v-row-pad)) / var(--print-lines) - var(--print-v-line-pad)) / var(--print-v-line-height))));
             --print-meta-fit: min(var(--print-meta-size), calc(var(--print-dish-fit) * 0.86));
           }
           .print-fit-v .print-dish-title { font-size: var(--print-dish-fit) !important; }
