@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
 import { Dish, DishStatus, CourseType, SourceType, SlotDishNote, DishImportResult } from '../types'
 import { api } from '../api'
 import { getLocalizedStatusName, getLocalizedCourseName, getLocalizedSourceName } from '../taxonomyUtils'
@@ -36,6 +36,9 @@ import { Tag } from '../types'
 import { importErrorLabel } from './importErrorLabel'
 import { ImportNewItems } from './ImportNewItems'
 import { DishModal } from './DishModal'
+
+// Inline markup allowed in the import help strings of the locale files (#115).
+const IMPORT_HELP_MARKUP = { b: <strong />, c: <code />, i: <em /> }
 
 interface DishesViewProps {
   dishes: Dish[]
@@ -164,7 +167,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
         search: search.trim() || undefined,
       })
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Errore durante l\'esportazione.')
+      alert(err instanceof Error ? err.message : t('dishes.export_failed'))
     } finally {
       setIsExporting(false)
     }
@@ -174,13 +177,13 @@ export const DishesView: React.FC<DishesViewProps> = ({
     try {
       await api.downloadImportTemplate(format)
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Errore durante il download del modello.')
+      alert(err instanceof Error ? err.message : t('dishes.template_download_failed'))
     }
   }
 
   const handleExecuteImport = async () => {
     if (!importFile) {
-      setImportError('Seleziona un file Excel (.xlsx), CSV (.csv) o JSON (.json) da importare.')
+      setImportError(t('dishes.import_no_file'))
       return
     }
     setImportError(null)
@@ -192,7 +195,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
         await onRefreshDishes?.()
       }
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : 'Errore durante l\'importazione.')
+      setImportError(err instanceof Error ? err.message : t('dishes.import_failed'))
     } finally {
       setIsImporting(false)
     }
@@ -291,7 +294,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
               onClick={() => setIsExportDropdownOpen(!isExportDropdownOpen)}
               disabled={isExporting}
               className="flex items-center space-x-1 px-2 sm:px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium rounded-lg border border-slate-200 shadow-2xs transition-colors disabled:opacity-50 cursor-pointer"
-              title="Export"
+              title={t('dishes.btn_export')}
             >
               {isExporting ? (
                 <Loader2 className="w-4 h-4 animate-spin text-slate-600" />
@@ -345,7 +348,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
               setImportError(null)
             }}
             className="flex items-center space-x-1 px-2 sm:px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium rounded-lg border border-slate-200 shadow-2xs transition-colors cursor-pointer"
-            title="Import"
+            title={t('dishes.btn_import')}
           >
             <Upload className="w-4 h-4 text-slate-600" />
             <span className="hidden sm:inline">{t('dishes.btn_import')}</span>
@@ -607,7 +610,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
                           <div className="flex items-center space-x-2 truncate text-xs">
                             <Book className="w-3 h-3 text-slate-400 flex-shrink-0" />
                             <span className="truncate">
-                              {dish.source.source_reference || (dish.source.source_type_name ? getLocalizedSourceName(dish.source.source_type_name, t) : 'Ricetta')}
+                              {dish.source.source_reference || (dish.source.source_type_name ? getLocalizedSourceName(dish.source.source_type_name, t) : t('dishes.source_fallback'))}
                             </span>
                           </div>
 
@@ -618,7 +621,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
                               rel="noopener noreferrer"
                               className="flex items-center space-x-0.5 text-brand-600 hover:text-brand-700 font-medium ml-2 flex-shrink-0 text-xs"
                             >
-                              <span>Link</span>
+                              <span>{t('dishes.source_link')}</span>
                               <ExternalLink className="w-3 h-3" />
                             </a>
                           )}
@@ -833,10 +836,10 @@ export const DishesView: React.FC<DishesViewProps> = ({
                 </div>
                 <div>
                   <h3 className="font-semibold text-slate-800 text-sm sm:text-base">
-                    Importa Ricette & Piatti
+                    {t('dishes.import_title')}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Carica file Excel (.xlsx), CSV (.csv) o JSON (.json) con campi in inglese
+                    {t('dishes.import_subtitle')}
                   </p>
                 </div>
               </div>
@@ -857,20 +860,20 @@ export const DishesView: React.FC<DishesViewProps> = ({
                   <div className="p-3 bg-emerald-50 rounded-lg border border-emerald-200 space-y-2">
                     <div className="flex items-center space-x-2 text-emerald-800 font-semibold text-xs sm:text-sm">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>Elaborazione completata con successo!</span>
+                      <span>{t('dishes.import_done')}</span>
                     </div>
                     <div className="grid grid-cols-3 gap-2 pt-1 text-center">
                       <div className="bg-white p-2 rounded-md border border-emerald-100">
                         <span className="block text-emerald-700 font-semibold text-base">{importResult.created}</span>
-                        <span className="text-xs text-slate-500">Nuovi Piatti</span>
+                        <span className="text-xs text-slate-500">{t('dishes.import_created')}</span>
                       </div>
                       <div className="bg-white p-2 rounded-md border border-emerald-100">
                         <span className="block text-blue-700 font-semibold text-base">{importResult.updated}</span>
-                        <span className="text-xs text-slate-500">Aggiornati</span>
+                        <span className="text-xs text-slate-500">{t('dishes.import_updated')}</span>
                       </div>
                       <div className="bg-white p-2 rounded-md border border-emerald-100">
                         <span className="block text-slate-600 font-semibold text-base">{importResult.skipped}</span>
-                        <span className="text-xs text-slate-500">Ignorati</span>
+                        <span className="text-xs text-slate-500">{t('dishes.import_skipped')}</span>
                       </div>
                     </div>
                   </div>
@@ -881,7 +884,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
                     <div className="p-3 bg-amber-50 rounded-lg border border-amber-200 space-y-2">
                       <div className="flex items-center space-x-2 text-amber-800 font-semibold text-xs">
                         <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                        <span>Segnalazioni su righe non importate ({importResult.errors.length}):</span>
+                        <span>{t('dishes.import_rejected_rows', { count: importResult.errors.length })}</span>
                       </div>
                       <div className="max-h-40 overflow-y-auto space-y-1 pr-1 text-xs">
                         {importResult.errors.map((err, i) => (
@@ -901,7 +904,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
                   {/* File Upload Dropzone */}
                   <div>
                     <label className="block font-medium text-slate-700 mb-1 text-xs">
-                      Seleziona File (.xlsx, .csv o .json) <span className="text-rose-500">*</span>
+                      {t('dishes.import_file_label')} <span className="text-rose-500">*</span>
                     </label>
                     <div className="border-2 border-dashed border-slate-200 hover:border-brand-400 rounded-lg p-4 text-center bg-slate-50/60 transition-colors">
                       {importFile ? (
@@ -934,10 +937,10 @@ export const DishesView: React.FC<DishesViewProps> = ({
                         <label className="cursor-pointer block">
                           <Upload className="w-7 h-7 mx-auto text-slate-400 mb-1" />
                           <span className="text-xs font-medium text-brand-600 hover:underline">
-                            Scegli un file
+                            {t('dishes.import_choose_file')}
                           </span>{' '}
-                          <span className="text-xs text-slate-500">oppure trascinalo qui</span>
-                          <p className="text-xs text-slate-400 mt-1">Formati supportati: Excel (.xlsx), CSV (.csv) e JSON (.json) fino a 5 MB</p>
+                          <span className="text-xs text-slate-500">{t('dishes.import_or_drop')}</span>
+                          <p className="text-xs text-slate-400 mt-1">{t('dishes.import_formats_hint')}</p>
                           <input
                             type="file"
                             accept=".xlsx,.csv,.json"
@@ -957,7 +960,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
                   {/* Duplicate Strategy */}
                   <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
                     <span className="block font-medium text-slate-800 text-xs">
-                      Se un piatto esiste già nel catalogo (stesso titolo):
+                      {t('dishes.import_duplicates_label')}
                     </span>
                     <div className="space-y-2">
                       <label className="flex items-start space-x-2 cursor-pointer">
@@ -969,9 +972,9 @@ export const DishesView: React.FC<DishesViewProps> = ({
                           className="mt-0.5 text-brand-600 focus:ring-brand-500 cursor-pointer"
                         />
                         <div>
-                          <span className="font-medium text-slate-800 text-xs">Salta piatti già presenti</span>
+                          <span className="font-medium text-slate-800 text-xs">{t('dishes.import_mode_skip')}</span>
                           <span className="block text-xs text-slate-500">
-                            I piatti con lo stesso titolo non verranno sovrascritti (consigliato per aggiunte incrementali).
+                            {t('dishes.import_mode_skip_hint')}
                           </span>
                         </div>
                       </label>
@@ -984,9 +987,9 @@ export const DishesView: React.FC<DishesViewProps> = ({
                           className="mt-0.5 text-brand-600 focus:ring-brand-500 cursor-pointer"
                         />
                         <div>
-                          <span className="font-medium text-slate-800 text-xs">Aggiorna piatti già presenti</span>
+                          <span className="font-medium text-slate-800 text-xs">{t('dishes.import_mode_update')}</span>
                           <span className="block text-xs text-slate-500">
-                            I dati del piatto esistente verranno aggiornati con quelli presenti nel file.
+                            {t('dishes.import_mode_update_hint')}
                           </span>
                         </div>
                       </label>
@@ -996,7 +999,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
                   {/* Template & Instructions Box */}
                   <div className="p-3 bg-slate-50/80 rounded-lg border border-slate-200/80 space-y-2 text-xs text-slate-600">
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
-                      <span className="font-medium text-slate-800">Modelli con intestazioni in inglese:</span>
+                      <span className="font-medium text-slate-800">{t('dishes.import_templates_label')}</span>
                       <div className="flex items-center space-x-2 flex-wrap">
                         <button
                           type="button"
@@ -1027,9 +1030,9 @@ export const DishesView: React.FC<DishesViewProps> = ({
                       </div>
                     </div>
                     <p className="text-xs text-slate-500 leading-relaxed">
-                      • <strong>Campi obbligatori:</strong> <code>title</code>, <code>status</code> (es. <em>OK</em>), <code>courses</code> (es. <em>["Secondo", "Piatto unico"]</em> o <em>Primo</em>).<br />
-                      • <strong>Campi facoltativi:</strong> <code>description</code>, <code>notes</code>, <code>source_type</code>, <code>source_reference</code>, <code>source_url</code>.<br />
-                      • Le intestazioni e i nomi delle chiavi sono rigorosamente in <strong>inglese</strong>.
+                      • <Trans i18nKey="dishes.import_fields_required" components={IMPORT_HELP_MARKUP} /><br />
+                      • <Trans i18nKey="dishes.import_fields_optional" components={IMPORT_HELP_MARKUP} /><br />
+                      • <Trans i18nKey="dishes.import_fields_english" components={IMPORT_HELP_MARKUP} />
                     </p>
                   </div>
 
