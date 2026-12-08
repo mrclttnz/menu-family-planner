@@ -44,7 +44,9 @@ const picker = () => screen.queryByRole('dialog', { name: /Select or search for 
 
 function openQuickCreate(onCreateDish: () => Promise<unknown>) {
   render(<CalendarView {...baseProps} onCreateDish={onCreateDish as never} />)
-  fireEvent.click(screen.getAllByTitle('Add dish to this meal')[0])
+  const opener = screen.getAllByTitle('Add dish to this meal')[0]
+  opener.focus()
+  fireEvent.click(opener)
   fireEvent.click(screen.getByRole('button', { name: '+ New' }))
   const title = screen.getByPlaceholderText('e.g. Porcini Mushroom Risotto')
   fireEvent.change(title, { target: { value: 'Risotto' } })
@@ -85,5 +87,7 @@ describe('slot dish picker quick create', () => {
 
     resolve({ id: 5 })
     await waitFor(() => expect(picker()).not.toBeInTheDocument())
+    // A successful save closes the picker normally: focus goes back to the opener, not to a search field
+    expect(screen.getAllByTitle('Add dish to this meal')[0]).toHaveFocus()
   })
 })
