@@ -103,6 +103,7 @@
   },
   "calendar": {
     "confirm_delete_slot_note": "Are you sure you want to delete the note of this meal?",
+    "create_dish_failed": "Could not create the dish.",
     "title": "Meal Planner",
     "subtitle": "Plan and customize weekly meals for the whole family",
     "start_day_from": "Starts on:",
@@ -300,6 +301,7 @@
     "import_failed": "Import failed.",
     "template_download_failed": "Could not download the template.",
     "export_failed": "Export failed.",
+    "save_failed": "Could not save the dish.",
     "source_fallback": "Recipe",
     "source_link": "Link",
     "no_dishes_found": "No dishes found with the selected filters.",
@@ -377,6 +379,7 @@
     "select_color": "Choose Tag Color",
     "color_for_tag": "Color for tag \"{{tag}}\"",
     "preview": "Preview",
+    "preview_sample": "Tag name",
     "preset_colors": "Preset Colors",
     "custom_color_or_matrix": "Custom Color (HEX or Matrix)",
     "matrix_picker": "Palette",

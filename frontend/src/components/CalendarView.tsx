@@ -495,7 +495,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       setSelectedSlotForDish(null)
       setIsCreatingDish(false)
     } catch (err: any) {
-      setCreateDishError(err.message || 'Errore nella creazione del piatto')
+      setCreateDishError(err.message || t('calendar.create_dish_failed'))
     } finally {
       setIsSavingDish(false)
     }

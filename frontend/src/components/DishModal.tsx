@@ -148,7 +148,7 @@ export const DishModal: React.FC<DishModalProps> = ({
       await onSave(payload, dish ? dish.id : undefined)
       onClose()
     } catch (err: any) {
-      setFormError(err.message || 'Errore nel salvataggio')
+      setFormError(err.message || t('dishes.save_failed'))
     } finally {
       setSubmitting(false)
     }

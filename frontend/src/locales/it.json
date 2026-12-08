@@ -103,6 +103,7 @@
   },
   "calendar": {
     "confirm_delete_slot_note": "Sei sicuro di voler eliminare la nota di questo pasto?",
+    "create_dish_failed": "Impossibile creare il piatto.",
     "title": "Pianificatore Pasti",
     "subtitle": "Pianifica e personalizza i pasti della settimana per tutta la famiglia",
     "start_day_from": "Inizia da:",
@@ -300,6 +301,7 @@
     "import_failed": "Importazione non riuscita.",
     "template_download_failed": "Impossibile scaricare il modello.",
     "export_failed": "Esportazione non riuscita.",
+    "save_failed": "Impossibile salvare il piatto.",
     "source_fallback": "Ricetta",
     "source_link": "Link",
     "no_dishes_found": "Nessun piatto trovato con i filtri selezionati.",
@@ -377,6 +379,7 @@
     "select_color": "Scegli Colore Tag",
     "color_for_tag": "Colore per il tag \"{{tag}}\"",
     "preview": "Anteprima",
+    "preview_sample": "Nome del tag",
     "preset_colors": "Colori Preimpostati",
     "custom_color_or_matrix": "Colore Personalizzato (HEX o Matrice)",
     "matrix_picker": "Tavolozza",

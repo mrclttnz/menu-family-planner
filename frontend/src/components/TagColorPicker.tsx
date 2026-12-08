@@ -123,7 +123,7 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
                 className="inline-block mt-0.5 px-3 py-0.5 rounded-full text-xs font-medium text-white shadow-2xs truncate"
                 style={{ backgroundColor: selectedColor }}
               >
-                {tagName || 'Tag Preview'}
+                {tagName || t('tags.preview_sample')}
               </span>
             </div>
           </div>

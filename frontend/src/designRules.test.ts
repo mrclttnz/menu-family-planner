@@ -202,6 +202,12 @@ describe('UI design rules', () => {
     expect(Object.entries(sources).filter(([, src]) => literal.test(src)).map(([file]) => file)).toEqual([])
   })
 
+  it('no literal text as a fallback value (`|| \'Save failed\'`, `?? "Preview"`: it comes from the locale files, #133)', () => {
+    // A fallback string that starts with a capital or holds a space reads as copy; colors such as '#3B82F6' pass
+    const literal = /(?:\|\||\?\?)\s*(['"`])(?:[A-Z]|[^'"`\n]*\s)[^'"`\n]*\1/
+    expect(Object.entries(sources).filter(([, src]) => literal.test(src)).map(([file]) => file)).toEqual([])
+  })
+
   it('no emoji in component sources', () => {
     const offenders = Object.entries(sources).filter(([, src]) => EMOJI.test(src)).map(([file]) => file)
     expect(offenders).toEqual([])
