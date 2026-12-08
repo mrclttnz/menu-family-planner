@@ -41,6 +41,7 @@ import {
   Pencil,
   ArrowRight,
   UserCheck,
+  Loader2,
 } from 'lucide-react'
 import { DishModal } from './DishModal'
 import { EditSlotDishModal } from './EditSlotDishModal'
@@ -362,7 +363,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   }
 
   const handleDeleteSlotNote = async (slotId: number) => {
-    if (window.confirm('Sei sicuro di voler eliminare la nota per questo pasto?')) {
+    if (window.confirm(t('calendar.confirm_delete_slot_note'))) {
       if (onUpdateSlotNotes) {
         await onUpdateSlotNotes(slotId, null)
       }
@@ -1880,7 +1881,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     disabled={isSavingDish}
                     className="px-3 py-1 rounded-md text-xs font-medium bg-brand-600 text-white hover:bg-brand-700 transition-colors shadow-2xs flex items-center space-x-1"
                   >
-                    {isSavingDish && <span className="animate-spin mr-1">⏳</span>}
+                    {isSavingDish && <Loader2 className="w-4 h-4 animate-spin" />}
                     <span>{t('calendar.assign')}</span>
                   </button>
                 </div>

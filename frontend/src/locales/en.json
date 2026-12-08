@@ -102,6 +102,7 @@
     "family_preferences": "Family tastes"
   },
   "calendar": {
+    "confirm_delete_slot_note": "Are you sure you want to delete the note of this meal?",
     "title": "Meal Planner",
     "subtitle": "Plan and customize weekly meals for the whole family",
     "start_day_from": "Starts on:",

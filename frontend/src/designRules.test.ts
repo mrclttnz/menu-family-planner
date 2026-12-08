@@ -14,7 +14,9 @@ const indexCss = (import.meta.glob('./index.css', { query: '?raw', import: 'defa
   './index.css'
 ]
 
-const EMOJI = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}]/u
+// Pictographs and flags (U+1F000-1FAFF), technical symbols such as ⏳ (U+2300-23FF), dingbats, misc symbols and
+// arrows (U+2600-27BF, U+2B00-2BFF), and the emoji variation selector (#129).
+const EMOJI = /[\u{1F000}-\u{1FAFF}\u{2300}-\u{23FF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]|\u{FE0F}/u
 
 /**
  * Tailwind class tokens of a source, split into variants and utility: `md:print:hover:p-1.5` gives
@@ -193,6 +195,11 @@ describe('UI design rules', () => {
     const duplicated = labelIds.filter((id, i) => labelIds.indexOf(id) !== i)
     expect(problems).toEqual([])
     expect(duplicated).toEqual([])
+  })
+
+  it('no confirm or alert with a literal text (every message comes from the locale files, #129)', () => {
+    const literal = /\b(?:confirm|alert)\(\s*['"`]/
+    expect(Object.entries(sources).filter(([, src]) => literal.test(src)).map(([file]) => file)).toEqual([])
   })
 
   it('no emoji in component sources', () => {

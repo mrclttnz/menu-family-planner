@@ -102,6 +102,7 @@
     "family_preferences": "Gusti famiglia"
   },
   "calendar": {
+    "confirm_delete_slot_note": "Sei sicuro di voler eliminare la nota di questo pasto?",
     "title": "Pianificatore Pasti",
     "subtitle": "Pianifica e personalizza i pasti della settimana per tutta la famiglia",
     "start_day_from": "Inizia da:",
