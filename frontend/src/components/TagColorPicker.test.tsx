@@ -19,10 +19,13 @@ describe('TagColorPicker', () => {
       <TagColorPicker isOpen onClose={() => {}} onSelectColor={() => {}} />,
     )
     expect(screen.getByRole('heading')).toHaveTextContent(en.tags.select_color)
+    // With no tag name the preview shows a localized sample (#133)
+    expect(screen.getByText(en.tags.preview_sample)).toBeInTheDocument()
 
     await i18n.changeLanguage('it')
     rerender(<TagColorPicker isOpen onClose={() => {}} onSelectColor={() => {}} />)
     expect(screen.getByRole('heading')).toHaveTextContent(itLocale.tags.select_color)
+    expect(screen.getByText(itLocale.tags.preview_sample)).toBeInTheDocument()
   })
 
   it('shows the localized error for an invalid HEX and does not apply it', async () => {
