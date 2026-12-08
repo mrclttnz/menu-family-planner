@@ -1714,7 +1714,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 )}
                 <button aria-label={t('common.close')}
                   onClick={() => setSelectedSlotForDish(null)}
-                  className="text-slate-400 hover:text-slate-600 text-xs p-1"
+                  disabled={isSavingDish}
+                  className="text-slate-400 hover:text-slate-600 text-xs p-1 disabled:opacity-50"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2193,7 +2194,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               <button aria-label={t('common.close')}
                 type="button"
                 onClick={() => setAttendanceModalSlot(null)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-md transition-colors cursor-pointer"
+                disabled={isSavingAttendance}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-md transition-colors cursor-pointer disabled:opacity-50"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2290,7 +2292,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               <button
                 type="button"
                 onClick={() => setAttendanceModalSlot(null)}
-                className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer"
+                disabled={isSavingAttendance}
+                className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer disabled:opacity-50"
               >
                 {t('calendar.cancel')}
               </button>

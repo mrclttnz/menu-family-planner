@@ -273,7 +273,8 @@ export const MembersView: React.FC<MembersViewProps> = ({
               </h3>
               <button aria-label={t('common.close')}
                 onClick={() => setEditingMember(null)}
-                className="text-slate-400 hover:text-slate-600 p-1"
+                disabled={editLoading}
+                className="text-slate-400 hover:text-slate-600 p-1 disabled:opacity-50"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -336,7 +337,8 @@ export const MembersView: React.FC<MembersViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingMember(null)}
-                  className="px-4 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100"
+                  disabled={editLoading}
+                  className="px-4 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50"
                 >
                   {t('common.cancel')}
                 </button>
