@@ -1,4 +1,6 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useModalDialog } from '../useModalDialog'
 import { useTranslation } from 'react-i18next'
 import { Check, Palette, RotateCcw, X } from 'lucide-react'
 
@@ -38,6 +40,8 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
   const [selectedColor, setSelectedColor] = useState<string>(initialColor || DEFAULT_TAG_COLOR)
   const [hexInput, setHexInput] = useState<string>(initialColor || DEFAULT_TAG_COLOR)
   const [error, setError] = useState<string | null>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useModalDialog(dialogRef, { open: isOpen, onClose })
 
   if (!isOpen) return null
 
@@ -81,9 +85,10 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
     handlePresetSelect(DEFAULT_TAG_COLOR)
   }
 
-  return (
+  // Portaled to body (#127): opened from the dish modal or the slot dish picker, it is a sibling dialog, not nested.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 animate-in fade-in duration-150">
-      <div role="dialog" aria-modal="true" aria-labelledby="tag-color-title" className="bg-white rounded-xl shadow-xl w-full max-w-sm border border-slate-200 overflow-hidden">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="tag-color-title" className="bg-white rounded-xl shadow-xl w-full max-w-sm border border-slate-200 overflow-hidden">
         {/* Header */}
         <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center space-x-2">
@@ -219,6 +224,7 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }

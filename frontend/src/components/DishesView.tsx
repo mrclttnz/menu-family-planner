@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Dish, DishStatus, CourseType, SourceType, SlotDishNote, DishImportResult } from '../types'
 import { api } from '../api'
@@ -36,6 +36,7 @@ import { Tag } from '../types'
 import { importErrorLabel } from './importErrorLabel'
 import { ImportNewItems } from './ImportNewItems'
 import { DishModal } from './DishModal'
+import { useModalDialog } from '../useModalDialog'
 
 // Inline markup allowed in the import help strings of the locale files (#115).
 const IMPORT_HELP_MARKUP = { b: <strong />, c: <code />, i: <em /> }
@@ -109,6 +110,18 @@ export const DishesView: React.FC<DishesViewProps> = ({
   const [isImporting, setIsImporting] = useState(false)
   const [importResult, setImportResult] = useState<DishImportResult | null>(null)
   const [importError, setImportError] = useState<string | null>(null)
+
+  const historyDialogRef = useRef<HTMLDivElement>(null)
+  useModalDialog(historyDialogRef, { open: historyDish !== null, onClose: () => setHistoryDish(null) })
+  const closeImportModal = () => {
+    setIsImportModalOpen(false)
+    if (importResult) {
+      setImportResult(null)
+      setImportFile(null)
+    }
+  }
+  const importDialogRef = useRef<HTMLDivElement>(null)
+  useModalDialog(importDialogRef, { open: isImportModalOpen, onClose: closeImportModal, closeDisabled: isImporting })
 
   // Compact / Expand Card State (Issue #10)
   const [expandedDishIds, setExpandedDishIds] = useState<Set<number>>(new Set())
@@ -765,7 +778,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
       {/* Modal: Storico Note Dai Pasti (J001) */}
       {historyDish && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-3 sm:p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="dish-history-title" className="bg-white rounded-xl p-5 max-w-md w-full max-h-[85vh] flex flex-col space-y-3 shadow-xl">
+          <div ref={historyDialogRef} role="dialog" aria-modal="true" aria-labelledby="dish-history-title" className="bg-white rounded-xl p-5 max-w-md w-full max-h-[85vh] flex flex-col space-y-3 shadow-xl">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <div className="flex items-center space-x-2">
                 <Calendar className="w-4 h-4 text-brand-600" />
@@ -827,7 +840,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
       {/* Import Modal (Issue #2) */}
       {isImportModalOpen && (
         <div className="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-3 sm:p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="dish-import-title" className="bg-white rounded-xl max-w-lg w-full p-4 sm:p-5 shadow-xl border border-slate-200 max-h-[92vh] flex flex-col space-y-3 overflow-hidden animate-in fade-in zoom-in-95">
+          <div ref={importDialogRef} role="dialog" aria-modal="true" aria-labelledby="dish-import-title" className="bg-white rounded-xl max-w-lg w-full p-4 sm:p-5 shadow-xl border border-slate-200 max-h-[92vh] flex flex-col space-y-3 overflow-hidden animate-in fade-in zoom-in-95">
             {/* Modal Header */}
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <div className="flex items-center space-x-2">
@@ -1051,11 +1064,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
               {importResult ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsImportModalOpen(false)
-                    setImportResult(null)
-                    setImportFile(null)
-                  }}
+                  onClick={closeImportModal}
                   className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white font-medium text-xs rounded-lg transition-colors cursor-pointer"
                 >
                   {t('common.close')}

@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
+import { useModalDialog } from '../useModalDialog'
 import { useTranslation } from 'react-i18next'
 import { Member } from '../types'
 import { parseDate } from '../dateUtils'
@@ -45,6 +46,9 @@ export const EditSlotDishModal: React.FC<EditSlotDishModalProps> = ({
     )
   }, [isOpen, assignedMemberIds, members])
 
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useModalDialog(dialogRef, { open: isOpen, onClose, closeDisabled: isSaving })
+
   if (!isOpen) return null
 
   const handleToggleMember = (memberId: number) => {
@@ -74,6 +78,7 @@ export const EditSlotDishModal: React.FC<EditSlotDishModalProps> = ({
       onClick={() => !isSaving && onClose()}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="edit-slot-dish-title"

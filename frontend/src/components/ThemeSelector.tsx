@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
+import { useModalDialog } from '../useModalDialog'
 import { useTranslation } from 'react-i18next'
 import { Check, Palette, RotateCcw, X, Sparkles } from 'lucide-react'
 import {
@@ -34,15 +35,7 @@ export const ThemeSelector: React.FC<ThemeSelectorProps> = ({ isOpen, onClose })
     }
   }, [isOpen])
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, onClose])
+  useModalDialog(modalRef, { open: isOpen, onClose })
 
   // Click outside listener
   useEffect(() => {

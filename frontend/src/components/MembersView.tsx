@@ -1,4 +1,5 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
+import { useModalDialog } from '../useModalDialog'
 import { useTranslation } from 'react-i18next'
 import { Member } from '../types'
 import { Users, UserPlus, Trash2, Edit2, Baby, Smile, X } from 'lucide-react'
@@ -42,6 +43,8 @@ export const MembersView: React.FC<MembersViewProps> = ({
   const [editAvatarColor, setEditAvatarColor] = useState(COLOR_PALETTE[0])
   const [editIsChild, setEditIsChild] = useState(false)
   const [editLoading, setEditLoading] = useState(false)
+  const editDialogRef = useRef<HTMLDivElement>(null)
+  useModalDialog(editDialogRef, { open: editingMember !== null, onClose: () => setEditingMember(null) })
   const [editError, setEditError] = useState<string | null>(null)
 
   const handleAddSubmit = async (e: React.FormEvent) => {
@@ -258,7 +261,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
       {/* Edit Member Modal (G001) */}
       {editingMember && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-3 sm:p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="edit-member-title" className="bg-white rounded-xl p-5 max-w-md w-full space-y-4 shadow-xl">
+          <div ref={editDialogRef} role="dialog" aria-modal="true" aria-labelledby="edit-member-title" className="bg-white rounded-xl p-5 max-w-md w-full space-y-4 shadow-xl">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <h3 id="edit-member-title" className="font-semibold text-base text-slate-900 flex items-center space-x-2">
                 <Edit2 className="w-4 h-4 text-brand-600" />

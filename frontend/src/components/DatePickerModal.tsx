@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { formatDate, parseDate } from '../dateUtils'
+import { useModalDialog } from '../useModalDialog'
 
 interface DatePickerModalProps {
   value: string // YYYY-MM-DD
@@ -37,46 +38,10 @@ export const DatePickerModal: React.FC<DatePickerModalProps> = ({ value, todaySt
 
   const dayLabel = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 
-  // Accessibility (#75): focus moves into the dialog (selected day, else its first control), Tab stays inside,
+  // Accessibility (#75, #127): focus moves into the dialog (selected day, else its first control), Tab stays inside,
   // Esc closes, and focus goes back to the element that opened it when the dialog unmounts.
   const dialogRef = useRef<HTMLDivElement>(null)
-  const onCloseRef = useRef(onClose)
-  useEffect(() => {
-    onCloseRef.current = onClose
-  }, [onClose])
-  useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const dialog = dialogRef.current
-    const initial =
-      dialog?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? dialog?.querySelector<HTMLElement>('button')
-    initial?.focus()
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        onCloseRef.current()
-        return
-      }
-      if (e.key !== 'Tab' || !dialogRef.current) return
-      const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled])'))
-      if (focusable.length === 0) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      const active = document.activeElement
-      if (e.shiftKey && (active === first || !dialogRef.current.contains(active))) {
-        e.preventDefault()
-        last.focus()
-      } else if (!e.shiftKey && (active === last || !dialogRef.current.contains(active))) {
-        e.preventDefault()
-        first.focus()
-      }
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      if (opener && opener.isConnected) opener.focus()
-    }
-  }, [])
+  useModalDialog(dialogRef, { open: true, onClose })
 
   const shiftMonth = (delta: number) => {
     const d = new Date(view.year, view.month + delta, 1)
