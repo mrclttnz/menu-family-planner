@@ -26,7 +26,7 @@ const renderView = () =>
 const openModal = () => {
   renderView()
   fireEvent.click(screen.getByTitle('Import'))
-  return screen.getByText('Import recipes and dishes').closest('div.fixed') as HTMLElement
+  return screen.getByRole('dialog', { name: 'Import recipes and dishes' })
 }
 
 const chooseFile = (modal: HTMLElement, name: string) => {

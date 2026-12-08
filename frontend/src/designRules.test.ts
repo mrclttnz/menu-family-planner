@@ -164,6 +164,25 @@ describe('UI design rules', () => {
     expect(offenders).toEqual([])
   })
 
+  it('every modal overlay holds a named modal dialog (#124)', () => {
+    // A modal is a full-screen dimmed overlay: `fixed inset-0` plus a `bg-slate-900/NN` backdrop, in any order.
+    const overlay = /className="(?=[^"]*\bfixed\b)(?=[^"]*\binset-0\b)(?=[^"]*\bbg-slate-900\/\d+)[^"]*"/g
+    const dialog = /role="dialog"((?:[^>]|=>)*)>/g
+    const offenders = Object.entries(sources).flatMap(([file, src]) => {
+      const dialogs = [...src.matchAll(dialog)]
+      const problems: string[] = []
+      if (dialogs.length < (src.match(overlay) ?? []).length) problems.push(`${file}: overlay without role="dialog"`)
+      for (const [, attrs] of dialogs) {
+        if (!/aria-modal="true"/.test(attrs)) problems.push(`${file}: dialog without aria-modal`)
+        const labelledBy = attrs.match(/aria-labelledby="([^"]+)"/)
+        if (!labelledBy && !/aria-label=/.test(attrs)) problems.push(`${file}: dialog without a name`)
+        if (labelledBy && !src.includes(`id="${labelledBy[1]}"`)) problems.push(`${file}: no element with id ${labelledBy[1]}`)
+      }
+      return problems
+    })
+    expect(offenders).toEqual([])
+  })
+
   it('no emoji in component sources', () => {
     const offenders = Object.entries(sources).filter(([, src]) => EMOJI.test(src)).map(([file]) => file)
     expect(offenders).toEqual([])

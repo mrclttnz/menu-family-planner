@@ -152,9 +152,9 @@ export const DishModal: React.FC<DishModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-3 sm:p-4">
-      <div className="bg-white rounded-xl p-5 sm:p-6 max-w-lg w-full max-h-[90vh] overflow-y-auto space-y-4 shadow-xl">
+      <div role="dialog" aria-modal="true" aria-labelledby="dish-modal-title" className="bg-white rounded-xl p-5 sm:p-6 max-w-lg w-full max-h-[90vh] overflow-y-auto space-y-4 shadow-xl">
         <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-          <h3 className="font-semibold text-base sm:text-lg text-slate-900">
+          <h3 id="dish-modal-title" className="font-semibold text-base sm:text-lg text-slate-900">
             {dish ? t('dishes.modal_edit_title') : t('dishes.modal_new_title')}
           </h3>
           <button
