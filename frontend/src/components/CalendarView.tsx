@@ -223,8 +223,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const dishSearchRef = useRef<HTMLInputElement>(null)
   const focusDishSearchRef = useRef(false)
   // Quick create is a second step of the picker (#134): Esc and Cancel go back to the dish list, a second Esc closes
+  // The draft of a cancelled quick create is kept while the picker stays open (#138)
+  const hasQuickCreateDraftRef = useRef(false)
   const cancelQuickCreate = () => {
     focusDishSearchRef.current = true
+    hasQuickCreateDraftRef.current = true
     setIsCreatingDish(false)
     setCreateDishError(null)
   }
@@ -399,6 +402,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
   const handleOpenAssignModal = (slotId: number) => {
     setSelectedSlotForDish(slotId)
+    hasQuickCreateDraftRef.current = false
     setAssignForSpecificMembers(false)
     setSelectedMemberIdsForDish([])
     setDishSearch('')
@@ -431,6 +435,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
   const handleStartCreateDish = (prefillTitle?: string) => {
     setIsCreatingDish(true)
+    setCreateDishError(null)
+    if (hasQuickCreateDraftRef.current) {
+      // Back to a cancelled draft: keep it; an explicit "create as new" title replaces the draft title, and an
+      // empty draft title takes the current search like a fresh form
+      const title = prefillTitle?.trim() || (newDishTitle.trim() ? '' : dishSearch.trim())
+      if (title) setNewDishTitle(title)
+      return
+    }
     setNewDishTitle((prefillTitle || dishSearch || '').trim())
     setNewDishCourseIds(
       selectedCourseFilter
@@ -451,7 +463,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       }
     })
     setNewDishTags(prefilledTags)
-    setCreateDishError(null)
   }
 
   const handleToggleCourseForNewDish = (courseId: number) => {
@@ -1833,6 +1844,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           type="button"
                           key={c.id}
                           onClick={() => handleToggleCourseForNewDish(c.id)}
+                          aria-pressed={isSelected}
                           className={`text-xs px-2 py-0.5 rounded-md border transition-colors ${
                             isSelected
                               ? 'bg-brand-600 text-white border-brand-600 font-medium'
