@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { CalendarView } from './CalendarView'
 import type { CourseType, MealSlot, MealType } from '../types'
 
@@ -97,7 +97,8 @@ describe('slot dish picker quick create', () => {
 
 describe('slot dish picker quick create draft (#138)', () => {
   const pressedCourses = () =>
-    screen.getAllByRole('button', { pressed: true }).map((b) => b.textContent)
+    within(picker()!).getAllByRole('button', { pressed: true }).map((b) => b.textContent)
+  const tagInput = 'Add tag (e.g. Quick, Winter, Fish)...'
 
   function fillDraft() {
     const title = openQuickCreate(vi.fn())
@@ -108,6 +109,10 @@ describe('slot dish picker quick create draft (#138)', () => {
     const second = screen.getByRole('button', { pressed: false })
     fireEvent.click(second)
     fireEvent.click(first)
+    const tags = screen.getByPlaceholderText(tagInput)
+    fireEvent.change(tags, { target: { value: 'Autunno' } })
+    fireEvent.keyDown(tags, { key: 'Enter' })
+    expect(screen.getByTitle('Remove tag')).toBeInTheDocument()
     return { title, courseName: second.textContent, firstCourseName: first.textContent }
   }
 
@@ -121,6 +126,7 @@ describe('slot dish picker quick create draft (#138)', () => {
     expect(screen.getByPlaceholderText('Key ingredients or cooking instructions...')).toHaveValue('Rice and mushrooms')
     expect(screen.getByPlaceholderText(/^e\.g\. Toast rice well/)).toHaveValue('Use stock')
     expect(pressedCourses()).toEqual([courseName])
+    expect(within(picker()!).getByText('Autunno')).toBeInTheDocument()
   })
 
   it('"Create as new" from the search replaces only the draft title', async () => {
@@ -147,5 +153,31 @@ describe('slot dish picker quick create draft (#138)', () => {
     expect(screen.getByPlaceholderText('Key ingredients or cooking instructions...')).toHaveValue('')
     // A fresh form preselects the first course again (a leftover draft flag would leave none selected)
     expect(pressedCourses()).toEqual([firstCourseName])
+    expect(within(picker()!).queryByText('Autunno')).not.toBeInTheDocument()
+  })
+
+  it('an empty draft title takes the search typed meanwhile', async () => {
+    const title = openQuickCreate(vi.fn())
+    fireEvent.change(title, { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    const search = await screen.findByPlaceholderText('Select or search for a dish...')
+    fireEvent.change(search, { target: { value: 'Minestrone' } })
+    fireEvent.click(screen.getByRole('button', { name: '+ New' }))
+    expect(screen.getByPlaceholderText('e.g. Porcini Mushroom Risotto')).toHaveValue('Minestrone')
+  })
+
+  it('after a successful save the next quick create starts from an empty form', async () => {
+    const onCreateDish = vi.fn().mockResolvedValue({ id: 5 })
+    const title = openQuickCreate(onCreateDish)
+    fireEvent.keyDown(title, { key: 'Escape' })
+    await screen.findByPlaceholderText('Select or search for a dish...')
+    fireEvent.click(screen.getByRole('button', { name: '+ New' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Assign' }))
+    await waitFor(() => expect(picker()).not.toBeInTheDocument())
+
+    fireEvent.click(screen.getAllByTitle('Add dish to this meal')[0])
+    fireEvent.click(screen.getByRole('button', { name: '+ New' }))
+    expect(screen.getByPlaceholderText('e.g. Porcini Mushroom Risotto')).toHaveValue('')
+    expect(pressedCourses()).toHaveLength(1)
   })
 })

@@ -437,8 +437,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     setIsCreatingDish(true)
     setCreateDishError(null)
     if (hasQuickCreateDraftRef.current) {
-      // Back to a cancelled draft: keep it, only an explicit "create as new" title replaces the draft title
-      if (prefillTitle?.trim()) setNewDishTitle(prefillTitle.trim())
+      // Back to a cancelled draft: keep it; an explicit "create as new" title replaces the draft title, and an
+      // empty draft title takes the current search like a fresh form
+      const title = prefillTitle?.trim() || (newDishTitle.trim() ? '' : dishSearch.trim())
+      if (title) setNewDishTitle(title)
       return
     }
     setNewDishTitle((prefillTitle || dishSearch || '').trim())
@@ -461,7 +463,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       }
     })
     setNewDishTags(prefilledTags)
-    setCreateDishError(null)
   }
 
   const handleToggleCourseForNewDish = (courseId: number) => {
