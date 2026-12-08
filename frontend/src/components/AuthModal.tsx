@@ -45,12 +45,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 sm:p-8 animate-in fade-in zoom-in-95 duration-150">
+      <div role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 sm:p-8 animate-in fade-in zoom-in-95 duration-150">
         <div className="text-center mb-6">
           <div className="inline-flex w-14 h-14 rounded-xl bg-brand-600 items-center justify-center text-white mb-3">
             <Utensils className="w-7 h-7" />
           </div>
-          <h2 className="text-2xl font-semibold text-slate-900">{t('auth.welcome_title')}</h2>
+          <h2 id="auth-modal-title" className="text-2xl font-semibold text-slate-900">{t('auth.welcome_title')}</h2>
           <p className="text-sm text-slate-500 mt-1">
             {isRegister
               ? t('auth.register_subtitle')

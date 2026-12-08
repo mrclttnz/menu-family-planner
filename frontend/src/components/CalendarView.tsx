@@ -1629,8 +1629,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       {/* Modal: Add Custom Slot to Date */}
       {selectedMealTypeForDate && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-lg p-4 max-w-sm w-full space-y-3 shadow-xl">
-            <h3 className="font-semibold text-sm text-slate-900">{t('calendar.add_meal_type')}</h3>
+          <div role="dialog" aria-modal="true" aria-labelledby="add-meal-type-title" className="bg-white rounded-lg p-4 max-w-sm w-full space-y-3 shadow-xl">
+            <h3 id="add-meal-type-title" className="font-semibold text-sm text-slate-900">{t('calendar.add_meal_type')}</h3>
             <p className="text-xs text-slate-500">
               {selectedMealTypeForDate}:
             </p>
@@ -1672,12 +1672,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       {selectedSlotForDish !== null && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4">
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="slot-dish-picker-title"
             className={`bg-white rounded-lg p-4 max-w-lg w-full space-y-3 shadow-xl transition-colors ${
               isCreatingDish ? 'h-auto max-h-[92vh] overflow-y-auto' : 'max-h-[88vh] flex flex-col'
             }`}
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="font-semibold text-sm text-slate-900 flex items-center space-x-2">
+              <h3 id="slot-dish-picker-title" className="font-semibold text-sm text-slate-900 flex items-center space-x-2">
                 <Utensils className="w-4 h-4 text-brand-600" />
                 <span>{isCreatingDish ? t('calendar.new_dish_btn') : t('calendar.select_dish_placeholder')}</span>
               </h3>
@@ -2146,7 +2149,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       {/* P011 / Issue #8: Meal Attendance Modal */}
       {attendanceModalSlot && (
         <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-lg shadow-xl border border-slate-200 max-w-md w-full overflow-hidden animate-in fade-in duration-150">
+          <div role="dialog" aria-modal="true" aria-labelledby="attendance-modal-title" className="bg-white rounded-lg shadow-xl border border-slate-200 max-w-md w-full overflow-hidden animate-in fade-in duration-150">
             {/* Modal Header */}
             <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center space-x-2">
@@ -2154,7 +2157,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   <Users className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-semibold text-sm text-slate-900">
+                  <h3 id="attendance-modal-title" className="font-semibold text-sm text-slate-900">
                     {t('calendar.manage_attendance_title')}
                   </h3>
                   <p className="text-xs text-slate-500">

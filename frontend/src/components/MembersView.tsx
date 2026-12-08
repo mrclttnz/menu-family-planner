@@ -258,9 +258,9 @@ export const MembersView: React.FC<MembersViewProps> = ({
       {/* Edit Member Modal (G001) */}
       {editingMember && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-xl p-5 max-w-md w-full space-y-4 shadow-xl">
+          <div role="dialog" aria-modal="true" aria-labelledby="edit-member-title" className="bg-white rounded-xl p-5 max-w-md w-full space-y-4 shadow-xl">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="font-semibold text-base text-slate-900 flex items-center space-x-2">
+              <h3 id="edit-member-title" className="font-semibold text-base text-slate-900 flex items-center space-x-2">
                 <Edit2 className="w-4 h-4 text-brand-600" />
                 <span>{t('members.edit_title')}</span>
               </h3>

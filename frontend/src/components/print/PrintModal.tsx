@@ -33,7 +33,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
   const { t } = useTranslation()
   return (
         <div className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-3 print:hidden">
-          <div className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          <div role="dialog" aria-modal="true" aria-labelledby="print-modal-title" className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             {/* Header */}
             <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center space-x-2">
@@ -41,7 +41,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   <Printer className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-slate-900">
+                  <h3 id="print-modal-title" className="text-sm font-semibold text-slate-900">
                     {t('calendar.print_modal_title')}
                   </h3>
                   <p className="text-xs text-slate-500">

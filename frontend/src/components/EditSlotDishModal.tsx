@@ -74,6 +74,9 @@ export const EditSlotDishModal: React.FC<EditSlotDishModalProps> = ({
       onClick={() => !isSaving && onClose()}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="edit-slot-dish-title"
         className="bg-white rounded-lg shadow-xl w-full max-w-md p-4 space-y-4 border border-slate-200 animate-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
@@ -81,7 +84,7 @@ export const EditSlotDishModal: React.FC<EditSlotDishModalProps> = ({
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div className="flex items-center space-x-2">
             <Utensils className="w-4 h-4 text-brand-600" />
-            <h3 className="text-sm font-medium text-slate-800">
+            <h3 id="edit-slot-dish-title" className="text-sm font-medium text-slate-800">
               {t('calendar.edit_dish_assignment_title')}
             </h3>
           </div>

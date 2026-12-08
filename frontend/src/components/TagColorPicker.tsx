@@ -83,12 +83,12 @@ export const TagColorPicker: React.FC<TagColorPickerProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 animate-in fade-in duration-150">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-sm border border-slate-200 overflow-hidden">
+      <div role="dialog" aria-modal="true" aria-labelledby="tag-color-title" className="bg-white rounded-xl shadow-xl w-full max-w-sm border border-slate-200 overflow-hidden">
         {/* Header */}
         <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center space-x-2">
             <Palette className="w-4 h-4 text-brand-600" />
-            <h3 className="text-xs sm:text-sm font-semibold text-slate-900">
+            <h3 id="tag-color-title" className="text-xs sm:text-sm font-semibold text-slate-900">
               {tagName ? t('tags.color_for_tag', { tag: tagName }) : t('tags.select_color')}
             </h3>
           </div>

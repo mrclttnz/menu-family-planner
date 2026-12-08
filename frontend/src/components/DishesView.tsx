@@ -765,11 +765,11 @@ export const DishesView: React.FC<DishesViewProps> = ({
       {/* Modal: Storico Note Dai Pasti (J001) */}
       {historyDish && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-xl p-5 max-w-md w-full max-h-[85vh] flex flex-col space-y-3 shadow-xl">
+          <div role="dialog" aria-modal="true" aria-labelledby="dish-history-title" className="bg-white rounded-xl p-5 max-w-md w-full max-h-[85vh] flex flex-col space-y-3 shadow-xl">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <div className="flex items-center space-x-2">
                 <Calendar className="w-4 h-4 text-brand-600" />
-                <h3 className="font-semibold text-sm sm:text-base text-slate-900 truncate">
+                <h3 id="dish-history-title" className="font-semibold text-sm sm:text-base text-slate-900 truncate">
                   {t('dishes.history_notes_title', { title: historyDish.title })}
                 </h3>
               </div>
@@ -827,7 +827,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
       {/* Import Modal (Issue #2) */}
       {isImportModalOpen && (
         <div className="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-xl max-w-lg w-full p-4 sm:p-5 shadow-xl border border-slate-200 max-h-[92vh] flex flex-col space-y-3 overflow-hidden animate-in fade-in zoom-in-95">
+          <div role="dialog" aria-modal="true" aria-labelledby="dish-import-title" className="bg-white rounded-xl max-w-lg w-full p-4 sm:p-5 shadow-xl border border-slate-200 max-h-[92vh] flex flex-col space-y-3 overflow-hidden animate-in fade-in zoom-in-95">
             {/* Modal Header */}
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <div className="flex items-center space-x-2">
@@ -835,7 +835,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
                   <Upload className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-semibold text-slate-800 text-sm sm:text-base">
+                  <h3 id="dish-import-title" className="font-semibold text-slate-800 text-sm sm:text-base">
                     {t('dishes.import_title')}
                   </h3>
                   <p className="text-xs text-slate-500">

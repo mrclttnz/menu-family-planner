@@ -164,6 +164,33 @@ describe('UI design rules', () => {
     expect(offenders).toEqual([])
   })
 
+  it('every modal overlay holds a named modal dialog (#124)', () => {
+    // A modal is a full-screen dimmed overlay: a literal className with `fixed`, `inset-0` and a `bg-slate-900/NN`
+    // backdrop, in any order. The first <div> inside it (its panel) must be the dialog.
+    const divTag = /<div\b(?:=>|[^>])*>/g
+    const overlay = /className="(?=[^"]*\bfixed\b)(?=[^"]*\binset-0\b)(?=[^"]*\bbg-slate-900\/\d+)[^"]*"/
+    const problems: string[] = []
+    const labelIds: string[] = []
+    for (const [file, src] of Object.entries(sources)) {
+      const tags = [...src.matchAll(divTag)].map((m) => m[0])
+      tags.forEach((tag, i) => {
+        if (overlay.test(tag) && !/role="dialog"/.test(tags[i + 1] ?? '')) problems.push(`${file}: overlay panel without role="dialog"`)
+        if (!/role="dialog"/.test(tag)) return
+        if (!/aria-modal="true"/.test(tag)) problems.push(`${file}: dialog without aria-modal`)
+        const labelledBy = tag.match(/aria-labelledby="([^"]+)"/)
+        if (!labelledBy && !/aria-label=/.test(tag)) problems.push(`${file}: dialog without a name`)
+        if (labelledBy) {
+          labelIds.push(labelledBy[1])
+          if (!new RegExp(`\\sid="${labelledBy[1]}"`).test(src)) problems.push(`${file}: no element with id ${labelledBy[1]}`)
+        }
+      })
+    }
+    // Static title ids: two dialogs sharing one would both be named by whichever title comes first.
+    const duplicated = labelIds.filter((id, i) => labelIds.indexOf(id) !== i)
+    expect(problems).toEqual([])
+    expect(duplicated).toEqual([])
+  })
+
   it('no emoji in component sources', () => {
     const offenders = Object.entries(sources).filter(([, src]) => EMOJI.test(src)).map(([file]) => file)
     expect(offenders).toEqual([])
