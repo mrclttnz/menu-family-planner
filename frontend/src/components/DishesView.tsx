@@ -610,7 +610,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
                           <div className="flex items-center space-x-2 truncate text-xs">
                             <Book className="w-3 h-3 text-slate-400 flex-shrink-0" />
                             <span className="truncate">
-                              {dish.source.source_reference || (dish.source.source_type_name ? getLocalizedSourceName(dish.source.source_type_name, t) : 'Ricetta')}
+                              {dish.source.source_reference || (dish.source.source_type_name ? getLocalizedSourceName(dish.source.source_type_name, t) : t('dishes.source_fallback'))}
                             </span>
                           </div>
 
@@ -621,7 +621,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
                               rel="noopener noreferrer"
                               className="flex items-center space-x-0.5 text-brand-600 hover:text-brand-700 font-medium ml-2 flex-shrink-0 text-xs"
                             >
-                              <span>Link</span>
+                              <span>{t('dishes.source_link')}</span>
                               <ExternalLink className="w-3 h-3" />
                             </a>
                           )}

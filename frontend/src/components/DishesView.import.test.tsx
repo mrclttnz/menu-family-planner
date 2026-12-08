@@ -7,7 +7,7 @@ import type { DishImportResult } from '../types'
 vi.mock('../api', () => ({ api: { importDishes: vi.fn() } }))
 
 // Words of the old hardcoded Italian copy of the import modal (#115): none may survive in English.
-const ITALIAN = /Seleziona|Carica|Scegli|trascinalo|Formati|Ignorati|Segnalazioni|Aggiorna|Salta|piatti|Campi|intestazioni|Elaborazione|Importa|Errore/
+const ITALIAN = /Seleziona|Carica|Scegli|trascinalo|Formati|Ignorati|Segnalazioni|Aggiorna|Salta|piatt[io]|Piatti|esistente|stesso titolo|Campi|intestazioni|Elaborazione|Importa|Errore|riuscit/
 
 const renderView = () =>
   render(
@@ -42,6 +42,8 @@ describe('DishesView import modal', () => {
     expect(screen.getByText('Choose a file')).toBeInTheDocument()
     expect(screen.getByText('Skip dishes already present')).toBeInTheDocument()
     expect(screen.getByText('Update dishes already present')).toBeInTheDocument()
+    expect(screen.getByText('If a dish is already in the catalog (same title):')).toBeInTheDocument()
+    expect(screen.getByText('The existing dish will be updated with the data in the file.')).toBeInTheDocument()
     expect(screen.getByText('Required fields:').tagName).toBe('STRONG')
     expect(screen.getByText('source_url').tagName).toBe('CODE')
     expect(modal.textContent).not.toMatch(ITALIAN)
@@ -70,6 +72,6 @@ describe('DishesView import modal', () => {
     const modal = openModal()
     chooseFile(modal, 'dishes.json')
     fireEvent.click(screen.getByText('Start Import'))
-    await waitFor(() => expect(screen.getByText('Error during the import.')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Import failed.')).toBeInTheDocument())
   })
 })
