@@ -32,7 +32,7 @@ Generate a secure secret key and set it in the `.env` file:
 openssl rand -hex 32
 ```
 
-In the `.env` file also set a strong password for `POSTGRES_PASSWORD`:
+In the `.env` file also set a strong password for `POSTGRES_PASSWORD`. Both are mandatory: since S67 (#142) `docker-compose.yml` has no fallback for them, so every compose command stops with an error if either is missing, and with `ENVIRONMENT=production` the app refuses to start with any key published in the repository (the example placeholders, the old compose fallback) or any key containing a placeholder word such as `change`, `generate`, `placeholder` or `example`:
 ```env
 ENVIRONMENT=production
 SECRET_KEY=<key_generated_with_openssl>

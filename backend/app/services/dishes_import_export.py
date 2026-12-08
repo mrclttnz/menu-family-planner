@@ -2,6 +2,7 @@ import csv
 import io
 import json
 import re
+import zipfile
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -19,6 +20,19 @@ from app.schemas.dish import DishImportResult, DishImportRowError
 DANGEROUS_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
 FILE_TOO_LARGE_MESSAGE = "Il file supera la dimensione massima consentita di 5 MB."
+
+# SEC-F06 (#143): bounds on what one import may parse, so a small file cannot exhaust memory or CPU.
+MAX_IMPORT_ROWS = 5000  # non-empty data rows (dishes) per file, every format
+MAX_IMPORT_SCANNED_ROWS = 100_000  # physical xlsx rows read, blank ones included
+MAX_IMPORT_COLUMNS = 64  # xlsx columns read per row; headers are mapped by name, extra columns are ignored
+MAX_XLSX_UNCOMPRESSED_SIZE = 50 * 1024 * 1024  # sum of the declared sizes of every zip entry
+MAX_XLSX_ZIP_ENTRIES = 1000
+TOO_MANY_ROWS_MESSAGE = f"Il file contiene più di {MAX_IMPORT_ROWS} piatti: dividilo in più file."
+TOO_MANY_SCANNED_ROWS_MESSAGE = (
+    f"Il file contiene più di {MAX_IMPORT_SCANNED_ROWS} righe, comprese quelle vuote: "
+    "elimina le righe vuote in fondo e riprova."
+)
+XLSX_TOO_LARGE_MESSAGE = "Il file Excel è troppo grande una volta decompresso."
 
 # Column limits of the `dishes` and taxonomy tables (PostgreSQL enforces them, SQLite does not)
 MAX_TITLE_LENGTH = 200
@@ -439,6 +453,21 @@ def _detect_csv_delimiter(text: str) -> str:
 UNSUPPORTED_FORMAT_MESSAGE = "Formato non supportato: usa un file Excel (.xlsx), CSV (.csv) o JSON (.json)."
 
 
+def _xlsx_zip_bounds_error(file_bytes: bytes) -> Optional[str]:
+    """Rejects an xlsx whose zip declares too many entries or too many uncompressed bytes (SEC-F06).
+
+    The declared sizes are binding: zipfile stops at the declared size and fails the CRC check if an
+    entry holds more, so a lying header cannot get past this bound.
+    """
+    with zipfile.ZipFile(io.BytesIO(file_bytes)) as archive:
+        entries = archive.infolist()
+        if len(entries) > MAX_XLSX_ZIP_ENTRIES:
+            return XLSX_TOO_LARGE_MESSAGE
+        if sum(info.file_size for info in entries) > MAX_XLSX_UNCOMPRESSED_SIZE:
+            return XLSX_TOO_LARGE_MESSAGE
+    return None
+
+
 def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[str, Any]], List[str]]:
     """Extracts rows as dictionaries with normalized English field names from xlsx, csv, or json."""
     rows: List[Dict[str, Any]] = []
@@ -461,6 +490,8 @@ def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[
             else:
                 return [], ["Il formato JSON deve essere un array di piatti."]
 
+            if len(raw_items) > MAX_IMPORT_ROWS:
+                return [], [TOO_MANY_ROWS_MESSAGE]
             for item_idx, item in enumerate(raw_items, start=1):
                 if not isinstance(item, dict):
                     continue
@@ -485,27 +516,39 @@ def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[
 
     elif fname.endswith(".xlsx"):
         try:
-            wb = openpyxl.load_workbook(io.BytesIO(file_bytes), data_only=True)
-            ws = wb.active
-            all_rows = list(ws.iter_rows(values_only=True))
-            if not all_rows:
-                return [], ["Il file Excel è vuoto."]
-            header_raw = [str(c or "").strip() for c in all_rows[0]]
-            conflict = _header_conflict_error(header_raw)
-            if conflict:
-                return [], [conflict]
-            col_map = {idx: _normalize_header(h) for idx, h in enumerate(header_raw) if h}
+            zip_error = _xlsx_zip_bounds_error(file_bytes)
+            if zip_error:
+                return [], [zip_error]
+            # read_only streams the sheet XML instead of building every cell (SEC-F06): a single cell at
+            # XFD20000 no longer allocates 20000 x 16384 cells, and max_col bounds each yielded row.
+            wb = openpyxl.load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
+            try:
+                row_iter = wb.active.iter_rows(values_only=True, max_col=MAX_IMPORT_COLUMNS)
+                header_values = next(row_iter, None)
+                if header_values is None:
+                    return [], ["Il file Excel è vuoto."]
+                header_raw = [str(c or "").strip() for c in header_values]
+                conflict = _header_conflict_error(header_raw)
+                if conflict:
+                    return [], [conflict]
+                col_map = {idx: _normalize_header(h) for idx, h in enumerate(header_raw) if h}
 
-            for row_idx, row_values in enumerate(all_rows[1:], start=2):
-                if not any(v is not None and str(v).strip() for v in row_values):
-                    continue
-                row_dict: Dict[str, Any] = {}
-                for idx, val in enumerate(row_values):
-                    if idx in col_map:
-                        val_str = str(val).strip() if val is not None else ""
-                        row_dict[col_map[idx]] = val_str
-                row_dict["_row_number"] = str(row_idx)
-                rows.append(row_dict)
+                for row_idx, row_values in enumerate(row_iter, start=2):
+                    if row_idx > MAX_IMPORT_SCANNED_ROWS:
+                        return [], [TOO_MANY_SCANNED_ROWS_MESSAGE]
+                    if not any(v is not None and str(v).strip() for v in row_values):
+                        continue
+                    if len(rows) >= MAX_IMPORT_ROWS:
+                        return [], [TOO_MANY_ROWS_MESSAGE]
+                    row_dict: Dict[str, Any] = {}
+                    for idx, val in enumerate(row_values):
+                        if idx in col_map:
+                            val_str = str(val).strip() if val is not None else ""
+                            row_dict[col_map[idx]] = val_str
+                    row_dict["_row_number"] = str(row_idx)
+                    rows.append(row_dict)
+            finally:
+                wb.close()
         except Exception as e:
             return [], [f"Impossibile leggere il file Excel: {str(e)}"]
 
@@ -513,18 +556,22 @@ def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[
         try:
             text = file_bytes.decode("utf-8-sig", errors="replace")
             reader = csv.reader(io.StringIO(text), delimiter=_detect_csv_delimiter(text))
-            all_rows = list(reader)
-            if not all_rows:
+            header_values = next(reader, None)
+            if header_values is None:
                 return [], ["Il file CSV è vuoto."]
-            header_raw = [str(c or "").strip() for c in all_rows[0]]
+            header_raw = [str(c or "").strip() for c in header_values]
             conflict = _header_conflict_error(header_raw)
             if conflict:
                 return [], [conflict]
             col_map = {idx: _normalize_header(h) for idx, h in enumerate(header_raw) if h}
 
-            for row_idx, row_values in enumerate(all_rows[1:], start=2):
+            # Iterated lazily (SEC-F06): a 5 MB file of one-character lines is millions of rows. Blank lines
+            # are not capped: the 5 MB limit already bounds them and skipping one costs no memory.
+            for row_idx, row_values in enumerate(reader, start=2):
                 if not any(v and v.strip() for v in row_values):
                     continue
+                if len(rows) >= MAX_IMPORT_ROWS:
+                    return [], [TOO_MANY_ROWS_MESSAGE]
                 row_dict: Dict[str, Any] = {}
                 for idx, val in enumerate(row_values):
                     if idx in col_map:
