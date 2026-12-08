@@ -165,7 +165,8 @@ export const DishModal: React.FC<DishModalProps> = ({
             type="button"
             aria-label={t('common.close')}
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 text-sm p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
+            disabled={submitting}
+            className="disabled:opacity-50 text-slate-400 hover:text-slate-600 text-sm p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>

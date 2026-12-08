@@ -858,8 +858,9 @@ export const DishesView: React.FC<DishesViewProps> = ({
               </div>
               <button aria-label={t('common.close')}
                 type="button"
-                onClick={() => setIsImportModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition-colors"
+                onClick={closeImportModal}
+                disabled={isImporting}
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition-colors disabled:opacity-50"
               >
                 <X className="w-4 h-4" />
               </button>

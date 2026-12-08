@@ -1,4 +1,4 @@
-import { RefObject, useEffect, useRef } from 'react'
+import { RefObject, useEffect, useLayoutEffect, useRef } from 'react'
 
 const FOCUSABLE = [
   'a[href]',
@@ -29,7 +29,7 @@ export interface ModalDialogOptions {
   open: boolean
   /** Close action run by Esc; omit for a dialog that cannot be dismissed (the login gate). */
   onClose?: () => void
-  /** Esc is ignored while true: the same flag that disables the Cancel or X button (a save in progress). */
+  /** Esc is ignored while true: a save or import in progress (the modal's own saving flag). */
   closeDisabled?: boolean
   /** Element focused on open; default: focus already inside, else the pressed option, first field, first button. */
   initialFocusRef?: RefObject<HTMLElement | null>
@@ -39,10 +39,15 @@ export interface ModalDialogOptions {
  * Modal dialog keyboard behaviour (#127): on open focus moves into the panel, Tab and Shift+Tab stay inside it,
  * Esc closes it, and on close focus goes back to the element that opened it. Call it unconditionally with the
  * modal's panel ref; it is keyed on `open` only, so inline `onClose` arrows do not restart it.
+ *
+ * Limits: the opener is read when the effect runs, so a field with `autoFocus` present at open would already hold
+ * focus and nothing would be restored on close (no modal does that today: use `initialFocusRef` instead). The key
+ * stack follows effect order, so a dialog must open after the one it sits on, not in the same render.
  */
 export function useModalDialog(panelRef: RefObject<HTMLElement | null>, options: ModalDialogOptions): void {
   const latest = useRef(options)
-  useEffect(() => {
+  // Layout effect: the options are current before any key event of the next frame (e.g. an import result that just arrived).
+  useLayoutEffect(() => {
     latest.current = options
   })
   const { open } = options

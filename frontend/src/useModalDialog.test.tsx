@@ -107,6 +107,18 @@ describe('useModalDialog', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
+  it('follows closeDisabled while the dialog stays open (a save starts and ends)', () => {
+    const onClose = vi.fn()
+    const { rerender } = render(<Harness onClose={onClose} />)
+    openDialog()
+    rerender(<Harness onClose={onClose} closeDisabled />)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onClose).not.toHaveBeenCalled()
+    rerender(<Harness onClose={onClose} closeDisabled={false} />)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
   it('ignores Esc already handled by a control inside the dialog', () => {
     const onClose = vi.fn()
     render(<Harness onClose={onClose} />)

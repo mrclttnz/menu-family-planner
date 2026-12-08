@@ -222,11 +222,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   useModalDialog(dishPickerDialogRef, {
     open: selectedSlotForDish !== null,
     onClose: () => setSelectedSlotForDish(null),
+    closeDisabled: isSavingDish,
   })
   const attendanceDialogRef = useRef<HTMLDivElement>(null)
   useModalDialog(attendanceDialogRef, {
     open: attendanceModalSlot !== null,
     onClose: () => setAttendanceModalSlot(null),
+    closeDisabled: isSavingAttendance,
   })
 
   const handleApplyDefaultsClick = async () => {

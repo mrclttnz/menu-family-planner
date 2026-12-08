@@ -44,7 +44,11 @@ export const MembersView: React.FC<MembersViewProps> = ({
   const [editIsChild, setEditIsChild] = useState(false)
   const [editLoading, setEditLoading] = useState(false)
   const editDialogRef = useRef<HTMLDivElement>(null)
-  useModalDialog(editDialogRef, { open: editingMember !== null, onClose: () => setEditingMember(null) })
+  useModalDialog(editDialogRef, {
+    open: editingMember !== null,
+    onClose: () => setEditingMember(null),
+    closeDisabled: editLoading,
+  })
   const [editError, setEditError] = useState<string | null>(null)
 
   const handleAddSubmit = async (e: React.FormEvent) => {
