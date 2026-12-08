@@ -8,10 +8,11 @@
 
 - **Target System**: Menu Design (Full-Stack Web App)
 - **Target Repository**: `/home/marco/work/menu-design-2`
-- **Audit Date**: 2026-10-25 (refreshed 2026-11-22, S24 and S25 addenda)
+- **Audit Date**: 2026-10-25 (refreshed 2026-11-22, S24 and S25 addenda; legacy S8–S23 refresh audit 2026-12-08, section 10)
 - **Active Bottega Profile**: `forge`
-- **Overall Security Gate Verdict**: **`PASS_WITH_WARNINGS`**
-- **Critical / High Blockers**: **0** (No `CRITICAL` or `HIGH` vulnerabilities detected)
+- **Overall Security Gate Verdict**: **`BLOCK`** since the 2026-12-08 refresh (section 10); was `PASS_WITH_WARNINGS`
+- **Critical / High Blockers**: **2 open** (SEC-F05 production `SECRET_KEY` check bypassed by repository-published keys; SEC-F06 xlsx import memory exhaustion and event-loop blocking). No `CRITICAL`.
+- **Refresh 2026-12-08 (section 10)**: also 6 LOW (SEC-F07..F12) and 3 INFO (SEC-F13..F15), all open
 - **Medium Findings**: 0 open (SEC-F01, SEC-F02 remediated)
 - **Low / Informational Findings**: 0 open from the original audit (SEC-F03, SEC-F04 remediated in S25); residual LOW items in issue #35; npm advisory closed in S28 (0 vulnerabilities)
 
@@ -21,10 +22,10 @@
 
 | OWASP Category | CWE Reference | Status | Detailed Verification & Evidence |
 | :--- | :--- | :--- | :--- |
-| **A01: Broken Access Control** | CWE-284, CWE-639 (IDOR) | **PASS** | **Multi-Tenant Isolation Enforced**: All database queries across `members.py`, `dishes.py`, `taxonomies.py`, `calendar.py`, and `attendance.py` strictly enforce `household_id == current_household.id`. Cross-tenant tampering is prevented (e.g. preference setting validates both dish and member ownership). Verified by automated test suites `test_tenant_isolation_members` and `test_dish_tenant_isolation`. |
-| **A02: Cryptographic Failures** | CWE-327, CWE-798 | **PASS_WITH_WARNINGS** | Passwords hashed using standard `bcrypt` with work factor 12 (`gensalt(rounds=12)`). JWT tokens are signed with HS256 and verified with pinned algorithms (`algorithms=[settings.ALGORITHM]`). `.env` is properly excluded in `.gitignore`. **Warning**: Fallback default secret key in `config.py` should fail-closed if `ENVIRONMENT == 'production'`. |
+| **A01: Broken Access Control** | CWE-284, CWE-639 (IDOR) | **PASS** | **Refresh 2026-12-08 (section 10)**: all 47 `/api/v1` routes enumerated; cross-household probes on every body/query id rejected (400/404) or empty. No role model yet (any session edits every member), noted for #5. **Multi-Tenant Isolation Enforced**: All database queries across `members.py`, `dishes.py`, `taxonomies.py`, `calendar.py`, and `attendance.py` strictly enforce `household_id == current_household.id`. Cross-tenant tampering is prevented (e.g. preference setting validates both dish and member ownership). Verified by automated test suites `test_tenant_isolation_members` and `test_dish_tenant_isolation`. |
+| **A02: Cryptographic Failures** | CWE-327, CWE-798 | **FAIL** | **Refresh 2026-12-08 (section 10)**: SEC-F05 (HIGH, #142): the production check accepts the `SECRET_KEY` fallback published in `docker-compose.yml` and the `.env` example placeholders, so tokens can be forged; SEC-F11 (LOW, #144): passwords over 72 bytes give a 500. Passwords hashed using standard `bcrypt` with work factor 12 (`gensalt(rounds=12)`). JWT tokens are signed with HS256 and verified with pinned algorithms (`algorithms=[settings.ALGORITHM]`). `.env` is properly excluded in `.gitignore`. **Warning**: Fallback default secret key in `config.py` should fail-closed if `ENVIRONMENT == 'production'`. |
 | **A03: Injection** | CWE-89 (SQLi), CWE-78 (OS Command), CWE-79 (XSS) | **PASS** | **100% Parameterized ORM Queries**: Zero raw SQL concatenation or unparameterized `text()` queries. Zero system command execution (`exec`, `spawn`, `subprocess`). Client-side XSS mitigated via React JSX automatic escaping, strict `validate_url` validator blocking `javascript:` URIs, and CSP header configured. |
-| **A04: Insecure Design** | CWE-307, CWE-915 (Mass Assignment) | **PASS_WITH_WARNINGS** | All Pydantic input models enforce `model_config = ConfigDict(extra="forbid")` preventing mass-assignment / parameter tampering. String lengths and values are strictly bounded. Database enforces `CheckConstraint` on preferences. **Update**: auth rate limiting added in S24 (SEC-F02 remediated); residual items in issue #35. |
+| **A04: Insecure Design** | CWE-307, CWE-915 (Mass Assignment), CWE-400 | **FAIL** | **Refresh 2026-12-08 (section 10)**: SEC-F06 (HIGH, #143): a 4.8 KB xlsx exhausts memory and blocks the event loop; SEC-F07/F08/F09/F10/F12/F15 (LOW/INFO, #144): upload size checked after the write, `DishUpdate` unbounded, `ilike` wildcards, Unicode duplicates, loose color validation, `DishTagInput` without `extra="forbid"`, no per-household quotas. The statements below predate the refresh. All Pydantic input models enforce `model_config = ConfigDict(extra="forbid")` preventing mass-assignment / parameter tampering. String lengths and values are strictly bounded. Database enforces `CheckConstraint` on preferences. **Update**: auth rate limiting added in S24 (SEC-F02 remediated); residual items in issue #35. |
 | **A05: Security Misconfiguration** | CWE-16, CWE-1004 | **PASS** | Security headers middleware injects `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Content-Security-Policy: default-src 'self'`. CORS origins are restricted to configured hosts (`settings.cors_origin_list`), with explicit method/header lists (S25). HSTS is sent in production (S25). |
 | **A06: Vulnerable Dependencies** | CWE-1104 | **PASS_WITH_WARNINGS** | **Update 2026-11-22 (S28)**: `pip-audit` clean; `npm audit` reports 0 vulnerabilities (all severities) after the vite 8 / vitest 5 / plugin-react 6 upgrade (#28); CI enforces `npm audit --audit-level=high` (no longer report-only). Original note: dependencies are modern and actively maintained (`fastapi 0.115`, `pydantic 2.9`, `bcrypt 4.2`, `pyjwt 2.9`, `sqlalchemy 2.0.35`, `react 18.3.1`). No outdated vulnerable libraries detected. |
 | **A07: Identification & Authentication Failures** | CWE-287, CWE-384 | **PASS** | Secure JWT Bearer authentication implemented with expiration timestamps (`exp`), issuance timestamps (`iat`), and subject (`sub`). Tokens returned only in response body and transmitted via standard `Authorization: Bearer <token>` header. Constant-time password verification via `bcrypt.checkpw`. |
@@ -110,7 +111,7 @@ Every single resource operation is strictly scoped:
 
 ## 5. Security Gate Sign-Off
 
-- **Gate Status**: **`APPROVED (PASS_WITH_WARNINGS)`**
+- **Gate Status**: **`BLOCK`** since the 2026-12-08 refresh (section 10): SEC-F05 (#142) and SEC-F06 (#143) must be fixed before the next release and before #5. Previously `APPROVED (PASS_WITH_WARNINGS)`.
 - **Condition for Production Release (Phase 7)**:
   Ensure `SECRET_KEY` is overridden in production (enforced at startup), `ENVIRONMENT=production` is set (enables HSTS), and `TRUSTED_PROXY_IPS` is set for rate limiting (see Release Prerequisites RP-01).
 
@@ -178,3 +179,171 @@ Closes the items left open by findings 5 and 6 of section 6. Decisions in `docs/
 | S24-5 | LOW | No per-account throttling: distributed credential stuffing on one account is not slowed | **Remediated**: failed logins per normalized email capped (default 10 per 15 min), `429` + `Retry-After`, counted for unknown emails too (no new oracle), no permanent lock, each attempt counted atomically before bcrypt (exact cap under concurrency), blocked attempts not recorded and without bcrypt; tests in `backend/tests/test_account_throttle.py` |
 
 Residual (accepted, ADR-0002): an attacker who knows an email can keep that account throttled (the victim waits at most `Retry-After`, never locked out for longer than the window); state is in memory per process; the 50,000-key LRU cap can be flushed by more than 50,000 distinct failed emails inside one window (each still limited per IP, and each costing a bcrypt verification); a weak oracle (an existing account's counter is cleared when its owner logs in, an unknown email's never is: observable only if the victim logs in during the attacker's window). The Cloudflare WAF rate-limit rule stays the outer layer.
+
+---
+
+## 10. Refresh Audit (2026-12-08): legacy features S8–S23
+
+> **Tracking**: SEC-F05 is issue #142, SEC-F06 is issue #143, SEC-F07..F15 are grouped in issue #144. The live-key check is Release Prerequisite `RP-05` in `docs/PROJECT_STATE.md`.
+
+`security-engineer`, profile `forge`. Closes the gap noted in `PROJECT_STATE.md` ("still does not cover S8-S23 in depth") and is the security baseline before #5 (user management, which rewrites authentication).
+
+**Verdict: `BLOCK`** (2 HIGH: SEC-F05, SEC-F06). No CRITICAL. Tenant isolation (anti-IDOR) holds on every endpoint and every body/query ID probed; no stored XSS or CSS injection path found in the frontend.
+
+### 10.1 Scope
+
+The current code (commit `ee5992e`, `main`) that implements S8–S23, plus the cross-cutting pieces they rely on:
+- S9 import/export (`backend/app/services/dishes_import_export.py`, `backend/app/routers/dishes.py` import/export/template endpoints);
+- S10 i18n, S13/S15 views, S21 print, S22/S23 description/notes and slot notes (`frontend/src/**`, rendering sinks);
+- S11/S12 attendance and slot dish editing (`backend/app/routers/attendance.py`, `backend/app/routers/calendar.py`);
+- S14 tags and filtering, S16/S17 title trimming and duplicate prevention (`dishes.py`, `taxonomies.py`, `models/dish.py`);
+- S18 error handling (backend exception paths, `frontend/src/errorUtils.ts`);
+- S19 theme and colors (`frontend/src/themeUtils.ts`, every `style={{...}}` that takes a stored color);
+- S20 default credentials (code, seeds, migrations, compose files, env examples, docs);
+- cross-cutting: all 47 `/api/v1` routes (authZ and household scoping), Pydantic schemas (`extra="forbid"`, limits), JWT handling (`core/security.py`, `api/deps.py`), security headers (`main.py`), compose/env templates.
+
+Out of scope: the auth rate limiter (audited in sections 6 and 9), db-utilities and backup role (S41/S50), and CI. Production `.env`, `.env.production` and `docker-compose.prod.yml` were **not read** (project rule), so this audit cannot say which key the live deployment uses.
+
+### 10.2 Method and evidence
+
+| Command / probe | Result |
+| :--- | :--- |
+| `bash scripts/security-scan.sh . forge` | `PASS — Zero secrets or static security anti-patterns detected` (exit 0). The scanner does not flag the compose fallback key of SEC-F05. |
+| `pip-audit -r requirements.txt -r requirements-dev.txt` (user-level `pip-audit`, not in the venv) | `No known vulnerabilities found` |
+| `cd frontend && npm audit` | `found 0 vulnerabilities` |
+| `cd backend && .venv/bin/python -m pytest -q` | `367 passed, 30 skipped` (PostgreSQL variants) in 41.6 s; `ruff check .` clean |
+| Route enumeration (scratch script walking `app.routes` and the dependency tree) | 47 `/api/v1` routes; 44 depend on `get_current_household`; 3 unauthenticated by design: `POST /auth/register`, `POST /auth/login`, `GET /taxonomies/meal-types` (global lookup). Only `POST /dishes/import` is `async def`. |
+| Scratch probes (pytest with a copy of `tests/conftest.py` in the scratchpad, throwaway SQLite, nothing written to the repo) | Results quoted per finding below |
+| Code review | Every router, schema and model listed in 10.1, the import/export service, and frontend grep for HTML/script/style sinks (`dangerouslySetInnerHTML`, `innerHTML`, `document.write`, `eval`, `new Function`, `cssText`, `setProperty`, `href={...}`, `window.open`, `<Trans>`) |
+
+Versions in the backend venv: FastAPI 0.162.0, Starlette 1.10.0, openpyxl 3.1.5 (no `defusedxml`, no `lxml`), pyexpat `expat_2.7.4`, bcrypt 5.0.0, PyJWT 2.15.1, uvicorn 0.54.0 (single worker, `backend/docker-entrypoint.sh:6`).
+
+### 10.3 Per-feature verification
+
+| Feature | Result | Evidence |
+| :--- | :--- | :--- |
+| S9 import/export: household scoping | **PASS** | The import preloads statuses, tags and dishes filtered by `household_id`, and courses/sources by `household_id IS NULL OR = household_id` (`dishes_import_export.py:566-602`); every new row is created with the caller's `household_id`. Export uses the same scoped query as the list (`dishes.py:271`). Probe: household B's JSON export contains 0 of A's dishes, and a status filter with A's `status_id` returns 0 rows. |
+| S9 formula (CSV) injection on export | **PASS** | `sanitize_for_export` strips and then prefixes `'` to values starting with `= + - @ \t \r` (`dishes_import_export.py:70-77`) for every text column in xlsx, csv and json. The courses column is a JSON array that always starts with `[`. The import is idempotent on round-trip (S45). |
+| S9 XML bombs in xlsx | **PASS (mitigated by the runtime)** | Billion-laughs `sheet1.xml` (4.7 KB): `limit on input amplification factor (from DTD and entities) breached`, rejected in 0.0 s (expat 2.7.4 built-in protection). Expat does not fetch external entities. `defusedxml` is not installed, so this depends on the expat version of the Python runtime. |
+| S9 decompression / sparse-sheet bombs, row limits, upload size | **FAIL** | SEC-F06 (HIGH) and SEC-F07 (LOW) |
+| S9 error messages | **INFO** | SEC-F13: parser exception text echoed; it contains no server or other-tenant data |
+| S10 i18n | **PASS** | No `dangerouslySetInnerHTML`, `innerHTML` or `document.write` anywhere in `frontend/src`. `escapeValue: false` (`i18n.ts:20`) is the standard React setting, because React escapes text nodes. `<Trans>` is used only with static keys and a fixed component map (`DishesView.tsx:1047-1049`), with no user values interpolated. |
+| S11/S12 attendance and slot dish editing: IDOR, mass assignment | **PASS** | Every handler loads the slot with `MealSlot.household_id == current.id` before touching children, and members, dishes and ratings are checked against the household. Two-household probe (B using A's IDs): assign A's dish 404; rating for A's member 404; weekly defaults with A's member and an active meal type 404; `assigned_member_ids=[A, B]` stores only B (`calendar.py:325-327`, `363-365` filter on `slot.household.members`). All top-level input schemas have `extra="forbid"` (`schemas/meal_plan.py`); the only nested input model without it is `DishTagInput` (SEC-F15). |
+| S13/S15/S21/S22/S23 rendering of user content | **PASS** | Titles, descriptions, notes, slot notes, tag and member names are rendered as JSX text only; print is `window.print()` on the React DOM (`CalendarView.tsx:159`), with no HTML string building. `source_url` links (`DishesView.tsx:632`, `TodayView.tsx:532`) have `rel="noopener noreferrer"`. The scheme is enforced server-side (`schemas/dish.py:95-103`, `129-137`: `http://`/`https://` only, case-sensitive, so `JAVASCRIPT:` is rejected), and the import prefixes `https://` to anything else (`dishes_import_export.py:649-650`). Rows stored by pre-S9 code were not inspected (no DB access). |
+| S22/S23 length limits | **PARTIAL** | Create (description/notes 2000) and slot notes (1000/255) are bounded; update is not: SEC-F08 |
+| S14 tags and filtering | **PASS with LOW** | All filters are ORM-parameterized (`dishes.py:155-177`) under the household filter. Foreign `tag_id`/`status_id`/`course_id` filters match nothing (probe: 0 rows). LIKE wildcards are not escaped: SEC-F09. |
+| S16/S17 trimming and duplicates | **PASS with LOW** | Server-side trim on create and update; the duplicate check is scoped by household (`dishes.py:222-225`, `406-410`), so there is no cross-household oracle (A's titles never cause a 400 for B). Normalization gaps and an unhandled `IntegrityError`: SEC-F10. |
+| S18 localized errors | **PASS** | No custom exception handlers; unhandled errors reach Starlette's `ServerErrorMiddleware`, which returns a plain `Internal Server Error` (debug off), with no stack trace in the body. 422 bodies echo only the requester's own input. The frontend maps messages through i18n (`errorUtils.ts`). Remaining 500s are listed in SEC-F10/F11/F15. |
+| S19 theme and colors | **PASS with LOW** | The theme is client-only (localStorage), validated by `normalizeHex` (`/^[0-9A-Fa-f]{6}$/`, `themeUtils.ts:51-60`) and applied as numeric RGB channels via `setProperty` (`themeUtils.ts:213`). Stored colors (tags, members, statuses) reach the DOM only through React style objects (`backgroundColor`), which cannot break out of the property, and `img-src 'self' data:` blocks `url()` beacons. Server-side validation is weak: SEC-F12. |
+| S20 default credentials | **FAIL** | No prefilled credentials in `AuthModal.tsx` (empty initial state), and no seeded users or households (`seed_defaults.py` seeds only lookups and statuses). However, the repository compose file ships fallback secrets that the production check accepts: SEC-F05. |
+| JWT as used by these features | **PASS (with SEC-F05)** | HS256 pinned, `exp` and `sub` required (`security.py:51-55`), `sub` parsed as int and resolved to an existing household (`deps.py:28-41`). Forged tokens are only possible when the key is known (SEC-F05). |
+| Security headers | **PASS with INFO** | `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, CSP `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:`, and HSTS in production (`main.py:53-64`). Gaps: SEC-F14. |
+
+### 10.4 Findings
+
+| ID | Severity | Title | Location | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| SEC-F05 | HIGH | Production `SECRET_KEY` check bypassed by keys published in the repo, leading to JWT forgery for any household | `docker-compose.yml:31-33`, `backend/app/core/config.py:44-50` | OPEN |
+| SEC-F06 | HIGH | xlsx import: a 5 KB file exhausts memory and blocks the event loop (sparse-dimension bomb, no row cap, sync work in `async def`) | `backend/app/routers/dishes.py:330-365`, `backend/app/services/dishes_import_export.py:488-490` | OPEN |
+| SEC-F07 | LOW | Upload size checked only after Starlette has spooled the whole multipart body to disk | `backend/app/routers/dishes.py:344-355` | OPEN |
+| SEC-F08 | LOW | `DishUpdate` has no length limits, so a PUT bypasses the S22 limits (2 MB notes accepted; >255 `source_reference` is a 500 on PostgreSQL) | `backend/app/schemas/dish.py:106-115` | OPEN |
+| SEC-F09 | LOW | LIKE wildcards in name lookups: tag `%` attaches and recolors an arbitrary existing tag; false 409s | `dishes.py:125-128`, `taxonomies.py:135,194,244,283`, `members.py:35,90` | OPEN |
+| SEC-F10 | LOW | Duplicate-title check: no Unicode normalization, Python/SQL case-folding mismatch, check-then-insert race, unhandled `IntegrityError` (500) | `dishes.py:221-230`, `405-415`; `models/dish.py:36` | OPEN |
+| SEC-F11 | LOW | Register with a password over 72 bytes returns 500 (bcrypt 5 raises) | `backend/app/schemas/auth.py:9`, `backend/app/core/security.py:15-18` | OPEN |
+| SEC-F12 | LOW | Color fields weakly validated server-side (`avatar_color`, status `color` free text; tag color checks only `#` and length) | `schemas/member.py:9,17`, `schemas/taxonomy.py:42`, `schemas/dish.py:61-69`, `schemas/taxonomy.py:116-124,145-153` | OPEN |
+| SEC-F13 | INFO | Import parser exception text returned to the client | `dishes_import_export.py:484,510,535` | OPEN |
+| SEC-F14 | INFO | Unauthenticated API docs and meal-types in production; CSP without `base-uri`/`form-action` | `backend/app/main.py:34-39,59`; `taxonomies.py:28` | OPEN |
+| SEC-F15 | INFO | Unbounded inputs and per-tenant growth (no quotas with open registration) | see below | OPEN |
+
+---
+
+#### `SEC-F05` (HIGH): Production `SECRET_KEY` check bypassed by repository-published keys
+- **CWE**: CWE-798 (Hard-coded Credentials), CWE-1188 (Insecure Default Initialization), CWE-321 (Hard-coded Cryptographic Key)
+- **Location**: `docker-compose.yml:32` (`SECRET_KEY=${SECRET_KEY:-menu-design-production-secret-key-must-be-changed-in-prod-min-32-chars!}`, with `ENVIRONMENT=production` at line 31); `backend/app/core/config.py:48` (deny check is only `"change-in-production" in v`); placeholders `.env.example:12` and `.env.production.example:30`. Related: `docker-compose.yml:9,33` fallback Postgres password `change_this_postgres_password_in_production!`, with 5432 published on all interfaces (`docker-compose.yml:15`).
+- **Verified**: `Settings(_env_file=None, ENVIRONMENT="production", SECRET_KEY=k)` **accepts** the compose fallback, the `.env.example` placeholder and the `.env.production.example` placeholder; only the `config.py` default is rejected. With the compose fallback, a self-made HS256 token `{"sub": "1", "exp": ...}` returned `200` on `/auth/me` (household 1's name and email) and on `/members`. `sub` is the sequential household id, so every tenant is reachable by iterating ids.
+- **Exploit scenario**: the README (`README.md:90`) and `docs/DEPLOYMENT_RUNBOOK.md:68` deploy with `docker compose up -d --build`, which uses `docker-compose.yml`. An operator who leaves `SECRET_KEY` unset in `.env`, or copies `.env.example` unchanged, starts the app with `ENVIRONMENT=production` and a key that is public on GitHub. The SEC-F01 guard reports nothing. Anyone who can reach the app (port 8000 is published; the `tunnel` profile exposes it to the internet) forges a token and reads or modifies every household. The same fallback gives anyone on the LAN the Postgres password.
+- **Mitigating factors**: the QNAP production stack uses `docker-compose.prod.yml(.example)`, which requires `SECRET_KEY` (`:?`) and does not publish 8000. Whether the live key is a placeholder could not be verified (`.env.production` not read). The `:?` check only rejects an empty value: the `CHANGEME_...` placeholder passes.
+- **Remediation**: (1) In `validate_secret_key`, reject in production every key published in the repository: an explicit deny-list of the four known strings, plus any value containing `change`, `generate_` or a `CHANGEME` prefix (as `scripts/create_backup_role.sh` already does for the backup password). Optionally require high entropy, e.g. at least 32 hex characters from `openssl rand -hex 32`. (2) Replace the compose fallbacks with `${SECRET_KEY:?...}` and `${POSTGRES_PASSWORD:?...}`, and bind the dev 5432 to `127.0.0.1`. (3) Add regression tests for each published string. (4) Operator action (a release prerequisite candidate): confirm the live `SECRET_KEY` is not one of these strings, and rotate it if in doubt (this logs everyone out).
+
+#### `SEC-F06` (HIGH): xlsx import resource exhaustion and event-loop blocking
+- **CWE**: CWE-400 (Uncontrolled Resource Consumption), CWE-409 (Improper Handling of Highly Compressed Data), CWE-770 (Allocation without Limits)
+- **Location**: `backend/app/services/dishes_import_export.py:488-490` (`openpyxl.load_workbook(...)` in full mode, then `list(ws.iter_rows(values_only=True))`, which materializes `max_row × max_column` cells); `backend/app/routers/dishes.py:330-365` (`async def import_dishes` calls the synchronous parser and DB code directly on the event loop); no cap on rows (`_parse_rows_from_bytes`) or on the courses, sources and tags created per import.
+- **Verified** (calling `_parse_rows_from_bytes` directly, under `ulimit -v`):
+  - **Sparse bomb**: a 4,861-byte xlsx (a header plus one cell at `XFD20000`; generated by openpyxl, keep it as the regression fixture for the fix) used 16.6 s and hit the 2.7 GB address-space cap (`MemoryError`, returned as an empty "Impossibile leggere il file Excel" error). With `XFD3000` and no cap, the probe process passed 11 GB RSS and had to be killed.
+  - **Dense sheet**: a 760 KB xlsx (300,000 rows × 16 inline cells) used 53 s and 1.8 GB. A file just under 5 MB holds several times that.
+  - **Event-loop blocking** (in-process ASGI): a `/health` request scheduled 3 s into a 14 s import of a 4.8 KB sparse file completed only at 13.4 s, when the import finished. The server runs a single uvicorn worker, so every household's request stalls.
+- **Exploit scenario**: registration is open, so anyone on the internet can create a household and upload a 5 KB xlsx through the Cloudflare tunnel. In production the app container has a 512 MB memory limit (`docker-compose.prod.yml.example`), so it is OOM-killed. `restart: unless-stopped` brings it back, and the attacker repeats, causing a sustained outage for all households. Under the dev compose there is no memory limit, so host memory is exhausted, which on the NAS affects other services. Even without an OOM, each import freezes the whole API for its duration. The Docker healthcheck (5 s timeout) also fails during the freeze.
+- **Remediation**: (1) Parse with `openpyxl.load_workbook(..., read_only=True, data_only=True)`. Iterate `ws.iter_rows(max_col=<header width>, values_only=True)` lazily, never `list(...)`, and stop after a hard row cap (e.g. 2,000 rows, returned as a clear error). Ignore the sheet's declared `dimension`. (2) Check the zip before parsing: total uncompressed size of the members (e.g. at most 20 MB) and a ratio limit. (3) Make the endpoint `def` (FastAPI runs it in the threadpool) or wrap the parse and DB work in `run_in_threadpool`, so one import cannot block the loop. (4) Apply the same row cap to CSV and JSON. (5) Rate-limit the import endpoint per household. (6) Consider installing `defusedxml` so XML hardening does not rely on the runtime's expat version.
+
+#### `SEC-F07` (LOW): Upload size enforced only after the full multipart body is received
+- **CWE**: CWE-770
+- **Location**: `backend/app/routers/dishes.py:344-355`. Starlette's `MultiPartParser` (`starlette/formparsers.py:135,218`) spools file parts to a `SpooledTemporaryFile` with no size limit (`max_part_size` applies only to non-file fields) before the handler runs. The 1 MB chunked read then limits memory, but not disk or bandwidth.
+- **Scenario**: an authenticated user posts a multi-GB file. It is written to the container's temp dir before the 5 MB check returns "file too large". Mitigated by Cloudflare's request body limit (100 MB on Free/Pro plans per Cloudflare documentation; not verified in this audit) and by port 8000 not being published in the production compose.
+- **Remediation**: reject on `Content-Length` before parsing (a small dependency or middleware for `/dishes/import`, e.g. 6 MB), and/or enforce a request body limit at the proxy.
+
+#### `SEC-F08` (LOW): `DishUpdate` has no length limits
+- **CWE**: CWE-1284 (Improper Validation of Specified Quantity in Input), CWE-770
+- **Location**: `backend/app/schemas/dish.py:106-115`: `description`, `notes`, `source_reference`, `source_url` have no `max_length`, while `DishCreate` (`:74-80`) caps them at 2000/2000/255/1000.
+- **Verified**: `PUT /dishes/{id}` with 2,000,000-character notes, 100,000-character description and 5,000-character `source_reference` returned 200 and stored all of them (SQLite). `POST` with 2,001-character notes returned 422. On PostgreSQL, `source_reference` over 255 and `source_url` over 1000 would raise `DataError`, giving a 500 (inferred from the column types, not run on PostgreSQL).
+- **Remediation**: give `DishUpdate` the same `Field(max_length=...)` as `DishCreate`, ideally through a shared base model, and add a test per field.
+
+#### `SEC-F09` (LOW): LIKE wildcards in name lookups are not escaped
+- **CWE**: CWE-155 (Improper Neutralization of Wildcards or Matching Symbols)
+- **Location**: `Tag.name.ilike(name_clean)` in `dishes.py:127` (`sync_dish_tags`) and `taxonomies.py:244,283`; `CourseType`/`SourceType` in `taxonomies.py:135,194`; `Member.name` in `members.py:35,90`. The search term in `dishes.py:169-175` and `282-288` is also unescaped (functional only).
+- **Verified**: with tag `abc` (color `#123456`), creating tag `a_c` returned `409 Tag 'a_c' already exists`. Saving a dish with tag `%` attached the existing `abc` tag **and changed its color to `#16a34a`**. Member `%` returned 409 when `Anna` existed; course `%` returned 409 against the global courses. Everything stays inside the caller's household (no cross-tenant effect).
+- **Remediation**: compare case-insensitively without LIKE, e.g. `func.lower(Tag.name) == name_clean.lower()`, or escape `%`, `_` and `\` and pass `escape="\\"`. Also escape the search term.
+
+#### `SEC-F10` (LOW): Duplicate-title prevention gaps and 500 on the unique index
+- **CWE**: CWE-176 (Improper Handling of Unicode Encoding), CWE-367 (TOCTOU Race), CWE-755 (Improper Handling of Exceptional Conditions)
+- **Location**: `dishes.py:221-230` and `405-415` (`func.lower(func.trim(Dish.title)) == trimmed_title.lower()`, then insert); `models/dish.py:36` (`uq_dishes_household_lower_title`); no `unicodedata.normalize` anywhere in `backend/app`.
+- **Verified (SQLite)**: `Café` (NFC) and `Café` (NFD) both created (two visually identical dishes); `Pasta` and `Pasta​` (zero-width space) both created; `PASTA` correctly rejected. After `Éclair`, creating `ÉCLAIR` passed the Python check, because SQLite `lower()` folds ASCII only, and then hit the unique index: unhandled `IntegrityError`, so a 500. The same 500 is reachable by two concurrent creates of the same title (check-then-insert). PostgreSQL case folding was not tested. The check is household-scoped, so there is **no cross-household oracle**.
+- **Remediation**: normalize titles (NFC or NFKC, strip zero-width/format characters `Cf`) before trimming and storing; catch `IntegrityError` on create/update/import and map it to the same 400 duplicate message; consider `casefold()` plus a stored normalized-title column with the unique index on it, so Python and the DB agree.
+
+#### `SEC-F11` (LOW): Passwords over 72 bytes give a 500 on register
+- **CWE**: CWE-20, CWE-755
+- **Location**: `backend/app/schemas/auth.py:9` (`max_length=100` characters); `backend/app/core/security.py:15-18` (`bcrypt.hashpw`). bcrypt 5.0.0 raises `ValueError: password cannot be longer than 72 bytes`.
+- **Verified**: register with 80 ASCII characters, or 40 × `è` (80 bytes), raised `ValueError`, which becomes a 500. Login with a long password is not affected (`verify_password` catches it and returns False).
+- **Remediation**: validate the UTF-8 byte length (at most 72) in the schema with a clear 422, or pre-hash (e.g. HMAC-SHA256 then base64) before bcrypt. To be decided in #5 (see notes).
+
+#### `SEC-F12` (LOW): Colors weakly validated server-side
+- **CWE**: CWE-20
+- **Location**: `MemberCreate/MemberUpdate.avatar_color` (`schemas/member.py:9,17`, free text up to 20 characters), `DishStatusUpdate.color` (`schemas/taxonomy.py:42`, free text up to 20); tag colors (`schemas/dish.py:61-69`, `schemas/taxonomy.py:116-124,145-153`) only check a leading `#` and length 4 or 7, so `#;}a{b` passes.
+- **Impact today**: none found. Every stored color reaches the DOM only through React style objects (`backgroundColor`, about 15 call sites, e.g. `TodayView.tsx:306,468`, `CalendarView.tsx:2080`, `DishesView.tsx:609`). These set a single CSS property and cannot inject other declarations; `url()` is invalid for `background-color`, and CSP `img-src 'self' data:` would block remote beacons anyway. The risk is latent: a future print template, export, `cssText`/`<style>` string, or native app (#14/#15) that interpolates these values.
+- **Remediation**: a single validator `^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$` for all color fields (members, statuses, tags), plus a data-migration check for existing rows.
+
+#### `SEC-F13` (INFO): Parser exception text in import errors
+- **CWE**: CWE-209
+- **Location**: `dishes_import_export.py:484,510,535` (`f"Impossibile leggere il file ...: {str(e)}"`).
+- **Assessment**: the text comes from `json`, `zipfile`, `openpyxl` or `csv` about the uploader's own file (e.g. the expat amplification message). No paths, SQL or other-tenant data observed. Keep it generic if the import is ever exposed to less-trusted users.
+
+#### `SEC-F14` (INFO): Unauthenticated metadata and CSP gaps
+- **Location**: `backend/app/main.py:34-39`: FastAPI defaults leave `/docs`, `/redoc` and `/openapi.json` enabled in production (the Swagger assets come from a CDN and are blocked by the CSP, but `openapi.json` is served and documents the whole API). `GET /taxonomies/meal-types` (`taxonomies.py:28`) has no auth (global lookup data, not sensitive). The CSP (`main.py:59`) has no `base-uri`, `form-action` or `frame-ancestors` (`X-Frame-Options: DENY` covers framing); `style-src 'unsafe-inline'` is needed by React inline styles.
+- **Remediation**: `docs_url=None, redoc_url=None, openapi_url=None` when `ENVIRONMENT=production`; add `base-uri 'none'; form-action 'self'; frame-ancestors 'none'`.
+
+#### `SEC-F15` (INFO): Unbounded inputs and per-tenant growth
+- `sort_order` (`SlotDishCreate/Update`, `CourseTypeCreate`) is an unbounded int: overflow on PostgreSQL `INTEGER` gives a 500 (not run on PostgreSQL).
+- `assigned_member_ids` is an unbounded list (each element is checked against the household members, so the cost is O(n·m)).
+- The `search` query parameter is unbounded.
+- `GET /calendar` and `GET /attendance` create default slots for any 31-day window (`calendar.py:38-69`), so plain GETs grow `meal_slots` without limit across arbitrary dates.
+- The import creates any number of courses, sources and tags.
+- With open registration there are no per-household quotas.
+- `DishTagInput` (`schemas/dish.py:46-69`) has no `extra="forbid"` and accepts an unused `id`: verified, `tags=[{"name": "x", "foo": 1, "id": 999}]` returns 201. No mass-assignment impact (`sync_dish_tags` reads only `name` and `color`), but it breaks the project convention.
+- **Remediation**: `model_config = ConfigDict(extra="forbid")` on `DishTagInput` (drop `id`); `Field(ge=0, le=1000)` on `sort_order`, `max_length` on lists and `search`, a date window for slot auto-creation (e.g. ±2 years), and quotas when #5 changes registration.
+
+### 10.5 Endpoint authZ matrix (summary)
+
+All 47 `/api/v1` routes were enumerated from `app.routes`. The 44 authenticated ones resolve the household from the token and scope every query by `household_id` (path IDs covered by the S44 parametrized anti-IDOR test). Body and query IDs were probed in this audit and are scoped as well: `status_id`, `course_ids`, `source_type_id` (create and update dish), `dish_id` (assign), `member_id` (rating, defaults), `assigned_member_ids`, and the `status_id`/`tag_id` filters on list and export. Every top-level request schema has `extra="forbid"`; the nested `DishTagInput` (`schemas/dish.py:46-69`, the items of `tags` in `DishCreate`/`DishUpdate`) does not, so unknown keys inside a tag object are silently ignored (SEC-F15). Global lookups (`meal_types`, global `course_types`/`source_types` with `household_id IS NULL`) are readable by every household by design. Within a household, any logged-in client can act for any member (ratings, preferences, attendance by `member_id`): this is the current single-login design, not an IDOR.
+
+### 10.6 Notes for #5 (user management / auth rewrite)
+
+Risks to keep in mind; this is not a design.
+1. **Fix SEC-F05 first.** Rotating the key invalidates every token, so do it once with the #5 migration if possible. Add a key id (`kid`) if rotation without a global logout is wanted.
+2. Tokens carry the **household id** as `sub` (`security.py:41-45`). With per-user identities, `sub` must become the user id and authorization must derive the household from a membership row checked on every request, never from a client-supplied household id. Old tokens with a household `sub` must stop validating, e.g. through a claim/version check, otherwise a household id could be read as a user id.
+3. There is no revocation: 7-day tokens (`config.py:12`) in `localStorage` (`frontend/src/api.ts:23-25`), and logout only deletes the local copy. Removing a user from a household (#5) needs revocation (short access token plus refresh, a token version per user, or a server-side session).
+4. If authentication moves to cookies, `allow_credentials=True` (`main.py:45`) together with cookie auth requires CSRF protection (SameSite=Strict/Lax plus a CSRF token or custom header check); the current Bearer header scheme is CSRF-immune.
+5. `localStorage` tokens are readable by any XSS. The current CSP (`script-src` via `default-src 'self'`) is the main barrier: keep it strict and do not add `'unsafe-inline'`/`'unsafe-eval'` for scripts.
+6. Registration is open to the internet. Every authenticated-only DoS (SEC-F06, SEC-F15) is effectively anonymous. Decide whether #5 adds invitations, admin approval, or registration rate limits and quotas. Revisit ADR-0002 (register 409 enumeration) with the new flow.
+7. bcrypt's 72-byte limit (SEC-F11): pick a byte-length rule or pre-hash when the password flows are rewritten. Keep the dummy-hash timing equalization and the per-account throttle keyed on the new identifier.
+8. Roles: today any session can edit every member's preferences, ratings and attendance and can delete members. #5 should define per-role permissions (e.g. owner vs member vs child) and enforce them server-side on every write endpoint above, with an anti-IDOR/anti-privilege test matrix extended from S44.
+9. The rate limiter and throttles are in-memory per process. If #5 or SEC-F06 leads to more uvicorn workers, they need a shared store.
+10. Migration of existing household credentials to users (S35) must not leave the old `households.password_hash` usable as a second login path.
