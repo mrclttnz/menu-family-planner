@@ -26,7 +26,9 @@ FILE_TOO_LARGE_MESSAGE = "Il file supera la dimensione massima consentita di 5 M
 # SEC-F06 (#143): bounds on what one import may parse. openpyxl keeps some parts whole in memory even in
 # read_only mode, with measured amplification over the XML size: styles ~130x, shared strings ~8x, and
 # one sheet <row> ~30x (the row is built in full before max_col applies). Each of those is capped
-# separately; the sheet itself streams row by row, so only its rows and cells are bounded (pre-scan).
+# separately. The sheet streams row by row, but openpyxl builds every element it meets (a row's whole
+# subtree, children of a cell, and any element outside the rows such as mergeCells or unknown tags), so
+# an expat pre-scan bounds elements, text and attributes per row, per cell and outside the rows.
 MAX_IMPORT_ROWS = 5000  # non-empty data rows (dishes) per file, every format
 MAX_IMPORT_SCANNED_ROWS = 100_000  # physical xlsx rows read, blank ones included
 MAX_IMPORT_COLUMNS = 64  # xlsx columns read per row; headers are mapped by name, extra columns are ignored
@@ -35,7 +37,11 @@ MAX_XLSX_ZIP_ENTRIES = 1000
 MAX_XLSX_SHARED_STRINGS_SIZE = 10 * 1024 * 1024  # xl/sharedStrings.xml, loaded whole (~8x)
 MAX_XLSX_OTHER_XML_SIZE = 512 * 1024  # styles, workbook, theme, rels, docProps: each (styles ~130x)
 MAX_XLSX_CELLS_PER_ROW = 1024  # <c> elements in one sheet <row>
+MAX_XLSX_ELEMENTS_PER_ROW = 8 * MAX_XLSX_CELLS_PER_ROW  # any element in one <row> subtree (rich text included)
 MAX_XLSX_CELL_TEXT = 64 * 1024  # characters of text in one sheet cell
+MAX_XLSX_ROW_CHARS = 1024 * 1024  # text plus attribute values in one <row> subtree
+MAX_XLSX_OUTSIDE_ROW_ELEMENTS = 20_000  # elements outside every <row> (cols, merges, validations, views...)
+MAX_XLSX_OUTSIDE_ROW_CHARS = 1024 * 1024  # text plus attribute values outside every <row>
 XLSX_SHEET_PREFIX = "xl/worksheets/"
 TOO_MANY_ROWS_MESSAGE = f"Il file contiene più di {MAX_IMPORT_ROWS} piatti: dividilo in più file."
 TOO_MANY_SCANNED_ROWS_MESSAGE = (
@@ -474,35 +480,80 @@ class _SheetTooLarge(Exception):
 
 
 def _check_sheet_rows(stream) -> None:
-    """Streams a sheet's XML with expat (constant memory) and raises if a row or a cell is too large."""
-    cells_in_row = 0
-    text_in_cell = 0
+    """Streams a sheet's XML with expat (constant memory) and raises if openpyxl would hold too much.
+
+    Every element, character of text and attribute value counts: inside a <row> against that row's
+    budgets (openpyxl frees a row once parsed), outside the rows against one budget for the whole sheet
+    (openpyxl keeps those elements, or the objects built from them, until the end).
+    """
+    depth_in_row = 0  # 0 = outside every <row>
+    row_cells = row_elements = row_chars = cell_chars = 0
+    outside_elements = outside_chars = 0
 
     def local(name: str) -> str:
         return name.rsplit(":", 1)[-1]
 
-    def start(name, _attrs):
-        nonlocal cells_in_row, text_in_cell
-        tag = local(name)
-        if tag == "row":
-            cells_in_row = 0
-        elif tag == "c":
-            cells_in_row += 1
-            text_in_cell = 0
-            if cells_in_row > MAX_XLSX_CELLS_PER_ROW:
+    def add_chars(count: int) -> None:
+        nonlocal row_chars, cell_chars, outside_chars
+        if depth_in_row:
+            row_chars += count
+            cell_chars += count
+            if row_chars > MAX_XLSX_ROW_CHARS or cell_chars > MAX_XLSX_CELL_TEXT:
+                raise _SheetTooLarge()
+        else:
+            outside_chars += count
+            if outside_chars > MAX_XLSX_OUTSIDE_ROW_CHARS:
                 raise _SheetTooLarge()
 
+    def start(name, attrs):
+        nonlocal depth_in_row, row_cells, row_elements, row_chars, cell_chars, outside_elements
+        tag = local(name)
+        if depth_in_row:
+            depth_in_row += 1
+            row_elements += 1
+            if row_elements > MAX_XLSX_ELEMENTS_PER_ROW:
+                raise _SheetTooLarge()
+            if tag == "c" and depth_in_row == 2:
+                row_cells += 1
+                cell_chars = 0
+                if row_cells > MAX_XLSX_CELLS_PER_ROW:
+                    raise _SheetTooLarge()
+        elif tag == "row":
+            depth_in_row = 1
+            row_cells = row_elements = row_chars = cell_chars = 0
+        else:
+            outside_elements += 1
+            if outside_elements > MAX_XLSX_OUTSIDE_ROW_ELEMENTS:
+                raise _SheetTooLarge()
+        add_chars(sum(len(k) + len(v) for k, v in attrs.items()))
+
+    def end(_name):
+        nonlocal depth_in_row
+        if depth_in_row:
+            depth_in_row -= 1
+
     def chars(data):
-        nonlocal text_in_cell
-        text_in_cell += len(data)
-        if text_in_cell > MAX_XLSX_CELL_TEXT:
-            raise _SheetTooLarge()
+        add_chars(len(data))
 
     parser = expat.ParserCreate()
     parser.StartElementHandler = start
+    parser.EndElementHandler = end
     parser.CharacterDataHandler = chars
+    # expat hands a start tag to the handler only once it is complete, buffering it first: a 30 MB
+    # attribute would be held whole before `start` could refuse it. A run of bytes with no '>' longer
+    # than any legitimate tag or text is refused before it reaches expat.
+    since_gt = 0
     while True:
         chunk = stream.read(64 * 1024)
+        first_gt = chunk.find(b">")
+        if first_gt == -1:
+            since_gt += len(chunk)
+        else:
+            if since_gt + first_gt > MAX_XLSX_ROW_CHARS:
+                raise _SheetTooLarge()
+            since_gt = len(chunk) - 1 - chunk.rfind(b">")
+        if since_gt > MAX_XLSX_ROW_CHARS:
+            raise _SheetTooLarge()
         parser.Parse(chunk, not chunk)
         if not chunk:
             break
@@ -547,8 +598,8 @@ def _parse_xlsx_rows(file_bytes: bytes) -> Tuple[List[Dict[str, Any]], List[str]
         if zip_error:
             return [], [zip_error]
         # read_only streams the sheet XML instead of building every cell (SEC-F06): a single cell at
-        # XFD20000 no longer allocates 20000 x 16384 cells. max_col only bounds the yielded tuple; the
-        # size of each parsed <row> is bounded by the pre-scan in _xlsx_zip_bounds_error.
+        # XFD20000 no longer allocates 20000 x 16384 cells. max_col only bounds the yielded tuple; what
+        # openpyxl builds per row and outside the rows is bounded by the pre-scan (_check_sheet_rows).
         wb = openpyxl.load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
         try:
             ws = wb.active

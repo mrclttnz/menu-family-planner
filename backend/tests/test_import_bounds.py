@@ -18,7 +18,10 @@ from app.services.dishes_import_export import (
     MAX_IMPORT_SCANNED_ROWS,
     MAX_XLSX_CELL_TEXT,
     MAX_XLSX_CELLS_PER_ROW,
+    MAX_XLSX_ELEMENTS_PER_ROW,
     MAX_XLSX_OTHER_XML_SIZE,
+    MAX_XLSX_OUTSIDE_ROW_ELEMENTS,
+    MAX_XLSX_ROW_CHARS,
     MAX_XLSX_SHARED_STRINGS_SIZE,
     MAX_XLSX_UNCOMPRESSED_SIZE,
     MAX_XLSX_ZIP_ENTRIES,
@@ -204,6 +207,61 @@ def test_xlsx_row_with_exactly_the_cell_limit_is_read():
 def test_xlsx_cell_with_too_much_text_is_rejected():
     big = '<row r="2"><c r="A2" t="inlineStr"><is><t>' + "a" * (MAX_XLSX_CELL_TEXT + 1) + "</t></is></c></row>"
     assert _parse_rows_from_bytes(_with_sheet_rows(big), "cell.xlsx") == ([], [XLSX_ROW_TOO_LARGE_MESSAGE])
+
+
+# Second re-review of S67: openpyxl builds every element it meets in the sheet, not only cells.
+# Each of these 35 KB files reached 0.7-2.5 GB before the pre-scan counted all elements.
+
+def _with_sheet_tail(tail_xml: str) -> bytes:
+    """Adds raw XML after </sheetData> (sheet-level elements)."""
+    base = _xlsx([HEADER.split(","), ["Lasagne", "Da provare", "Primo"]])
+    with zipfile.ZipFile(io.BytesIO(base)) as src:
+        sheet = src.read("xl/worksheets/sheet1.xml").decode()
+    return _replace_entry(base, "xl/worksheets/sheet1.xml", sheet.replace("</sheetData>", "</sheetData>" + tail_xml).encode())
+
+
+@pytest.mark.parametrize("vector,data_fn", [
+    ("non-cell children of a row", lambda: _with_sheet_rows(
+        '<row r="2">' + "<x/>" * (MAX_XLSX_ELEMENTS_PER_ROW + 1) + "</row>")),
+    ("children of one cell", lambda: _with_sheet_rows(
+        '<row r="2"><c r="A2">' + "<x/>" * (MAX_XLSX_ELEMENTS_PER_ROW + 1) + "</c></row>")),
+    ("unknown sheet-level element", lambda: _with_sheet_tail(
+        "<foo>" + "<x/>" * (MAX_XLSX_OUTSIDE_ROW_ELEMENTS + 1) + "</foo>")),
+    ("mergeCells", lambda: _with_sheet_tail(
+        "<mergeCells>" + "".join(f'<mergeCell ref="A{i}:B{i}"/>' for i in range(3, MAX_XLSX_OUTSIDE_ROW_ELEMENTS + 4))
+        + "</mergeCells>")),
+    ("elements in sheetData outside rows", lambda: _with_sheet_rows("<x/>" * (MAX_XLSX_OUTSIDE_ROW_ELEMENTS + 1))),
+    ("huge attribute on a cell", lambda: _with_sheet_rows(
+        f'<row r="2"><c r="A2" foo="{"a" * (MAX_XLSX_ROW_CHARS + 1)}"><v>1</v></c></row>')),
+    ("huge attribute outside rows", lambda: _with_sheet_tail(f'<foo bar="{"a" * (MAX_XLSX_ROW_CHARS + 1)}"/>')),
+    ("attributes over the row budget, each tag under it", lambda: _with_sheet_rows(
+        '<row r="2">' + "".join(f'<c r="{c}2" foo="{"a" * 400_000}"><v>1</v></c>' for c in "ABC") + "</row>")),
+    ("20 MB attribute, refused before expat buffers it", lambda: _with_sheet_rows(
+        f'<row r="2"><c r="A2" foo="{"a" * 20_000_000}"><v>1</v></c></row>')),
+    ("row text over the row budget", lambda: _with_sheet_rows(
+        '<row r="2">' + "".join(f'<c r="{c}2" t="inlineStr"><is><t>{"a" * 60_000}</t></is></c>' for c in "ABCDEFGHIJKLMNOPQR")
+        + "</row>")),
+])
+def test_xlsx_sheet_elements_openpyxl_would_hold_are_bounded(vector, data_fn):
+    data = data_fn()
+    (rows, errors), peak = _peak_mb(_parse_rows_from_bytes, data, "vector.xlsx")
+    assert (rows, errors) == ([], [XLSX_ROW_TOO_LARGE_MESSAGE]), vector
+    assert peak < 20, f"{vector}: peak {peak:.1f} MB"
+
+
+def test_xlsx_rich_text_cells_and_ordinary_sheet_elements_still_import():
+    rich = ('<row r="2"><c r="A2" t="inlineStr"><is><r><rPr><b/><sz val="11"/><rFont val="Calibri"/></rPr>'
+            "<t>Lasa</t></r><r><t>gne</t></r></is></c>"
+            '<c r="B2" t="inlineStr"><is><t>Da provare</t></is></c><c r="C2" t="inlineStr"><is><t>Primo</t></is></c></row>')
+    data = _with_sheet_rows(rich)
+    with zipfile.ZipFile(io.BytesIO(data)) as src:
+        sheet = src.read("xl/worksheets/sheet1.xml").decode()
+    tail = ('<mergeCells count="1"><mergeCell ref="D1:E1"/></mergeCells>'
+            '<hyperlinks><hyperlink ref="A2" display="x"/></hyperlinks>')
+    data = _replace_entry(data, "xl/worksheets/sheet1.xml", sheet.replace("</sheetData>", "</sheetData>" + tail).encode())
+    rows, errors = _parse_rows_from_bytes(data, "rich.xlsx")
+    assert errors == []
+    assert [(r["title"], r["status"]) for r in rows] == [("Lasagne", "Da provare")]
 
 
 def test_xlsx_rows_past_a_wrong_dimension_tag_are_still_read():
