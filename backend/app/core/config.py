@@ -6,16 +6,22 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # SEC-F05 (#142): keys published in the repository (config default, compose fallback, env example
 # placeholders). Anyone who has read the repository can sign tokens with them, so production refuses
-# them. tests/test_config_and_jwt.py reads the same values from the files, so a new placeholder there
-# fails the suite until it is rejected here too.
+# them. tests/test_config_and_jwt.py reads every SECRET_KEY assignment in the tracked files (docs
+# included), so a new placeholder anywhere fails the suite until it is rejected here too.
 PUBLISHED_SECRET_KEYS = frozenset({
     "menu-design-dev-secret-key-change-in-production-min-32-chars-long!",
     "menu-design-production-secret-key-must-be-changed-in-prod-min-32-chars!",
     "generate_a_secure_random_string_at_least_32_characters_long!",
     "CHANGEME_GENERATE_WITH_OPENSSL_RAND_HEX_32_MIN_32_CHARS!",
+    # docs/DEPLOYMENT_DOCKER_EXTERNAL.md templates (English now, Italian in the git history)
+    "replace_with_a_random_secret_key_at_least_32_characters!",
+    "sostituisci_con_chiave_casuale_segreta_minimo_32_caratteri!",
 })
 # Words that only a placeholder contains; a generated key (openssl rand) never does.
-PLACEHOLDER_KEY_MARKERS = ("change", "generate", "placeholder", "example", "your-secret", "your_secret")
+PLACEHOLDER_KEY_MARKERS = (
+    "change", "generate", "placeholder", "example", "replace", "random", "secret", "your-", "your_",
+    "sostituisci", "chiave", "segret", "casuale",
+)
 
 
 def is_published_secret_key(value: str) -> bool:
