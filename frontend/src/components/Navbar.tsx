@@ -8,12 +8,11 @@ interface LanguageOption {
   code: string
   label: string
   shortLabel: string
-  flag: string
 }
 
 const SUPPORTED_LANGUAGES: LanguageOption[] = [
-  { code: 'it', label: 'Italiano', shortLabel: 'IT', flag: '🇮🇹' },
-  { code: 'en', label: 'English', shortLabel: 'EN', flag: '🇬🇧' },
+  { code: 'it', label: 'Italiano', shortLabel: 'IT' },
+  { code: 'en', label: 'English', shortLabel: 'EN' },
 ]
 
 interface NavbarProps {
@@ -179,10 +178,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           isSelected ? 'text-brand-700 font-semibold bg-brand-50/60' : 'text-slate-700 font-medium'
                         }`}
                       >
-                        <span className="flex items-center space-x-2">
-                          <span>{lang.flag}</span>
-                          <span>{lang.label}</span>
-                        </span>
+                        <span>{lang.label}</span>
                         {isSelected && <Check className="w-4 h-4 text-brand-600" />}
                       </button>
                     )
