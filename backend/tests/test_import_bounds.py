@@ -13,12 +13,18 @@ import pytest
 
 from app.services import dishes_import_export as svc
 from app.services.dishes_import_export import (
+    IMPORT_BUSY_MESSAGE,
     MAX_IMPORT_ROWS,
     MAX_IMPORT_SCANNED_ROWS,
+    MAX_XLSX_CELL_TEXT,
+    MAX_XLSX_CELLS_PER_ROW,
+    MAX_XLSX_OTHER_XML_SIZE,
+    MAX_XLSX_SHARED_STRINGS_SIZE,
     MAX_XLSX_UNCOMPRESSED_SIZE,
     MAX_XLSX_ZIP_ENTRIES,
     TOO_MANY_ROWS_MESSAGE,
     TOO_MANY_SCANNED_ROWS_MESSAGE,
+    XLSX_ROW_TOO_LARGE_MESSAGE,
     XLSX_TOO_LARGE_MESSAGE,
     _parse_rows_from_bytes,
 )
@@ -57,6 +63,22 @@ def _with_extra_entries(xlsx: bytes, entries: dict) -> bytes:
         for name, data in entries.items():
             dst.writestr(name, data)
     return out.getvalue()
+
+
+def _replace_entry(xlsx: bytes, name: str, data: bytes) -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(xlsx)) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
+        for info in src.infolist():
+            dst.writestr(info.filename, data if info.filename == name else src.read(info.filename))
+    return out.getvalue()
+
+
+def _with_sheet_rows(rows_xml: str, base: bytes = None) -> bytes:
+    """Appends raw <row> elements to the first sheet of a header-only workbook."""
+    base = base or _xlsx([HEADER.split(",")])
+    with zipfile.ZipFile(io.BytesIO(base)) as src:
+        sheet = src.read("xl/worksheets/sheet1.xml").decode()
+    return _replace_entry(base, "xl/worksheets/sheet1.xml", sheet.replace("</sheetData>", rows_xml + "</sheetData>").encode())
 
 
 def _peak_mb(fn, *args):
@@ -139,6 +161,72 @@ def test_xlsx_with_too_many_zip_entries_is_rejected():
     base = _xlsx([HEADER.split(",")])
     data = _with_extra_entries(base, {f"xl/media/{i}.bin": b"" for i in range(MAX_XLSX_ZIP_ENTRIES)})
     assert _parse_rows_from_bytes(data, "entries.xlsx") == ([], [XLSX_TOO_LARGE_MESSAGE])
+
+
+# The code review vectors of S67: parts openpyxl keeps whole in memory even in read_only mode.
+# Before the per-part caps, a 73 KB styles file reached 5.8 GB and a 96 KB single wide row 1.47 GB.
+
+def test_xlsx_with_an_oversized_styles_part_is_rejected():
+    base = _xlsx([HEADER.split(",")])
+    with zipfile.ZipFile(io.BytesIO(base)) as src:
+        styles = src.read("xl/styles.xml").decode()
+    padding = "<xf/>" * (MAX_XLSX_OTHER_XML_SIZE // 5 + 1)
+    data = _replace_entry(base, "xl/styles.xml", styles.replace("</cellXfs>", padding + "</cellXfs>", 1).encode())
+    assert len(data) < 100_000
+    (rows, errors), peak = _peak_mb(_parse_rows_from_bytes, data, "styles.xlsx")
+    assert (rows, errors) == ([], [XLSX_TOO_LARGE_MESSAGE])
+    assert peak < 20, f"peak {peak:.1f} MB"
+
+
+def test_xlsx_with_an_oversized_shared_strings_part_is_rejected():
+    base = _xlsx([HEADER.split(",")])
+    sst = '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>' + "a" * (
+        MAX_XLSX_SHARED_STRINGS_SIZE + 1) + "</t></si></sst>"
+    data = _with_extra_entries(base, {"xl/sharedStrings.xml": sst.encode()})
+    assert _parse_rows_from_bytes(data, "sst.xlsx") == ([], [XLSX_TOO_LARGE_MESSAGE])
+
+
+def test_xlsx_row_with_too_many_cells_is_rejected_before_openpyxl_builds_it():
+    wide = '<row r="2">' + "<c><v>1</v></c>" * (MAX_XLSX_CELLS_PER_ROW + 1) + "</row>"
+    (rows, errors), peak = _peak_mb(_parse_rows_from_bytes, _with_sheet_rows(wide), "wide.xlsx")
+    assert (rows, errors) == ([], [XLSX_ROW_TOO_LARGE_MESSAGE])
+    assert peak < 20, f"peak {peak:.1f} MB"
+
+
+def test_xlsx_row_with_exactly_the_cell_limit_is_read():
+    row = '<row r="2"><c r="A2" t="inlineStr"><is><t>Lasagne</t></is></c>' + "<c><v>1</v></c>" * (
+        MAX_XLSX_CELLS_PER_ROW - 1) + "</row>"
+    rows, errors = _parse_rows_from_bytes(_with_sheet_rows(row), "wide.xlsx")
+    assert errors == []
+    assert rows[0]["title"] == "Lasagne"
+
+
+def test_xlsx_cell_with_too_much_text_is_rejected():
+    big = '<row r="2"><c r="A2" t="inlineStr"><is><t>' + "a" * (MAX_XLSX_CELL_TEXT + 1) + "</t></is></c></row>"
+    assert _parse_rows_from_bytes(_with_sheet_rows(big), "cell.xlsx") == ([], [XLSX_ROW_TOO_LARGE_MESSAGE])
+
+
+def test_xlsx_rows_past_a_wrong_dimension_tag_are_still_read():
+    # read_only trusts <dimension>; the parser resets it so a wrong tag cannot drop dishes silently.
+    rows_xml = "".join(f'<row r="{r}"><c r="A{r}" t="inlineStr"><is><t>Dish {r}</t></is></c></row>' for r in (2, 3))
+    data = _with_sheet_rows(rows_xml)
+    with zipfile.ZipFile(io.BytesIO(data)) as src:
+        assert '<dimension ref="A1:C1"' in src.read("xl/worksheets/sheet1.xml").decode()
+    rows, errors = _parse_rows_from_bytes(data, "dim.xlsx")
+    assert errors == []
+    assert [r["title"] for r in rows] == ["Dish 2", "Dish 3"]
+
+
+def test_a_second_concurrent_xlsx_parse_is_refused_not_queued():
+    data = _xlsx([HEADER.split(","), ["Lasagne", "Da provare", "Primo"]])
+    assert svc._XLSX_PARSE_LOCK.acquire(blocking=False)
+    try:
+        assert _parse_rows_from_bytes(data, "busy.xlsx") == ([], [IMPORT_BUSY_MESSAGE])
+        # CSV and JSON do not take the lock.
+        assert _parse_rows_from_bytes(f"{HEADER}\nLasagne,Da provare,Primo\n".encode(), "a.csv")[1] == []
+    finally:
+        svc._XLSX_PARSE_LOCK.release()
+    assert _parse_rows_from_bytes(data, "free.xlsx")[1] == []
 
 
 # --- CSV and JSON -------------------------------------------------------------------------------

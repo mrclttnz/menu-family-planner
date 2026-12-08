@@ -2,9 +2,11 @@ import csv
 import io
 import json
 import re
+import threading
 import zipfile
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
+from xml.parsers import expat
 
 import openpyxl
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -21,18 +23,32 @@ DANGEROUS_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
 FILE_TOO_LARGE_MESSAGE = "Il file supera la dimensione massima consentita di 5 MB."
 
-# SEC-F06 (#143): bounds on what one import may parse, so a small file cannot exhaust memory or CPU.
+# SEC-F06 (#143): bounds on what one import may parse. openpyxl keeps some parts whole in memory even in
+# read_only mode, with measured amplification over the XML size: styles ~130x, shared strings ~8x, and
+# one sheet <row> ~30x (the row is built in full before max_col applies). Each of those is capped
+# separately; the sheet itself streams row by row, so only its rows and cells are bounded (pre-scan).
 MAX_IMPORT_ROWS = 5000  # non-empty data rows (dishes) per file, every format
 MAX_IMPORT_SCANNED_ROWS = 100_000  # physical xlsx rows read, blank ones included
 MAX_IMPORT_COLUMNS = 64  # xlsx columns read per row; headers are mapped by name, extra columns are ignored
-MAX_XLSX_UNCOMPRESSED_SIZE = 50 * 1024 * 1024  # sum of the declared sizes of every zip entry
+MAX_XLSX_UNCOMPRESSED_SIZE = 32 * 1024 * 1024  # sum of the declared sizes of every zip entry
 MAX_XLSX_ZIP_ENTRIES = 1000
+MAX_XLSX_SHARED_STRINGS_SIZE = 10 * 1024 * 1024  # xl/sharedStrings.xml, loaded whole (~8x)
+MAX_XLSX_OTHER_XML_SIZE = 512 * 1024  # styles, workbook, theme, rels, docProps: each (styles ~130x)
+MAX_XLSX_CELLS_PER_ROW = 1024  # <c> elements in one sheet <row>
+MAX_XLSX_CELL_TEXT = 64 * 1024  # characters of text in one sheet cell
+XLSX_SHEET_PREFIX = "xl/worksheets/"
 TOO_MANY_ROWS_MESSAGE = f"Il file contiene più di {MAX_IMPORT_ROWS} piatti: dividilo in più file."
 TOO_MANY_SCANNED_ROWS_MESSAGE = (
     f"Il file contiene più di {MAX_IMPORT_SCANNED_ROWS} righe, comprese quelle vuote: "
     "elimina le righe vuote in fondo e riprova."
 )
 XLSX_TOO_LARGE_MESSAGE = "Il file Excel è troppo grande una volta decompresso."
+XLSX_ROW_TOO_LARGE_MESSAGE = "Il file Excel contiene una riga o una cella troppo grande."
+IMPORT_BUSY_MESSAGE = "Un'altra importazione da Excel è in corso: riprova tra qualche secondo."
+
+# One xlsx parse at a time per process, so concurrent uploads cannot add up their peak memory. A second
+# upload is refused at once rather than queued: a queue would hold threadpool workers.
+_XLSX_PARSE_LOCK = threading.Lock()
 
 # Column limits of the `dishes` and taxonomy tables (PostgreSQL enforces them, SQLite does not)
 MAX_TITLE_LENGTH = 200
@@ -453,11 +469,50 @@ def _detect_csv_delimiter(text: str) -> str:
 UNSUPPORTED_FORMAT_MESSAGE = "Formato non supportato: usa un file Excel (.xlsx), CSV (.csv) o JSON (.json)."
 
 
-def _xlsx_zip_bounds_error(file_bytes: bytes) -> Optional[str]:
-    """Rejects an xlsx whose zip declares too many entries or too many uncompressed bytes (SEC-F06).
+class _SheetTooLarge(Exception):
+    pass
 
-    The declared sizes are binding: zipfile stops at the declared size and fails the CRC check if an
-    entry holds more, so a lying header cannot get past this bound.
+
+def _check_sheet_rows(stream) -> None:
+    """Streams a sheet's XML with expat (constant memory) and raises if a row or a cell is too large."""
+    cells_in_row = 0
+    text_in_cell = 0
+
+    def local(name: str) -> str:
+        return name.rsplit(":", 1)[-1]
+
+    def start(name, _attrs):
+        nonlocal cells_in_row, text_in_cell
+        tag = local(name)
+        if tag == "row":
+            cells_in_row = 0
+        elif tag == "c":
+            cells_in_row += 1
+            text_in_cell = 0
+            if cells_in_row > MAX_XLSX_CELLS_PER_ROW:
+                raise _SheetTooLarge()
+
+    def chars(data):
+        nonlocal text_in_cell
+        text_in_cell += len(data)
+        if text_in_cell > MAX_XLSX_CELL_TEXT:
+            raise _SheetTooLarge()
+
+    parser = expat.ParserCreate()
+    parser.StartElementHandler = start
+    parser.CharacterDataHandler = chars
+    while True:
+        chunk = stream.read(64 * 1024)
+        parser.Parse(chunk, not chunk)
+        if not chunk:
+            break
+
+
+def _xlsx_zip_bounds_error(file_bytes: bytes) -> Optional[str]:
+    """Rejects an xlsx whose parts would make openpyxl use too much memory (SEC-F06).
+
+    Declared sizes are binding: zipfile stops at the declared size and fails the CRC check if an entry
+    holds more, so a lying header cannot get past these bounds.
     """
     with zipfile.ZipFile(io.BytesIO(file_bytes)) as archive:
         entries = archive.infolist()
@@ -465,7 +520,70 @@ def _xlsx_zip_bounds_error(file_bytes: bytes) -> Optional[str]:
             return XLSX_TOO_LARGE_MESSAGE
         if sum(info.file_size for info in entries) > MAX_XLSX_UNCOMPRESSED_SIZE:
             return XLSX_TOO_LARGE_MESSAGE
+        for info in entries:
+            name = info.filename
+            if name.startswith(XLSX_SHEET_PREFIX):
+                continue  # streamed by openpyxl; rows and cells are checked below
+            if name == "xl/sharedStrings.xml":
+                if info.file_size > MAX_XLSX_SHARED_STRINGS_SIZE:
+                    return XLSX_TOO_LARGE_MESSAGE
+            elif name.endswith((".xml", ".rels")) and info.file_size > MAX_XLSX_OTHER_XML_SIZE:
+                return XLSX_TOO_LARGE_MESSAGE
+        for info in entries:
+            if info.filename.startswith(XLSX_SHEET_PREFIX) and info.filename.endswith(".xml"):
+                try:
+                    with archive.open(info) as stream:
+                        _check_sheet_rows(stream)
+                except _SheetTooLarge:
+                    return XLSX_ROW_TOO_LARGE_MESSAGE
     return None
+
+
+def _parse_xlsx_rows(file_bytes: bytes) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """Reads the active sheet of an xlsx within the SEC-F06 bounds (caller holds _XLSX_PARSE_LOCK)."""
+    rows: List[Dict[str, Any]] = []
+    try:
+        zip_error = _xlsx_zip_bounds_error(file_bytes)
+        if zip_error:
+            return [], [zip_error]
+        # read_only streams the sheet XML instead of building every cell (SEC-F06): a single cell at
+        # XFD20000 no longer allocates 20000 x 16384 cells. max_col only bounds the yielded tuple; the
+        # size of each parsed <row> is bounded by the pre-scan in _xlsx_zip_bounds_error.
+        wb = openpyxl.load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
+        try:
+            ws = wb.active
+            # read_only trusts the sheet's <dimension> tag, which some writers get wrong: without the reset,
+            # rows past it would be dropped silently (the full-load parser before S67 read them all).
+            ws.reset_dimensions()
+            row_iter = ws.iter_rows(values_only=True, max_col=MAX_IMPORT_COLUMNS)
+            header_values = next(row_iter, None)
+            if header_values is None:
+                return [], ["Il file Excel è vuoto."]
+            header_raw = [str(c or "").strip() for c in header_values]
+            conflict = _header_conflict_error(header_raw)
+            if conflict:
+                return [], [conflict]
+            col_map = {idx: _normalize_header(h) for idx, h in enumerate(header_raw) if h}
+
+            for row_idx, row_values in enumerate(row_iter, start=2):
+                if row_idx > MAX_IMPORT_SCANNED_ROWS:
+                    return [], [TOO_MANY_SCANNED_ROWS_MESSAGE]
+                if not any(v is not None and str(v).strip() for v in row_values):
+                    continue
+                if len(rows) >= MAX_IMPORT_ROWS:
+                    return [], [TOO_MANY_ROWS_MESSAGE]
+                row_dict: Dict[str, Any] = {}
+                for idx, val in enumerate(row_values):
+                    if idx in col_map:
+                        val_str = str(val).strip() if val is not None else ""
+                        row_dict[col_map[idx]] = val_str
+                row_dict["_row_number"] = str(row_idx)
+                rows.append(row_dict)
+        finally:
+            wb.close()
+    except Exception as e:
+        return [], [f"Impossibile leggere il file Excel: {str(e)}"]
+    return rows, []
 
 
 def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[str, Any]], List[str]]:
@@ -515,42 +633,12 @@ def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[
             return [], [f"Impossibile leggere il file JSON: {str(e)}"]
 
     elif fname.endswith(".xlsx"):
+        if not _XLSX_PARSE_LOCK.acquire(blocking=False):
+            return [], [IMPORT_BUSY_MESSAGE]
         try:
-            zip_error = _xlsx_zip_bounds_error(file_bytes)
-            if zip_error:
-                return [], [zip_error]
-            # read_only streams the sheet XML instead of building every cell (SEC-F06): a single cell at
-            # XFD20000 no longer allocates 20000 x 16384 cells, and max_col bounds each yielded row.
-            wb = openpyxl.load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
-            try:
-                row_iter = wb.active.iter_rows(values_only=True, max_col=MAX_IMPORT_COLUMNS)
-                header_values = next(row_iter, None)
-                if header_values is None:
-                    return [], ["Il file Excel è vuoto."]
-                header_raw = [str(c or "").strip() for c in header_values]
-                conflict = _header_conflict_error(header_raw)
-                if conflict:
-                    return [], [conflict]
-                col_map = {idx: _normalize_header(h) for idx, h in enumerate(header_raw) if h}
-
-                for row_idx, row_values in enumerate(row_iter, start=2):
-                    if row_idx > MAX_IMPORT_SCANNED_ROWS:
-                        return [], [TOO_MANY_SCANNED_ROWS_MESSAGE]
-                    if not any(v is not None and str(v).strip() for v in row_values):
-                        continue
-                    if len(rows) >= MAX_IMPORT_ROWS:
-                        return [], [TOO_MANY_ROWS_MESSAGE]
-                    row_dict: Dict[str, Any] = {}
-                    for idx, val in enumerate(row_values):
-                        if idx in col_map:
-                            val_str = str(val).strip() if val is not None else ""
-                            row_dict[col_map[idx]] = val_str
-                    row_dict["_row_number"] = str(row_idx)
-                    rows.append(row_dict)
-            finally:
-                wb.close()
-        except Exception as e:
-            return [], [f"Impossibile leggere il file Excel: {str(e)}"]
+            return _parse_xlsx_rows(file_bytes)
+        finally:
+            _XLSX_PARSE_LOCK.release()
 
     elif fname.endswith(".csv"):
         try:
