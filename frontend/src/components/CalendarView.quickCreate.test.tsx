@@ -1,0 +1,93 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { CalendarView } from './CalendarView'
+import type { CourseType, MealSlot, MealType } from '../types'
+
+// #134: quick create is a second step of the slot dish picker; Esc goes back to the list, a second Esc closes.
+
+const lunch: MealType = { id: 1, code: 'lunch', name: 'Pranzo', default_sort_order: 1, is_default_active: true }
+const monday: MealSlot = {
+  id: 1, household_id: 1, date: '2026-11-23', meal_type: lunch, sort_order: 1,
+  dishes: [], attendee_count: 0, absent_member_ids: [],
+}
+const courses: CourseType[] = [{ id: 1, name: 'Primo', sort_order: 1, is_active: true, is_custom: false }]
+
+const noop = vi.fn()
+const baseProps = {
+  householdName: 'Casa Rossi',
+  slots: [monday],
+  members: [],
+  dishes: [],
+  courses,
+  mealTypes: [lunch],
+  startDate: '2026-11-23',
+  endDate: '2026-11-29',
+  weekStartDay: 1,
+  onChangeWeekStartDay: noop,
+  onResetToCurrentWeek: noop,
+  onDateRangeChange: noop,
+  onAddCustomSlot: noop,
+  onDeleteSlot: noop,
+  onAssignDish: noop,
+  onRemoveDish: noop,
+  onAddSlotDishNote: noop,
+  onDeleteSlotDishNote: noop,
+  onSetSlotDishRating: vi.fn().mockResolvedValue(undefined),
+  onDeleteSlotDishRating: vi.fn().mockResolvedValue(undefined),
+}
+
+beforeEach(() => {
+  window.localStorage.setItem('menu_design_view_mode', 'compact_v')
+})
+
+const picker = () => screen.queryByRole('dialog', { name: /Select or search for a dish|\+ New/ })
+
+function openQuickCreate(onCreateDish: () => Promise<unknown>) {
+  render(<CalendarView {...baseProps} onCreateDish={onCreateDish as never} />)
+  const opener = screen.getAllByTitle('Add dish to this meal')[0]
+  opener.focus()
+  fireEvent.click(opener)
+  fireEvent.click(screen.getByRole('button', { name: '+ New' }))
+  const title = screen.getByPlaceholderText('e.g. Porcini Mushroom Risotto')
+  fireEvent.change(title, { target: { value: 'Risotto' } })
+  return title
+}
+
+describe('slot dish picker quick create', () => {
+  it('Esc goes back to the dish list with focus on the search field, a second Esc closes the picker', async () => {
+    const title = openQuickCreate(vi.fn())
+    fireEvent.keyDown(title, { key: 'Escape' })
+
+    const search = await screen.findByPlaceholderText('Select or search for a dish...')
+    expect(picker()).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('e.g. Porcini Mushroom Risotto')).not.toBeInTheDocument()
+    await waitFor(() => expect(search).toHaveFocus())
+
+    fireEvent.keyDown(search, { key: 'Escape' })
+    expect(picker()).not.toBeInTheDocument()
+  })
+
+  it('Cancel also goes back to the list and focuses the search field', async () => {
+    openQuickCreate(vi.fn())
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    const search = await screen.findByPlaceholderText('Select or search for a dish...')
+    await waitFor(() => expect(search).toHaveFocus())
+  })
+
+  it('while the new dish is saving, Esc and Cancel do nothing', async () => {
+    let resolve: (v: unknown) => void = () => {}
+    const onCreateDish = vi.fn(() => new Promise((r) => { resolve = r }))
+    const title = openQuickCreate(onCreateDish)
+    fireEvent.click(screen.getByRole('button', { name: 'Assign' }))
+    await waitFor(() => expect(onCreateDish).toHaveBeenCalled())
+
+    fireEvent.keyDown(title, { key: 'Escape' })
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    expect(screen.getByPlaceholderText('e.g. Porcini Mushroom Risotto')).toBeInTheDocument()
+
+    resolve({ id: 5 })
+    await waitFor(() => expect(picker()).not.toBeInTheDocument())
+    // A successful save closes the picker normally: focus goes back to the opener, not to a search field
+    expect(screen.getAllByTitle('Add dish to this meal')[0]).toHaveFocus()
+  })
+})
