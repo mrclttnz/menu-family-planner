@@ -1,4 +1,5 @@
-import React from 'react'
+import React, { useRef } from 'react'
+import { useModalDialog } from '../../useModalDialog'
 import { useTranslation } from 'react-i18next'
 import { FileText, Palette, Printer, X } from 'lucide-react'
 import type { CalendarViewMode } from '../CalendarView'
@@ -31,9 +32,11 @@ export const PrintModal: React.FC<PrintModalProps> = ({
   onConfirm,
 }) => {
   const { t } = useTranslation()
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useModalDialog(dialogRef, { open: true, onClose })
   return (
         <div className="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-3 print:hidden">
-          <div role="dialog" aria-modal="true" aria-labelledby="print-modal-title" className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="print-modal-title" className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             {/* Header */}
             <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center space-x-2">

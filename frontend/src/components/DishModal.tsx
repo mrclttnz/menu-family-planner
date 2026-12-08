@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
+import { useModalDialog } from '../useModalDialog'
 import { useTranslation } from 'react-i18next'
 import {
   Dish,
@@ -86,6 +87,9 @@ export const DishModal: React.FC<DishModalProps> = ({
     }
   }, [isOpen, dish, statuses, courses])
 
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useModalDialog(dialogRef, { open: isOpen, onClose, closeDisabled: submitting })
+
   if (!isOpen) return null
 
   const handleToggleCourse = (courseId: number) => {
@@ -152,7 +156,7 @@ export const DishModal: React.FC<DishModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-3 sm:p-4">
-      <div role="dialog" aria-modal="true" aria-labelledby="dish-modal-title" className="bg-white rounded-xl p-5 sm:p-6 max-w-lg w-full max-h-[90vh] overflow-y-auto space-y-4 shadow-xl">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="dish-modal-title" className="bg-white rounded-xl p-5 sm:p-6 max-w-lg w-full max-h-[90vh] overflow-y-auto space-y-4 shadow-xl">
         <div className="flex items-center justify-between pb-2 border-b border-slate-100">
           <h3 id="dish-modal-title" className="font-semibold text-base sm:text-lg text-slate-900">
             {dish ? t('dishes.modal_edit_title') : t('dishes.modal_new_title')}
@@ -161,7 +165,8 @@ export const DishModal: React.FC<DishModalProps> = ({
             type="button"
             aria-label={t('common.close')}
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 text-sm p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
+            disabled={submitting}
+            className="disabled:opacity-50 text-slate-400 hover:text-slate-600 text-sm p-1 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>

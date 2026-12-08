@@ -1,4 +1,5 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
+import { useModalDialog } from '../useModalDialog'
 import { useTranslation } from 'react-i18next'
 import { api, setToken } from '../api'
 import { Household } from '../types'
@@ -16,6 +17,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  // Login gate (#127): focus moves in and Tab stays inside; no onClose, so Esc does nothing.
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useModalDialog(dialogRef, { open: true })
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -45,7 +49,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-      <div role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 sm:p-8 animate-in fade-in zoom-in-95 duration-150">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 sm:p-8 animate-in fade-in zoom-in-95 duration-150">
         <div className="text-center mb-6">
           <div className="inline-flex w-14 h-14 rounded-xl bg-brand-600 items-center justify-center text-white mb-3">
             <Utensils className="w-7 h-7" />

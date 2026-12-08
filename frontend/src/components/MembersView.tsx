@@ -1,4 +1,5 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
+import { useModalDialog } from '../useModalDialog'
 import { useTranslation } from 'react-i18next'
 import { Member } from '../types'
 import { Users, UserPlus, Trash2, Edit2, Baby, Smile, X } from 'lucide-react'
@@ -42,6 +43,12 @@ export const MembersView: React.FC<MembersViewProps> = ({
   const [editAvatarColor, setEditAvatarColor] = useState(COLOR_PALETTE[0])
   const [editIsChild, setEditIsChild] = useState(false)
   const [editLoading, setEditLoading] = useState(false)
+  const editDialogRef = useRef<HTMLDivElement>(null)
+  useModalDialog(editDialogRef, {
+    open: editingMember !== null,
+    onClose: () => setEditingMember(null),
+    closeDisabled: editLoading,
+  })
   const [editError, setEditError] = useState<string | null>(null)
 
   const handleAddSubmit = async (e: React.FormEvent) => {
@@ -258,7 +265,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
       {/* Edit Member Modal (G001) */}
       {editingMember && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-3 sm:p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="edit-member-title" className="bg-white rounded-xl p-5 max-w-md w-full space-y-4 shadow-xl">
+          <div ref={editDialogRef} role="dialog" aria-modal="true" aria-labelledby="edit-member-title" className="bg-white rounded-xl p-5 max-w-md w-full space-y-4 shadow-xl">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <h3 id="edit-member-title" className="font-semibold text-base text-slate-900 flex items-center space-x-2">
                 <Edit2 className="w-4 h-4 text-brand-600" />
@@ -266,7 +273,8 @@ export const MembersView: React.FC<MembersViewProps> = ({
               </h3>
               <button aria-label={t('common.close')}
                 onClick={() => setEditingMember(null)}
-                className="text-slate-400 hover:text-slate-600 p-1"
+                disabled={editLoading}
+                className="text-slate-400 hover:text-slate-600 p-1 disabled:opacity-50"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -329,7 +337,8 @@ export const MembersView: React.FC<MembersViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingMember(null)}
-                  className="px-4 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100"
+                  disabled={editLoading}
+                  className="px-4 py-2 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50"
                 >
                   {t('common.cancel')}
                 </button>

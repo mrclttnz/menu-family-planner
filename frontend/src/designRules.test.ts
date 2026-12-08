@@ -164,7 +164,7 @@ describe('UI design rules', () => {
     expect(offenders).toEqual([])
   })
 
-  it('every modal overlay holds a named modal dialog (#124)', () => {
+  it('every modal overlay holds a named modal dialog driven by useModalDialog (#124, #127)', () => {
     // A modal is a full-screen dimmed overlay: a literal className with `fixed`, `inset-0` and a `bg-slate-900/NN`
     // backdrop, in any order. The first <div> inside it (its panel) must be the dialog.
     const divTag = /<div\b(?:=>|[^>])*>/g
@@ -173,10 +173,14 @@ describe('UI design rules', () => {
     const labelIds: string[] = []
     for (const [file, src] of Object.entries(sources)) {
       const tags = [...src.matchAll(divTag)].map((m) => m[0])
+      // Keyboard behaviour (#127): one useModalDialog call per dialog in the file.
+      const dialogCount = tags.filter((tag) => /role="dialog"/.test(tag)).length
+      if ((src.match(/\buseModalDialog\(/g) ?? []).length < dialogCount) problems.push(`${file}: dialog without useModalDialog`)
       tags.forEach((tag, i) => {
         if (overlay.test(tag) && !/role="dialog"/.test(tags[i + 1] ?? '')) problems.push(`${file}: overlay panel without role="dialog"`)
         if (!/role="dialog"/.test(tag)) return
         if (!/aria-modal="true"/.test(tag)) problems.push(`${file}: dialog without aria-modal`)
+        if (!/\bref=\{/.test(tag)) problems.push(`${file}: dialog panel without the ref passed to useModalDialog`)
         const labelledBy = tag.match(/aria-labelledby="([^"]+)"/)
         if (!labelledBy && !/aria-label=/.test(tag)) problems.push(`${file}: dialog without a name`)
         if (labelledBy) {

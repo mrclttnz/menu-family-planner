@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react'
+import React, { useState, useMemo, useRef } from 'react'
 import { maxPrintLines } from '../printFit'
 import { PrintStyles } from './print/PrintStyles'
 import { PrintHeader } from './print/PrintHeader'
@@ -45,6 +45,7 @@ import {
 import { DishModal } from './DishModal'
 import { EditSlotDishModal } from './EditSlotDishModal'
 import { SourceType, Tag, DishPayload } from '../types'
+import { useModalDialog } from '../useModalDialog'
 
 export type CalendarViewMode = 'compact_h' | 'compact_v' | 'detailed'
 
@@ -205,15 +206,30 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [applyDefaultsError, setApplyDefaultsError] = useState(false)
 
   const overwriteCancelRef = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (!overwritePreview) return
-    overwriteCancelRef.current?.focus()
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOverwritePreview(null)
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [overwritePreview])
+  const overwriteDialogRef = useRef<HTMLDivElement>(null)
+  useModalDialog(overwriteDialogRef, {
+    open: overwritePreview !== null,
+    onClose: () => setOverwritePreview(null),
+    closeDisabled: isApplyingDefaults,
+    initialFocusRef: overwriteCancelRef,
+  })
+  const addMealTypeDialogRef = useRef<HTMLDivElement>(null)
+  useModalDialog(addMealTypeDialogRef, {
+    open: selectedMealTypeForDate !== null,
+    onClose: () => setSelectedMealTypeForDate(null),
+  })
+  const dishPickerDialogRef = useRef<HTMLDivElement>(null)
+  useModalDialog(dishPickerDialogRef, {
+    open: selectedSlotForDish !== null,
+    onClose: () => setSelectedSlotForDish(null),
+    closeDisabled: isSavingDish,
+  })
+  const attendanceDialogRef = useRef<HTMLDivElement>(null)
+  useModalDialog(attendanceDialogRef, {
+    open: attendanceModalSlot !== null,
+    onClose: () => setAttendanceModalSlot(null),
+    closeDisabled: isSavingAttendance,
+  })
 
   const handleApplyDefaultsClick = async () => {
     if (!onApplyDefaults || isApplyingDefaults) return
@@ -1629,7 +1645,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       {/* Modal: Add Custom Slot to Date */}
       {selectedMealTypeForDate && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="add-meal-type-title" className="bg-white rounded-lg p-4 max-w-sm w-full space-y-3 shadow-xl">
+          <div ref={addMealTypeDialogRef} role="dialog" aria-modal="true" aria-labelledby="add-meal-type-title" className="bg-white rounded-lg p-4 max-w-sm w-full space-y-3 shadow-xl">
             <h3 id="add-meal-type-title" className="font-semibold text-sm text-slate-900">{t('calendar.add_meal_type')}</h3>
             <p className="text-xs text-slate-500">
               {selectedMealTypeForDate}:
@@ -1672,6 +1688,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       {selectedSlotForDish !== null && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4">
           <div
+            ref={dishPickerDialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="slot-dish-picker-title"
@@ -1697,7 +1714,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 )}
                 <button aria-label={t('common.close')}
                   onClick={() => setSelectedSlotForDish(null)}
-                  className="text-slate-400 hover:text-slate-600 text-xs p-1"
+                  disabled={isSavingDish}
+                  className="text-slate-400 hover:text-slate-600 text-xs p-1 disabled:opacity-50"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2063,6 +2081,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       {overwritePreview && (
         <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-4">
           <div
+            ref={overwriteDialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="apply-defaults-title"
@@ -2149,7 +2168,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       {/* P011 / Issue #8: Meal Attendance Modal */}
       {attendanceModalSlot && (
         <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="attendance-modal-title" className="bg-white rounded-lg shadow-xl border border-slate-200 max-w-md w-full overflow-hidden animate-in fade-in duration-150">
+          <div ref={attendanceDialogRef} role="dialog" aria-modal="true" aria-labelledby="attendance-modal-title" className="bg-white rounded-lg shadow-xl border border-slate-200 max-w-md w-full overflow-hidden animate-in fade-in duration-150">
             {/* Modal Header */}
             <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center space-x-2">
@@ -2175,7 +2194,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               <button aria-label={t('common.close')}
                 type="button"
                 onClick={() => setAttendanceModalSlot(null)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-md transition-colors cursor-pointer"
+                disabled={isSavingAttendance}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-md transition-colors cursor-pointer disabled:opacity-50"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2272,7 +2292,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               <button
                 type="button"
                 onClick={() => setAttendanceModalSlot(null)}
-                className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer"
+                disabled={isSavingAttendance}
+                className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors cursor-pointer disabled:opacity-50"
               >
                 {t('calendar.cancel')}
               </button>
