@@ -1,0 +1,203 @@
+"""S67 / SEC-F06 (#143): an import cannot exhaust memory or CPU, whatever the file.
+
+The audit probe (docs/SECURITY_AUDIT.md, section 10) was a 4.8 KB xlsx with one cell at XFD20000:
+parsed in full mode it allocated 20000 x 16384 cells and went past 2.7 GB.
+"""
+import io
+import json
+import tracemalloc
+import zipfile
+
+import openpyxl
+import pytest
+
+from app.services import dishes_import_export as svc
+from app.services.dishes_import_export import (
+    MAX_IMPORT_ROWS,
+    MAX_IMPORT_SCANNED_ROWS,
+    MAX_XLSX_UNCOMPRESSED_SIZE,
+    MAX_XLSX_ZIP_ENTRIES,
+    TOO_MANY_ROWS_MESSAGE,
+    TOO_MANY_SCANNED_ROWS_MESSAGE,
+    XLSX_TOO_LARGE_MESSAGE,
+    _parse_rows_from_bytes,
+)
+
+IMPORT = "/api/v1/dishes/import"
+HEADER = "title,status,courses"
+
+
+def _sparse_xlsx(cell: str) -> bytes:
+    """The audit probe: a valid header and a single far-away cell."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(HEADER.split(","))
+    ws[cell] = "x"
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def _xlsx(rows) -> bytes:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    for row in rows:
+        ws.append(row)
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def _with_extra_entries(xlsx: bytes, entries: dict) -> bytes:
+    """Copies an xlsx and adds raw zip entries (deflated, so they stay small on disk)."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(xlsx)) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
+        for info in src.infolist():
+            dst.writestr(info, src.read(info.filename))
+        for name, data in entries.items():
+            dst.writestr(name, data)
+    return out.getvalue()
+
+
+def _peak_mb(fn, *args):
+    tracemalloc.start()
+    try:
+        result = fn(*args)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    return result, peak / (1024 * 1024)
+
+
+# --- xlsx ---------------------------------------------------------------------------------------
+
+def test_audit_probe_xfd20000_is_parsed_with_little_memory():
+    data = _sparse_xlsx("XFD20000")
+    assert len(data) < 10_000
+    (rows, errors), peak = _peak_mb(_parse_rows_from_bytes, data, "probe.xlsx")
+    # The far cell is past the columns read and its row is otherwise blank: nothing to import.
+    assert (rows, errors) == ([], [])
+    assert peak < 20, f"peak {peak:.1f} MB"
+
+
+def test_audit_probe_xfd20000_through_the_api(client, auth_headers):
+    res = client.post(
+        IMPORT,
+        headers=auth_headers,
+        files={"file": ("probe.xlsx", _sparse_xlsx("XFD20000"), "application/octet-stream")},
+        data={"mode": "skip"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert (body["total_rows"], body["created"], body["errors"]) == (0, 0, [])
+
+
+def test_xlsx_with_a_cell_past_the_scanned_row_limit_is_rejected():
+    data = _sparse_xlsx(f"A{MAX_IMPORT_SCANNED_ROWS + 1}")
+    (rows, errors), peak = _peak_mb(_parse_rows_from_bytes, data, "far.xlsx")
+    assert (rows, errors) == ([], [TOO_MANY_SCANNED_ROWS_MESSAGE])
+    assert peak < 20, f"peak {peak:.1f} MB"
+
+
+def test_xlsx_with_a_dish_on_the_last_scanned_row_is_still_read():
+    data = _sparse_xlsx(f"A{MAX_IMPORT_SCANNED_ROWS}")
+    rows, errors = _parse_rows_from_bytes(data, "far.xlsx")
+    assert errors == []
+    assert [(r["title"], r["_row_number"]) for r in rows] == [("x", str(MAX_IMPORT_SCANNED_ROWS))]
+
+
+def test_xlsx_with_more_dishes_than_the_limit_is_rejected():
+    data = _xlsx([HEADER.split(",")] + [[f"Dish {i}", "Da provare", "Primo"] for i in range(MAX_IMPORT_ROWS + 1)])
+    assert _parse_rows_from_bytes(data, "many.xlsx") == ([], [TOO_MANY_ROWS_MESSAGE])
+
+
+def test_xlsx_with_exactly_the_dish_limit_is_read():
+    data = _xlsx([HEADER.split(",")] + [[f"Dish {i}", "Da provare", "Primo"] for i in range(MAX_IMPORT_ROWS)])
+    rows, errors = _parse_rows_from_bytes(data, "many.xlsx")
+    assert errors == []
+    assert len(rows) == MAX_IMPORT_ROWS
+
+
+def test_xlsx_columns_are_mapped_by_name_past_the_ninth_column():
+    # Headers are matched by name: extra leading columns must not push real fields out of the read window.
+    extra = [f"extra{i}" for i in range(30)]
+    data = _xlsx([extra + ["title", "status", "courses"], ["-"] * 30 + ["Lasagne", "Da provare", "Primo"]])
+    rows, errors = _parse_rows_from_bytes(data, "wide.xlsx")
+    assert errors == []
+    assert rows[0]["title"] == "Lasagne"
+    assert rows[0]["courses"] == "Primo"
+
+
+def test_xlsx_whose_declared_uncompressed_size_is_too_large_is_rejected():
+    base = _xlsx([HEADER.split(",")])
+    data = _with_extra_entries(base, {"xl/media/pad.bin": b"\0" * (MAX_XLSX_UNCOMPRESSED_SIZE + 1)})
+    assert len(data) < 1024 * 1024  # a zip bomb: small upload, large once inflated
+    assert _parse_rows_from_bytes(data, "bomb.xlsx") == ([], [XLSX_TOO_LARGE_MESSAGE])
+
+
+def test_xlsx_with_too_many_zip_entries_is_rejected():
+    base = _xlsx([HEADER.split(",")])
+    data = _with_extra_entries(base, {f"xl/media/{i}.bin": b"" for i in range(MAX_XLSX_ZIP_ENTRIES)})
+    assert _parse_rows_from_bytes(data, "entries.xlsx") == ([], [XLSX_TOO_LARGE_MESSAGE])
+
+
+# --- CSV and JSON -------------------------------------------------------------------------------
+
+def test_csv_with_more_dishes_than_the_limit_is_rejected():
+    text = HEADER + "\n" + "".join(f"Dish {i},Da provare,Primo\n" for i in range(MAX_IMPORT_ROWS + 1))
+    assert _parse_rows_from_bytes(text.encode(), "many.csv") == ([], [TOO_MANY_ROWS_MESSAGE])
+
+
+def test_csv_blank_lines_are_not_capped_by_the_scanned_row_limit():
+    # Unlike xlsx, CSV blank lines are bounded by the 5 MB upload limit only (see the edge-case suite).
+    text = HEADER + "\nLasagne,Da provare,Primo\n" + "\n" * (MAX_IMPORT_SCANNED_ROWS + 1)
+    rows, errors = _parse_rows_from_bytes(text.encode(), "blank.csv")
+    assert errors == []
+    assert [r["title"] for r in rows] == ["Lasagne"]
+
+
+def test_csv_of_one_character_lines_is_rejected_with_little_memory():
+    # About 5 MB of "x\n": millions of rows that used to be materialized by list(reader).
+    data = (HEADER + "\n" + "x\n" * 2_500_000).encode()
+    (rows, errors), peak = _peak_mb(_parse_rows_from_bytes, data, "lines.csv")
+    assert (rows, errors) == ([], [TOO_MANY_ROWS_MESSAGE])
+    assert peak < 60, f"peak {peak:.1f} MB"
+
+
+def test_json_with_more_dishes_than_the_limit_is_rejected():
+    payload = [{"title": f"Dish {i}", "courses": ["Primo"]} for i in range(MAX_IMPORT_ROWS + 1)]
+    assert _parse_rows_from_bytes(json.dumps(payload).encode(), "many.json") == ([], [TOO_MANY_ROWS_MESSAGE])
+
+
+def test_limits_are_read_at_call_time(monkeypatch):
+    # The parser reads the module constants, so a lower limit applies (and the API test below can use it).
+    monkeypatch.setattr(svc, "MAX_IMPORT_ROWS", 2)
+    text = HEADER + "\n" + "".join(f"Dish {i},Da provare,Primo\n" for i in range(3))
+    assert _parse_rows_from_bytes(text.encode(), "three.csv") == ([], [TOO_MANY_ROWS_MESSAGE])
+
+
+def test_too_many_dishes_through_the_api_creates_nothing(client, auth_headers, monkeypatch):
+    monkeypatch.setattr(svc, "MAX_IMPORT_ROWS", 2)
+    text = HEADER + "\n" + "".join(f"Dish {i},Da provare,Primo\n" for i in range(3))
+    res = client.post(
+        IMPORT, headers=auth_headers, files={"file": ("three.csv", text.encode(), "text/csv")}, data={"mode": "skip"}
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["created"] == 0
+    assert [e["error"] for e in body["errors"]] == [TOO_MANY_ROWS_MESSAGE]
+    assert client.get("/api/v1/dishes", headers=auth_headers).json() == []
+
+
+@pytest.mark.parametrize("filename", ["a.xlsx", "a.csv", "a.json"])
+def test_normal_small_files_still_import(client, auth_headers, filename):
+    if filename.endswith(".xlsx"):
+        data = _xlsx([HEADER.split(","), ["Lasagne", "Da provare", "Primo"]])
+    elif filename.endswith(".csv"):
+        data = f"{HEADER}\nLasagne,Da provare,Primo\n".encode()
+    else:
+        data = json.dumps([{"title": "Lasagne", "status": "Da provare", "courses": ["Primo"]}]).encode()
+    res = client.post(IMPORT, headers=auth_headers, files={"file": (filename, data, "application/octet-stream")},
+                      data={"mode": "skip"})
+    assert res.status_code == 200
+    assert res.json()["created"] == 1, res.json()

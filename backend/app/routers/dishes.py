@@ -4,6 +4,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import get_current_household
 from app.core.database import get_db
@@ -355,7 +356,10 @@ async def import_dishes(
     file_bytes = b"".join(chunks)
     filename = file.filename or "import.xlsx"
 
-    result = import_dishes_from_bytes(
+    # Parsing and the database work are synchronous: run them in the threadpool so a slow import
+    # does not block every other request on the event loop (SEC-F06).
+    result = await run_in_threadpool(
+        import_dishes_from_bytes,
         db=db,
         household_id=current_household.id,
         file_bytes=file_bytes,
