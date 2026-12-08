@@ -10,7 +10,10 @@ const monday: MealSlot = {
   id: 1, household_id: 1, date: '2026-11-23', meal_type: lunch, sort_order: 1,
   dishes: [], attendee_count: 0, absent_member_ids: [],
 }
-const courses: CourseType[] = [{ id: 1, name: 'Primo', sort_order: 1, is_active: true, is_custom: false }]
+const courses: CourseType[] = [
+  { id: 1, name: 'Primo', sort_order: 1, is_active: true, is_custom: false },
+  { id: 2, name: 'Secondo', sort_order: 2, is_active: true, is_custom: false },
+]
 
 const noop = vi.fn()
 const baseProps = {
@@ -89,5 +92,60 @@ describe('slot dish picker quick create', () => {
     await waitFor(() => expect(picker()).not.toBeInTheDocument())
     // A successful save closes the picker normally: focus goes back to the opener, not to a search field
     expect(screen.getAllByTitle('Add dish to this meal')[0]).toHaveFocus()
+  })
+})
+
+describe('slot dish picker quick create draft (#138)', () => {
+  const pressedCourses = () =>
+    screen.getAllByRole('button', { pressed: true }).map((b) => b.textContent)
+
+  function fillDraft() {
+    const title = openQuickCreate(vi.fn())
+    fireEvent.change(screen.getByPlaceholderText('Key ingredients or cooking instructions...'), { target: { value: 'Rice and mushrooms' } })
+    fireEvent.change(screen.getByPlaceholderText(/^e\.g\. Toast rice well/), { target: { value: 'Use stock' } })
+    // Swap the preselected first course for the second one
+    const first = screen.getByRole('button', { pressed: true })
+    const second = screen.getByRole('button', { pressed: false })
+    fireEvent.click(second)
+    fireEvent.click(first)
+    return { title, courseName: second.textContent, firstCourseName: first.textContent }
+  }
+
+  it('Esc and then "+ New" bring back title, courses, description and notes', async () => {
+    const { title, courseName } = fillDraft()
+    fireEvent.keyDown(title, { key: 'Escape' })
+    await screen.findByPlaceholderText('Select or search for a dish...')
+
+    fireEvent.click(screen.getByRole('button', { name: '+ New' }))
+    expect(screen.getByPlaceholderText('e.g. Porcini Mushroom Risotto')).toHaveValue('Risotto')
+    expect(screen.getByPlaceholderText('Key ingredients or cooking instructions...')).toHaveValue('Rice and mushrooms')
+    expect(screen.getByPlaceholderText(/^e\.g\. Toast rice well/)).toHaveValue('Use stock')
+    expect(pressedCourses()).toEqual([courseName])
+  })
+
+  it('"Create as new" from the search replaces only the draft title', async () => {
+    fillDraft()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    const search = await screen.findByPlaceholderText('Select or search for a dish...')
+    fireEvent.change(search, { target: { value: 'Lasagne' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create "Lasagne" as new dish' }))
+    expect(screen.getByPlaceholderText('e.g. Porcini Mushroom Risotto')).toHaveValue('Lasagne')
+    expect(screen.getByPlaceholderText('Key ingredients or cooking instructions...')).toHaveValue('Rice and mushrooms')
+  })
+
+  it('reopening the picker starts from an empty form', async () => {
+    const { title, firstCourseName } = fillDraft()
+    fireEvent.keyDown(title, { key: 'Escape' })
+    const search = await screen.findByPlaceholderText('Select or search for a dish...')
+    fireEvent.keyDown(search, { key: 'Escape' })
+    expect(picker()).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getAllByTitle('Add dish to this meal')[0])
+    fireEvent.click(screen.getByRole('button', { name: '+ New' }))
+    expect(screen.getByPlaceholderText('e.g. Porcini Mushroom Risotto')).toHaveValue('')
+    expect(screen.getByPlaceholderText('Key ingredients or cooking instructions...')).toHaveValue('')
+    // A fresh form preselects the first course again (a leftover draft flag would leave none selected)
+    expect(pressedCourses()).toEqual([firstCourseName])
   })
 })
