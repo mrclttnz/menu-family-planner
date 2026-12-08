@@ -1,12 +1,14 @@
 import csv
 import io
 import json
+import os
 import re
+import subprocess
+import sys
 import threading
 import zipfile
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
-from xml.parsers import expat
 
 import openpyxl
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -23,36 +25,47 @@ DANGEROUS_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
 FILE_TOO_LARGE_MESSAGE = "Il file supera la dimensione massima consentita di 5 MB."
 
-# SEC-F06 (#143): bounds on what one import may parse. openpyxl keeps some parts whole in memory even in
-# read_only mode, with measured amplification over the XML size: styles ~130x, shared strings ~8x, and
-# one sheet <row> ~30x (the row is built in full before max_col applies). Each of those is capped
-# separately. The sheet streams row by row, but openpyxl builds every element it meets (a row's whole
-# subtree, children of a cell, and any element outside the rows such as mergeCells or unknown tags), so
-# an expat pre-scan bounds elements, text and attributes per row, per cell and outside the rows.
+# SEC-F06 (#143): bounds on what one import may parse. openpyxl keeps parts of a workbook whole in memory
+# even in read_only mode and resolves them through rels and content types, so no check on the zip can
+# predict its memory use (three review rounds found new vectors each time). The xlsx is therefore parsed
+# in a child process (xlsx_parse_worker.py) that caps its own address space and CPU time; the cheap zip
+# checks below only reject obvious cases before spawning it.
 MAX_IMPORT_ROWS = 5000  # non-empty data rows (dishes) per file, every format
 MAX_IMPORT_SCANNED_ROWS = 100_000  # physical xlsx rows read, blank ones included
 MAX_IMPORT_COLUMNS = 64  # xlsx columns read per row; headers are mapped by name, extra columns are ignored
-MAX_XLSX_UNCOMPRESSED_SIZE = 32 * 1024 * 1024  # sum of the declared sizes of every zip entry
-MAX_XLSX_ZIP_ENTRIES = 1000
-MAX_XLSX_SHARED_STRINGS_SIZE = 10 * 1024 * 1024  # xl/sharedStrings.xml, loaded whole (~8x)
-MAX_XLSX_OTHER_XML_SIZE = 512 * 1024  # styles, workbook, theme, rels, docProps: each (styles ~130x)
-MAX_XLSX_CELLS_PER_ROW = 1024  # <c> elements in one sheet <row>
-MAX_XLSX_ELEMENTS_PER_ROW = 8 * MAX_XLSX_CELLS_PER_ROW  # any element in one <row> subtree (rich text included)
-MAX_XLSX_CELL_TEXT = 64 * 1024  # characters of text in one sheet cell
-MAX_XLSX_ROW_CHARS = 1024 * 1024  # text plus attribute values in one <row> subtree
-MAX_XLSX_OUTSIDE_ROW_ELEMENTS = 20_000  # elements outside every <row> (cols, merges, validations, views...)
-MAX_XLSX_OUTSIDE_ROW_CHARS = 1024 * 1024  # text plus attribute values outside every <row>
-XLSX_SHEET_PREFIX = "xl/worksheets/"
+MAX_XLSX_UNCOMPRESSED_SIZE = 32 * 1024 * 1024  # sum of the declared sizes of every zip entry (fast reject)
+MAX_XLSX_ZIP_ENTRIES = 1000  # fast reject
+# Child process limits. Measured: a realistic 5,000-dish 9-column file peaks at 42 MB RSS and 0.7 s, the
+# widest sheet the row and column caps allow at 54 MB and 2.9 s; every crafted file from the S67 reviews
+# stops at the address-space limit (about 190 MB RSS). The app container has 512 MB and one parse runs
+# at a time (_XLSX_PARSE_LOCK).
+XLSX_WORKER_ADDRESS_SPACE = 192 * 1024 * 1024
+XLSX_WORKER_CPU_SECONDS = 10
+XLSX_WORKER_TIMEOUT_SECONDS = 20  # wall clock, covers a child stuck without using CPU
+XLSX_WORKER_MAX_OUTPUT = 16 * 1024 * 1024  # JSON bytes the child may send back
+# Taxonomy explosion (S67 security audit): a 5 MB JSON or CSV could create hundreds of thousands of tags in
+# one transaction (2.1 GB, minutes). Real dishes carry a handful of courses and tags.
+MAX_COURSES_PER_DISH = 20
+MAX_TAGS_PER_DISH = 20
+MAX_NEW_TAXONOMY_PER_FILE = 500  # new courses, sources and tags created by one import, together
+TOO_MANY_COURSES_MESSAGE = f"Un piatto può avere al massimo {MAX_COURSES_PER_DISH} portate."
+TOO_MANY_TAGS_MESSAGE = f"Un piatto può avere al massimo {MAX_TAGS_PER_DISH} tag."
+TOO_MANY_NEW_TAXONOMY_MESSAGE = (
+    f"Il file creerebbe più di {MAX_NEW_TAXONOMY_PER_FILE} nuove portate, fonti o tag: riga non importata."
+)
+XLSX_WORKER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "xlsx_parse_worker.py")
 TOO_MANY_ROWS_MESSAGE = f"Il file contiene più di {MAX_IMPORT_ROWS} piatti: dividilo in più file."
 TOO_MANY_SCANNED_ROWS_MESSAGE = (
     f"Il file contiene più di {MAX_IMPORT_SCANNED_ROWS} righe, comprese quelle vuote: "
     "elimina le righe vuote in fondo e riprova."
 )
 XLSX_TOO_LARGE_MESSAGE = "Il file Excel è troppo grande una volta decompresso."
-XLSX_ROW_TOO_LARGE_MESSAGE = "Il file Excel contiene una riga o una cella troppo grande."
+XLSX_TOO_COMPLEX_MESSAGE = (
+    "Il file Excel è troppo complesso da leggere: salvalo di nuovo con solo i dati dei piatti, o usa CSV."
+)
 IMPORT_BUSY_MESSAGE = "Un'altra importazione da Excel è in corso: riprova tra qualche secondo."
 
-# One xlsx parse at a time per process, so concurrent uploads cannot add up their peak memory. A second
+# One xlsx parse at a time per process, so concurrent child processes cannot add up their memory. A second
 # upload is refused at once rather than queued: a queue would hold threadpool workers.
 _XLSX_PARSE_LOCK = threading.Lock()
 
@@ -475,95 +488,11 @@ def _detect_csv_delimiter(text: str) -> str:
 UNSUPPORTED_FORMAT_MESSAGE = "Formato non supportato: usa un file Excel (.xlsx), CSV (.csv) o JSON (.json)."
 
 
-class _SheetTooLarge(Exception):
-    pass
-
-
-def _check_sheet_rows(stream) -> None:
-    """Streams a sheet's XML with expat (constant memory) and raises if openpyxl would hold too much.
-
-    Every element, character of text and attribute value counts: inside a <row> against that row's
-    budgets (openpyxl frees a row once parsed), outside the rows against one budget for the whole sheet
-    (openpyxl keeps those elements, or the objects built from them, until the end).
-    """
-    depth_in_row = 0  # 0 = outside every <row>
-    row_cells = row_elements = row_chars = cell_chars = 0
-    outside_elements = outside_chars = 0
-
-    def local(name: str) -> str:
-        return name.rsplit(":", 1)[-1]
-
-    def add_chars(count: int) -> None:
-        nonlocal row_chars, cell_chars, outside_chars
-        if depth_in_row:
-            row_chars += count
-            cell_chars += count
-            if row_chars > MAX_XLSX_ROW_CHARS or cell_chars > MAX_XLSX_CELL_TEXT:
-                raise _SheetTooLarge()
-        else:
-            outside_chars += count
-            if outside_chars > MAX_XLSX_OUTSIDE_ROW_CHARS:
-                raise _SheetTooLarge()
-
-    def start(name, attrs):
-        nonlocal depth_in_row, row_cells, row_elements, row_chars, cell_chars, outside_elements
-        tag = local(name)
-        if depth_in_row:
-            depth_in_row += 1
-            row_elements += 1
-            if row_elements > MAX_XLSX_ELEMENTS_PER_ROW:
-                raise _SheetTooLarge()
-            if tag == "c" and depth_in_row == 2:
-                row_cells += 1
-                cell_chars = 0
-                if row_cells > MAX_XLSX_CELLS_PER_ROW:
-                    raise _SheetTooLarge()
-        elif tag == "row":
-            depth_in_row = 1
-            row_cells = row_elements = row_chars = cell_chars = 0
-        else:
-            outside_elements += 1
-            if outside_elements > MAX_XLSX_OUTSIDE_ROW_ELEMENTS:
-                raise _SheetTooLarge()
-        add_chars(sum(len(k) + len(v) for k, v in attrs.items()))
-
-    def end(_name):
-        nonlocal depth_in_row
-        if depth_in_row:
-            depth_in_row -= 1
-
-    def chars(data):
-        add_chars(len(data))
-
-    parser = expat.ParserCreate()
-    parser.StartElementHandler = start
-    parser.EndElementHandler = end
-    parser.CharacterDataHandler = chars
-    # expat hands a start tag to the handler only once it is complete, buffering it first: a 30 MB
-    # attribute would be held whole before `start` could refuse it. A run of bytes with no '>' longer
-    # than any legitimate tag or text is refused before it reaches expat.
-    since_gt = 0
-    while True:
-        chunk = stream.read(64 * 1024)
-        first_gt = chunk.find(b">")
-        if first_gt == -1:
-            since_gt += len(chunk)
-        else:
-            if since_gt + first_gt > MAX_XLSX_ROW_CHARS:
-                raise _SheetTooLarge()
-            since_gt = len(chunk) - 1 - chunk.rfind(b">")
-        if since_gt > MAX_XLSX_ROW_CHARS:
-            raise _SheetTooLarge()
-        parser.Parse(chunk, not chunk)
-        if not chunk:
-            break
-
-
 def _xlsx_zip_bounds_error(file_bytes: bytes) -> Optional[str]:
-    """Rejects an xlsx whose parts would make openpyxl use too much memory (SEC-F06).
+    """Fast reject before spawning the worker: too many zip entries or too many declared bytes (SEC-F06).
 
-    Declared sizes are binding: zipfile stops at the declared size and fails the CRC check if an entry
-    holds more, so a lying header cannot get past these bounds.
+    Declared sizes are binding (zipfile fails the CRC check past them). This is not the memory bound:
+    the worker's own limits are.
     """
     with zipfile.ZipFile(io.BytesIO(file_bytes)) as archive:
         entries = archive.infolist()
@@ -571,69 +500,65 @@ def _xlsx_zip_bounds_error(file_bytes: bytes) -> Optional[str]:
             return XLSX_TOO_LARGE_MESSAGE
         if sum(info.file_size for info in entries) > MAX_XLSX_UNCOMPRESSED_SIZE:
             return XLSX_TOO_LARGE_MESSAGE
-        for info in entries:
-            name = info.filename
-            if name.startswith(XLSX_SHEET_PREFIX):
-                continue  # streamed by openpyxl; rows and cells are checked below
-            if name == "xl/sharedStrings.xml":
-                if info.file_size > MAX_XLSX_SHARED_STRINGS_SIZE:
-                    return XLSX_TOO_LARGE_MESSAGE
-            elif name.endswith((".xml", ".rels")) and info.file_size > MAX_XLSX_OTHER_XML_SIZE:
-                return XLSX_TOO_LARGE_MESSAGE
-        for info in entries:
-            if info.filename.startswith(XLSX_SHEET_PREFIX) and info.filename.endswith(".xml"):
-                try:
-                    with archive.open(info) as stream:
-                        _check_sheet_rows(stream)
-                except _SheetTooLarge:
-                    return XLSX_ROW_TOO_LARGE_MESSAGE
     return None
 
 
+_WORKER_ERRORS = {
+    "empty": "Il file Excel è vuoto.",
+    "too_many_rows": TOO_MANY_ROWS_MESSAGE,
+    "too_many_scanned_rows": TOO_MANY_SCANNED_ROWS_MESSAGE,
+    "output_too_large": XLSX_TOO_LARGE_MESSAGE,
+    "unreadable": "Impossibile leggere il file Excel: il file non è un Excel valido.",
+}
+
+
+def _run_xlsx_worker(file_bytes: bytes) -> Optional[Dict[str, Any]]:
+    """Parses the xlsx in the limited child process; None if it crashed, hit a limit or timed out."""
+    args = [
+        sys.executable, "-I", XLSX_WORKER_PATH,
+        str(XLSX_WORKER_ADDRESS_SPACE), str(XLSX_WORKER_CPU_SECONDS), str(MAX_IMPORT_COLUMNS),
+        str(MAX_IMPORT_SCANNED_ROWS), str(MAX_IMPORT_ROWS), str(XLSX_WORKER_MAX_OUTPUT),
+    ]
+    try:
+        proc = subprocess.run(  # noqa: S603 - fixed interpreter and script, no shell, input only on stdin
+            args, input=file_bytes, capture_output=True, timeout=XLSX_WORKER_TIMEOUT_SECONDS,
+            env={"PATH": os.environ.get("PATH", "")},
+        )
+    except subprocess.TimeoutExpired:
+        return None
+    if proc.returncode != 0 or len(proc.stdout) > XLSX_WORKER_MAX_OUTPUT:
+        return None
+    try:
+        result = json.loads(proc.stdout)
+    except ValueError:
+        return None
+    return result if isinstance(result, dict) else None
+
+
 def _parse_xlsx_rows(file_bytes: bytes) -> Tuple[List[Dict[str, Any]], List[str]]:
-    """Reads the active sheet of an xlsx within the SEC-F06 bounds (caller holds _XLSX_PARSE_LOCK)."""
-    rows: List[Dict[str, Any]] = []
+    """Reads the active sheet of an xlsx through the limited worker (caller holds _XLSX_PARSE_LOCK)."""
     try:
         zip_error = _xlsx_zip_bounds_error(file_bytes)
-        if zip_error:
-            return [], [zip_error]
-        # read_only streams the sheet XML instead of building every cell (SEC-F06): a single cell at
-        # XFD20000 no longer allocates 20000 x 16384 cells. max_col only bounds the yielded tuple; what
-        # openpyxl builds per row and outside the rows is bounded by the pre-scan (_check_sheet_rows).
-        wb = openpyxl.load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
-        try:
-            ws = wb.active
-            # read_only trusts the sheet's <dimension> tag, which some writers get wrong: without the reset,
-            # rows past it would be dropped silently (the full-load parser before S67 read them all).
-            ws.reset_dimensions()
-            row_iter = ws.iter_rows(values_only=True, max_col=MAX_IMPORT_COLUMNS)
-            header_values = next(row_iter, None)
-            if header_values is None:
-                return [], ["Il file Excel è vuoto."]
-            header_raw = [str(c or "").strip() for c in header_values]
-            conflict = _header_conflict_error(header_raw)
-            if conflict:
-                return [], [conflict]
-            col_map = {idx: _normalize_header(h) for idx, h in enumerate(header_raw) if h}
+    except Exception:
+        return [], [_WORKER_ERRORS["unreadable"]]
+    if zip_error:
+        return [], [zip_error]
+    result = _run_xlsx_worker(file_bytes)
+    if result is None:
+        return [], [XLSX_TOO_COMPLEX_MESSAGE]
+    if "error" in result:
+        return [], [_WORKER_ERRORS.get(result["error"], XLSX_TOO_COMPLEX_MESSAGE)]
 
-            for row_idx, row_values in enumerate(row_iter, start=2):
-                if row_idx > MAX_IMPORT_SCANNED_ROWS:
-                    return [], [TOO_MANY_SCANNED_ROWS_MESSAGE]
-                if not any(v is not None and str(v).strip() for v in row_values):
-                    continue
-                if len(rows) >= MAX_IMPORT_ROWS:
-                    return [], [TOO_MANY_ROWS_MESSAGE]
-                row_dict: Dict[str, Any] = {}
-                for idx, val in enumerate(row_values):
-                    if idx in col_map:
-                        val_str = str(val).strip() if val is not None else ""
-                        row_dict[col_map[idx]] = val_str
-                row_dict["_row_number"] = str(row_idx)
-                rows.append(row_dict)
-        finally:
-            wb.close()
-    except Exception as e:
-        return [], [f"Impossibile leggere il file Excel: {str(e)}"]
+    header_raw = [str(h) for h in result.get("header", [])]
+    conflict = _header_conflict_error(header_raw)
+    if conflict:
+        return [], [conflict]
+    col_map = {idx: _normalize_header(h) for idx, h in enumerate(header_raw) if h}
+    rows: List[Dict[str, Any]] = []
+    for row_number, values in result.get("rows", []):
+        row_dict: Dict[str, Any] = {col_map[idx]: str(val) for idx, val in enumerate(values) if idx in col_map}
+        row_dict["_row_number"] = str(row_number)
+        rows.append(row_dict)
     return rows, []
 
 
@@ -793,6 +718,7 @@ def import_dishes_from_bytes(
     errors: List[DishImportRowError] = []
     created_courses: List[str] = []
     created_sources: List[str] = []
+    new_taxonomy_count = 0
 
     for r in rows:
         row_num = int(r.get("_row_number", 0))
@@ -901,6 +827,28 @@ def import_dishes_from_bytes(
             )
             continue
 
+        if len(parsed_courses) > MAX_COURSES_PER_DISH:
+            errors.append(DishImportRowError(row=row_num, dish_title=clean_title, error=TOO_MANY_COURSES_MESSAGE))
+            continue
+
+        raw_tags = r.get("tags", "")
+        raw_tag_names: List[str] = []
+        if isinstance(raw_tags, list):
+            raw_parts = [str(item) for item in raw_tags]
+        elif isinstance(raw_tags, str) and raw_tags.strip():
+            raw_parts = raw_tags.split(",")
+        else:
+            raw_parts = []
+        for part in raw_parts:
+            clean_part = sanitize_from_import(part)
+            if clean_part:
+                raw_tag_names.append(clean_part)
+                if len(raw_tag_names) > MAX_TAGS_PER_DISH:
+                    break  # over the cap: no need to clean the rest
+        if len(raw_tag_names) > MAX_TAGS_PER_DISH:
+            errors.append(DishImportRowError(row=row_num, dish_title=clean_title, error=TOO_MANY_TAGS_MESSAGE))
+            continue
+
         raw_source_type = str(r.get("source_type", "")).strip()
         if len(raw_source_type) > MAX_TAXONOMY_NAME_LENGTH:
             errors.append(
@@ -911,6 +859,25 @@ def import_dishes_from_bytes(
                 )
             )
             continue
+
+        # Count what this row would create before creating anything, so a row over the budget leaves no trace.
+        new_here = len({c.strip().lower() for c in parsed_courses} - set(course_map))
+        if raw_source_type and raw_source_type.lower() not in source_map:
+            new_here += 1
+        new_tag_keys = set()
+        for t_name in raw_tag_names:
+            clean_t = t_name.replace(",", "").strip()
+            base = _unescape_formula(clean_t)
+            if not base:
+                continue
+            t_key = base[:MAX_TAXONOMY_NAME_LENGTH].lower()
+            if tag_exact.get(_exact_key(clean_t[:MAX_TAXONOMY_NAME_LENGTH])) is None and t_key not in tag_map:
+                new_tag_keys.add(t_key)
+        new_here += len(new_tag_keys)
+        if new_taxonomy_count + new_here > MAX_NEW_TAXONOMY_PER_FILE:
+            errors.append(DishImportRowError(row=row_num, dish_title=clean_title, error=TOO_MANY_NEW_TAXONOMY_MESSAGE))
+            continue
+        new_taxonomy_count += new_here
 
         matched_courses: List[CourseType] = []
         for c_name in parsed_courses:
@@ -949,21 +916,8 @@ def import_dishes_from_bytes(
                 created_sources.append(new_s.name)
                 matched_source = new_s
 
-        # Optional Tags
-        raw_tags = r.get("tags", "")
+        # Optional Tags (names parsed above)
         matched_tags: List[Tag] = []
-        raw_tag_names: List[str] = []
-        if isinstance(raw_tags, list):
-            for item in raw_tags:
-                clean_item = sanitize_from_import(str(item))
-                if clean_item:
-                    raw_tag_names.append(clean_item)
-        elif isinstance(raw_tags, str) and raw_tags.strip():
-            for part in raw_tags.split(","):
-                clean_part = sanitize_from_import(part)
-                if clean_part:
-                    raw_tag_names.append(clean_part)
-
         seen_tkeys = set()
         for t_name in raw_tag_names:
             clean_t = t_name.replace(",", "").strip()
