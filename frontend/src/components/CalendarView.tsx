@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react'
+import React, { useState, useMemo, useRef, useEffect } from 'react'
 import { maxPrintLines } from '../printFit'
 import { PrintStyles } from './print/PrintStyles'
 import { PrintHeader } from './print/PrintHeader'
@@ -220,9 +220,23 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     onClose: () => setSelectedMealTypeForDate(null),
   })
   const dishPickerDialogRef = useRef<HTMLDivElement>(null)
+  const dishSearchRef = useRef<HTMLInputElement>(null)
+  const focusDishSearchRef = useRef(false)
+  // Quick create is a second step of the picker (#134): Esc and Cancel go back to the dish list, a second Esc closes
+  const cancelQuickCreate = () => {
+    focusDishSearchRef.current = true
+    setIsCreatingDish(false)
+    setCreateDishError(null)
+  }
+  useEffect(() => {
+    // The form that held focus is gone: move focus to the search field of the list
+    if (isCreatingDish || !focusDishSearchRef.current) return
+    focusDishSearchRef.current = false
+    dishSearchRef.current?.focus()
+  }, [isCreatingDish])
   useModalDialog(dishPickerDialogRef, {
     open: selectedSlotForDish !== null,
-    onClose: () => setSelectedSlotForDish(null),
+    onClose: () => (isCreatingDish ? cancelQuickCreate() : setSelectedSlotForDish(null)),
     closeDisabled: isSavingDish,
   })
   const attendanceDialogRef = useRef<HTMLDivElement>(null)
@@ -1868,11 +1882,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 <div className="flex items-center justify-end space-x-2 pt-2 border-t border-slate-100">
                   <button
                     type="button"
-                    onClick={() => {
-                      setIsCreatingDish(false)
-                      setCreateDishError(null)
-                    }}
-                    className="px-3 py-1 rounded-md text-xs text-slate-600 hover:bg-slate-100"
+                    onClick={cancelQuickCreate}
+                    disabled={isSavingDish}
+                    className="px-3 py-1 rounded-md text-xs text-slate-600 hover:bg-slate-100 disabled:opacity-50"
                   >
                     {t('common.cancel')}
                   </button>
@@ -1894,6 +1906,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   <div className="relative">
                     <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
+                      ref={dishSearchRef}
                       type="text"
                       value={dishSearch}
                       onChange={(e) => setDishSearch(e.target.value)}
