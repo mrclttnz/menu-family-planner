@@ -132,7 +132,8 @@ menu-design-2/
 │   │   ├── services/             # Business Logic
 │   │   │   ├── compatibility.py  # Dislike vs. attendance warning engine
 │   │   │   ├── seed_defaults.py  # Seeds default taxonomies on household creation
-│   │   │   └── dishes_import_export.py # Excel, CSV & JSON import/export with formula injection defense
+│   │   │   ├── dishes_import_export.py # Excel, CSV & JSON import/export with formula injection defense
+│   │   │   └── xlsx_parse_worker.py # child process that reads an uploaded xlsx under address-space/CPU limits (SEC-F06)
 │   │   └── main.py               # FastAPI factory, CORS, exception handlers
 │   ├── alembic.ini, alembic/     # Alembic config, env.py and versions/ (baseline 0001)
 │   ├── docker-entrypoint.sh      # Container entrypoint: bootstrap/migrate, then uvicorn

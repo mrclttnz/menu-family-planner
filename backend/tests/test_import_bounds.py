@@ -1,10 +1,15 @@
 """S67 / SEC-F06 (#143): an import cannot exhaust memory or CPU, whatever the file.
 
 The audit probe (docs/SECURITY_AUDIT.md, section 10) was a 4.8 KB xlsx with one cell at XFD20000:
-parsed in full mode it allocated 20000 x 16384 cells and went past 2.7 GB.
+parsed in full mode it allocated 20000 x 16384 cells and went past 2.7 GB. Three review rounds then found
+xlsx shapes that openpyxl keeps whole in memory even in read_only mode (styles, shared strings, a wide row,
+children of a cell, unknown or namespaced elements, parts renamed through rels). The xlsx is now parsed
+in a child process with its own address-space and CPU limits (app/services/xlsx_parse_worker.py): these
+tests check the result and the time, since the parent's tracemalloc cannot see the child.
 """
 import io
 import json
+import time
 import tracemalloc
 import zipfile
 
@@ -16,24 +21,29 @@ from app.services.dishes_import_export import (
     IMPORT_BUSY_MESSAGE,
     MAX_IMPORT_ROWS,
     MAX_IMPORT_SCANNED_ROWS,
-    MAX_XLSX_CELL_TEXT,
-    MAX_XLSX_CELLS_PER_ROW,
-    MAX_XLSX_ELEMENTS_PER_ROW,
-    MAX_XLSX_OTHER_XML_SIZE,
-    MAX_XLSX_OUTSIDE_ROW_ELEMENTS,
-    MAX_XLSX_ROW_CHARS,
-    MAX_XLSX_SHARED_STRINGS_SIZE,
     MAX_XLSX_UNCOMPRESSED_SIZE,
     MAX_XLSX_ZIP_ENTRIES,
     TOO_MANY_ROWS_MESSAGE,
     TOO_MANY_SCANNED_ROWS_MESSAGE,
-    XLSX_ROW_TOO_LARGE_MESSAGE,
+    XLSX_TOO_COMPLEX_MESSAGE,
     XLSX_TOO_LARGE_MESSAGE,
     _parse_rows_from_bytes,
 )
 
 IMPORT = "/api/v1/dishes/import"
 HEADER = "title,status,courses"
+# Every crafted file must be refused well within the worker's wall-clock timeout.
+MAX_SECONDS = svc.XLSX_WORKER_TIMEOUT_SECONDS
+
+
+def _xlsx(rows) -> bytes:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    for row in rows:
+        ws.append(row)
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
 
 
 def _sparse_xlsx(cell: str) -> bytes:
@@ -47,18 +57,17 @@ def _sparse_xlsx(cell: str) -> bytes:
     return out.getvalue()
 
 
-def _xlsx(rows) -> bytes:
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    for row in rows:
-        ws.append(row)
+def _rewrite(xlsx: bytes, edit) -> bytes:
+    """Copies an xlsx through `edit(name, data) -> [(name, data), ...]` (rename, replace or drop entries)."""
     out = io.BytesIO()
-    wb.save(out)
+    with zipfile.ZipFile(io.BytesIO(xlsx)) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
+        for info in src.infolist():
+            for name, data in edit(info.filename, src.read(info.filename)):
+                dst.writestr(name, data)
     return out.getvalue()
 
 
 def _with_extra_entries(xlsx: bytes, entries: dict) -> bytes:
-    """Copies an xlsx and adds raw zip entries (deflated, so they stay small on disk)."""
     out = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(xlsx)) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
         for info in src.infolist():
@@ -68,41 +77,40 @@ def _with_extra_entries(xlsx: bytes, entries: dict) -> bytes:
     return out.getvalue()
 
 
-def _replace_entry(xlsx: bytes, name: str, data: bytes) -> bytes:
-    out = io.BytesIO()
-    with zipfile.ZipFile(io.BytesIO(xlsx)) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
-        for info in src.infolist():
-            dst.writestr(info.filename, data if info.filename == name else src.read(info.filename))
-    return out.getvalue()
+SHEET = "xl/worksheets/sheet1.xml"
 
 
-def _with_sheet_rows(rows_xml: str, base: bytes = None) -> bytes:
-    """Appends raw <row> elements to the first sheet of a header-only workbook."""
-    base = base or _xlsx([HEADER.split(",")])
-    with zipfile.ZipFile(io.BytesIO(base)) as src:
-        sheet = src.read("xl/worksheets/sheet1.xml").decode()
-    return _replace_entry(base, "xl/worksheets/sheet1.xml", sheet.replace("</sheetData>", rows_xml + "</sheetData>").encode())
+def _sheet_edit(xlsx: bytes, transform) -> bytes:
+    return _rewrite(xlsx, lambda n, d: [(n, transform(d) if n == SHEET else d)])
 
 
-def _peak_mb(fn, *args):
-    tracemalloc.start()
-    try:
-        result = fn(*args)
-        _, peak = tracemalloc.get_traced_memory()
-    finally:
-        tracemalloc.stop()
-    return result, peak / (1024 * 1024)
+def _base() -> bytes:
+    return _xlsx([HEADER.split(","), ["Lasagne", "Da provare", "Primo"]])
 
 
-# --- xlsx ---------------------------------------------------------------------------------------
+def _rows_appended(rows_xml: bytes) -> bytes:
+    return _sheet_edit(_base(), lambda d: d.replace(b"</sheetData>", rows_xml + b"</sheetData>"))
 
-def test_audit_probe_xfd20000_is_parsed_with_little_memory():
+
+def _tail_appended(tail_xml: bytes) -> bytes:
+    return _sheet_edit(_base(), lambda d: d.replace(b"</sheetData>", b"</sheetData>" + tail_xml))
+
+
+def _timed(fn, *args):
+    start = time.monotonic()
+    result = fn(*args)
+    return result, time.monotonic() - start
+
+
+# --- shapes that stay legitimate ----------------------------------------------------------------
+
+def test_audit_probe_xfd20000_imports_nothing_quickly():
     data = _sparse_xlsx("XFD20000")
     assert len(data) < 10_000
-    (rows, errors), peak = _peak_mb(_parse_rows_from_bytes, data, "probe.xlsx")
+    result, seconds = _timed(_parse_rows_from_bytes, data, "probe.xlsx")
     # The far cell is past the columns read and its row is otherwise blank: nothing to import.
-    assert (rows, errors) == ([], [])
-    assert peak < 20, f"peak {peak:.1f} MB"
+    assert result == ([], [])
+    assert seconds < MAX_SECONDS
 
 
 def test_audit_probe_xfd20000_through_the_api(client, auth_headers):
@@ -119,9 +127,7 @@ def test_audit_probe_xfd20000_through_the_api(client, auth_headers):
 
 def test_xlsx_with_a_cell_past_the_scanned_row_limit_is_rejected():
     data = _sparse_xlsx(f"A{MAX_IMPORT_SCANNED_ROWS + 1}")
-    (rows, errors), peak = _peak_mb(_parse_rows_from_bytes, data, "far.xlsx")
-    assert (rows, errors) == ([], [TOO_MANY_SCANNED_ROWS_MESSAGE])
-    assert peak < 20, f"peak {peak:.1f} MB"
+    assert _parse_rows_from_bytes(data, "far.xlsx") == ([], [TOO_MANY_SCANNED_ROWS_MESSAGE])
 
 
 def test_xlsx_with_a_dish_on_the_last_scanned_row_is_still_read():
@@ -136,15 +142,19 @@ def test_xlsx_with_more_dishes_than_the_limit_is_rejected():
     assert _parse_rows_from_bytes(data, "many.xlsx") == ([], [TOO_MANY_ROWS_MESSAGE])
 
 
-def test_xlsx_with_exactly_the_dish_limit_is_read():
-    data = _xlsx([HEADER.split(",")] + [[f"Dish {i}", "Da provare", "Primo"] for i in range(MAX_IMPORT_ROWS)])
-    rows, errors = _parse_rows_from_bytes(data, "many.xlsx")
+def test_realistic_xlsx_with_exactly_the_dish_limit_is_read():
+    header = ["title", "description", "notes", "status", "source_type", "courses", "tags", "source_reference",
+              "source_url"]
+    body = [[f"Piatto {i}", "Una descrizione realistica del piatto " * 4, "Note di preparazione " * 3, "Da provare",
+             "Libro", "Primo, Secondo", "veloce, vegetariano", "Pagina 123", f"https://example.com/r/{i}"]
+            for i in range(MAX_IMPORT_ROWS)]
+    rows, errors = _parse_rows_from_bytes(_xlsx([header] + body), "many.xlsx")
     assert errors == []
     assert len(rows) == MAX_IMPORT_ROWS
+    assert rows[-1]["source_url"] == f"https://example.com/r/{MAX_IMPORT_ROWS - 1}"
 
 
 def test_xlsx_columns_are_mapped_by_name_past_the_ninth_column():
-    # Headers are matched by name: extra leading columns must not push real fields out of the read window.
     extra = [f"extra{i}" for i in range(30)]
     data = _xlsx([extra + ["title", "status", "courses"], ["-"] * 30 + ["Lasagne", "Da provare", "Primo"]])
     rows, errors = _parse_rows_from_bytes(data, "wide.xlsx")
@@ -153,130 +163,152 @@ def test_xlsx_columns_are_mapped_by_name_past_the_ninth_column():
     assert rows[0]["courses"] == "Primo"
 
 
+def test_xlsx_rich_text_cells_merges_and_links_still_import():
+    rich = (b'<row r="3"><c r="A3" t="inlineStr"><is><r><rPr><b/><sz val="11"/></rPr><t>Pasta e</t></r>'
+            b'<r><t xml:space="preserve"> fagioli</t></r></is></c>'
+            b'<c r="B3" t="inlineStr"><is><t>Da provare</t></is></c><c r="C3" t="inlineStr"><is><t>Primo</t></is></c></row>')
+    data = _sheet_edit(_rows_appended(rich), lambda d: d.replace(
+        b"</sheetData>", b'</sheetData><mergeCells count="1"><mergeCell ref="D1:E1"/></mergeCells>'))
+    rows, errors = _parse_rows_from_bytes(data, "rich.xlsx")
+    assert errors == []
+    assert [r["title"] for r in rows] == ["Lasagne", "Pasta e fagioli"]
+
+
+def test_xlsx_rows_past_a_wrong_dimension_tag_are_still_read():
+    # read_only trusts <dimension>; the worker resets it so a wrong tag cannot drop dishes silently.
+    data = _rows_appended(b'<row r="3"><c r="A3" t="inlineStr"><is><t>Dish 3</t></is></c></row>')
+    with zipfile.ZipFile(io.BytesIO(data)) as src:
+        assert b'<dimension ref="A1:C2"' in src.read(SHEET)
+    rows, errors = _parse_rows_from_bytes(data, "dim.xlsx")
+    assert errors == []
+    assert [r["title"] for r in rows] == ["Lasagne", "Dish 3"]
+
+
+# --- fast rejects before the worker -------------------------------------------------------------
+
 def test_xlsx_whose_declared_uncompressed_size_is_too_large_is_rejected():
-    base = _xlsx([HEADER.split(",")])
-    data = _with_extra_entries(base, {"xl/media/pad.bin": b"\0" * (MAX_XLSX_UNCOMPRESSED_SIZE + 1)})
+    data = _with_extra_entries(_base(), {"xl/media/pad.bin": b"\0" * (MAX_XLSX_UNCOMPRESSED_SIZE + 1)})
     assert len(data) < 1024 * 1024  # a zip bomb: small upload, large once inflated
     assert _parse_rows_from_bytes(data, "bomb.xlsx") == ([], [XLSX_TOO_LARGE_MESSAGE])
 
 
 def test_xlsx_with_too_many_zip_entries_is_rejected():
-    base = _xlsx([HEADER.split(",")])
-    data = _with_extra_entries(base, {f"xl/media/{i}.bin": b"" for i in range(MAX_XLSX_ZIP_ENTRIES)})
+    data = _with_extra_entries(_base(), {f"xl/media/{i}.bin": b"" for i in range(MAX_XLSX_ZIP_ENTRIES)})
     assert _parse_rows_from_bytes(data, "entries.xlsx") == ([], [XLSX_TOO_LARGE_MESSAGE])
 
 
-# The code review vectors of S67: parts openpyxl keeps whole in memory even in read_only mode.
-# Before the per-part caps, a 73 KB styles file reached 5.8 GB and a 96 KB single wide row 1.47 GB.
-
-def test_xlsx_with_an_oversized_styles_part_is_rejected():
-    base = _xlsx([HEADER.split(",")])
-    with zipfile.ZipFile(io.BytesIO(base)) as src:
-        styles = src.read("xl/styles.xml").decode()
-    padding = "<xf/>" * (MAX_XLSX_OTHER_XML_SIZE // 5 + 1)
-    data = _replace_entry(base, "xl/styles.xml", styles.replace("</cellXfs>", padding + "</cellXfs>", 1).encode())
-    assert len(data) < 100_000
-    (rows, errors), peak = _peak_mb(_parse_rows_from_bytes, data, "styles.xlsx")
-    assert (rows, errors) == ([], [XLSX_TOO_LARGE_MESSAGE])
-    assert peak < 20, f"peak {peak:.1f} MB"
+def test_not_a_zip_is_unreadable_without_spawning_the_worker(monkeypatch):
+    monkeypatch.setattr(svc, "_run_xlsx_worker", lambda _b: pytest.fail("worker spawned"))
+    rows, errors = _parse_rows_from_bytes(b"this is not a zip archive", "broken.xlsx")
+    assert rows == []
+    assert errors[0].startswith("Impossibile leggere il file Excel")
 
 
-def test_xlsx_with_an_oversized_shared_strings_part_is_rejected():
-    base = _xlsx([HEADER.split(",")])
-    sst = '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>' + "a" * (
-        MAX_XLSX_SHARED_STRINGS_SIZE + 1) + "</t></si></sst>"
-    data = _with_extra_entries(base, {"xl/sharedStrings.xml": sst.encode()})
-    assert _parse_rows_from_bytes(data, "sst.xlsx") == ([], [XLSX_TOO_LARGE_MESSAGE])
+# --- the memory bound: crafted files stop at the worker's limits ---------------------------------
+# Each was measured at 0.2-5.8 GB in one process before the worker; sizes here are scaled to exceed the
+# 192 MB address space quickly. The vector names match docs/SECURITY_AUDIT.md section 11 and the reviews.
+
+def _styles_padded() -> bytes:
+    return _rewrite(_base(), lambda n, d: [(n, d.replace(b"</cellXfs>", b"<xf/>" * 2_000_000 + b"</cellXfs>", 1)
+                                           if n == "xl/styles.xml" else d)])
 
 
-def test_xlsx_row_with_too_many_cells_is_rejected_before_openpyxl_builds_it():
-    wide = '<row r="2">' + "<c><v>1</v></c>" * (MAX_XLSX_CELLS_PER_ROW + 1) + "</row>"
-    (rows, errors), peak = _peak_mb(_parse_rows_from_bytes, _with_sheet_rows(wide), "wide.xlsx")
-    assert (rows, errors) == ([], [XLSX_ROW_TOO_LARGE_MESSAGE])
-    assert peak < 20, f"peak {peak:.1f} MB"
+def _sheet_renamed(new_name: str) -> bytes:
+    """H1: the sheet stored under another name, with rels and content types pointing to it."""
+    payload = _rows_appended(b'<row r="3">' + b"<x/>" * 3_000_000 + b"</row>")
+    short = new_name.split("xl/", 1)[1]
+
+    def edit(name, data):
+        if name == SHEET:
+            return [(new_name, data)]
+        if name in ("xl/_rels/workbook.xml.rels", "[Content_Types].xml"):
+            return [(name, data.replace(b"worksheets/sheet1.xml", short.encode()))]
+        return [(name, data)]
+    return _rewrite(payload, edit)
 
 
-def test_xlsx_row_with_exactly_the_cell_limit_is_read():
-    row = '<row r="2"><c r="A2" t="inlineStr"><is><t>Lasagne</t></is></c>' + "<c><v>1</v></c>" * (
-        MAX_XLSX_CELLS_PER_ROW - 1) + "</row>"
-    rows, errors = _parse_rows_from_bytes(_with_sheet_rows(row), "wide.xlsx")
-    assert errors == []
-    assert rows[0]["title"] == "Lasagne"
+CRAFTED = {
+    "styles padded with xf": _styles_padded,
+    "one row of 1.5M cells": lambda: _rows_appended(b'<row r="3">' + b"<c><v>1</v></c>" * 1_500_000 + b"</row>"),
+    "non-cell children of a row": lambda: _rows_appended(b'<row r="3">' + b"<x/>" * 3_000_000 + b"</row>"),
+    "children of one cell": lambda: _rows_appended(b'<row r="3"><c r="A3">' + b"<x/>" * 3_000_000 + b"</c></row>"),
+    "unknown sheet-level element": lambda: _tail_appended(b"<foo>" + b"<x/>" * 3_000_000 + b"</foo>"),
+    "mergeCells": lambda: _tail_appended(
+        b"<mergeCells>" + b"".join(b'<mergeCell ref="A%d:B%d"/>' % (i, i) for i in range(3, 800_000)) + b"</mergeCells>"),
+    "rows in another namespace": lambda: _tail_appended(
+        b'<foo xmlns="urn:o">' + (b"<row>" + b"<x/>" * 8000 + b"</row>") * 400 + b"</foo>"),
+    "sheet renamed to .XML": lambda: _sheet_renamed("xl/worksheets/sheet1.XML"),
+    "sheet moved to xl/data/sheet1": lambda: _sheet_renamed("xl/data/sheet1"),
+}
 
 
-def test_xlsx_cell_with_too_much_text_is_rejected():
-    big = '<row r="2"><c r="A2" t="inlineStr"><is><t>' + "a" * (MAX_XLSX_CELL_TEXT + 1) + "</t></is></c></row>"
-    assert _parse_rows_from_bytes(_with_sheet_rows(big), "cell.xlsx") == ([], [XLSX_ROW_TOO_LARGE_MESSAGE])
+@pytest.mark.parametrize("vector", sorted(CRAFTED))
+def test_crafted_xlsx_is_refused_by_the_worker_limits(vector):
+    data = CRAFTED[vector]()
+    assert len(data) < svc.MAX_FILE_SIZE, f"{vector}: {len(data)} bytes, over the upload limit"
+    tracemalloc.start()
+    try:
+        result, seconds = _timed(_parse_rows_from_bytes, data, "crafted.xlsx")
+        _, parent_peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert result == ([], [XLSX_TOO_COMPLEX_MESSAGE]), vector
+    assert seconds < MAX_SECONDS, f"{vector}: {seconds:.1f} s"
+    # The parent only holds the upload and the child's (empty) output.
+    assert parent_peak < 64 * 1024 * 1024, f"{vector}: parent peak {parent_peak / 2**20:.0f} MB"
 
 
-# Second re-review of S67: openpyxl builds every element it meets in the sheet, not only cells.
-# Each of these 35 KB files reached 0.7-2.5 GB before the pre-scan counted all elements.
-
-def _with_sheet_tail(tail_xml: str) -> bytes:
-    """Adds raw XML after </sheetData> (sheet-level elements)."""
-    base = _xlsx([HEADER.split(","), ["Lasagne", "Da provare", "Primo"]])
-    with zipfile.ZipFile(io.BytesIO(base)) as src:
-        sheet = src.read("xl/worksheets/sheet1.xml").decode()
-    return _replace_entry(base, "xl/worksheets/sheet1.xml", sheet.replace("</sheetData>", "</sheetData>" + tail_xml).encode())
+def test_crafted_file_through_the_api_creates_nothing(client, auth_headers):
+    res = client.post(IMPORT, headers=auth_headers,
+                      files={"file": ("crafted.xlsx", CRAFTED["non-cell children of a row"](), "application/octet-stream")},
+                      data={"mode": "skip"})
+    assert res.status_code == 200
+    assert [e["error"] for e in res.json()["errors"]] == [XLSX_TOO_COMPLEX_MESSAGE]
+    assert client.get("/api/v1/dishes", headers=auth_headers).json() == []
 
 
-@pytest.mark.parametrize("vector,data_fn", [
-    ("non-cell children of a row", lambda: _with_sheet_rows(
-        '<row r="2">' + "<x/>" * (MAX_XLSX_ELEMENTS_PER_ROW + 1) + "</row>")),
-    ("children of one cell", lambda: _with_sheet_rows(
-        '<row r="2"><c r="A2">' + "<x/>" * (MAX_XLSX_ELEMENTS_PER_ROW + 1) + "</c></row>")),
-    ("unknown sheet-level element", lambda: _with_sheet_tail(
-        "<foo>" + "<x/>" * (MAX_XLSX_OUTSIDE_ROW_ELEMENTS + 1) + "</foo>")),
-    ("mergeCells", lambda: _with_sheet_tail(
-        "<mergeCells>" + "".join(f'<mergeCell ref="A{i}:B{i}"/>' for i in range(3, MAX_XLSX_OUTSIDE_ROW_ELEMENTS + 4))
-        + "</mergeCells>")),
-    ("elements in sheetData outside rows", lambda: _with_sheet_rows("<x/>" * (MAX_XLSX_OUTSIDE_ROW_ELEMENTS + 1))),
-    ("huge attribute on a cell", lambda: _with_sheet_rows(
-        f'<row r="2"><c r="A2" foo="{"a" * (MAX_XLSX_ROW_CHARS + 1)}"><v>1</v></c></row>')),
-    ("huge attribute outside rows", lambda: _with_sheet_tail(f'<foo bar="{"a" * (MAX_XLSX_ROW_CHARS + 1)}"/>')),
-    ("attributes over the row budget, each tag under it", lambda: _with_sheet_rows(
-        '<row r="2">' + "".join(f'<c r="{c}2" foo="{"a" * 400_000}"><v>1</v></c>' for c in "ABC") + "</row>")),
-    ("20 MB attribute, refused before expat buffers it", lambda: _with_sheet_rows(
-        f'<row r="2"><c r="A2" foo="{"a" * 20_000_000}"><v>1</v></c></row>')),
-    ("row text over the row budget", lambda: _with_sheet_rows(
-        '<row r="2">' + "".join(f'<c r="{c}2" t="inlineStr"><is><t>{"a" * 60_000}</t></is></c>' for c in "ABCDEFGHIJKLMNOPQR")
-        + "</row>")),
+# --- worker failure paths -----------------------------------------------------------------------
+
+def test_worker_address_space_limit_is_what_refuses(monkeypatch):
+    # A normal file with an absurdly small limit fails the same way: the limit, not a check, is the bound.
+    monkeypatch.setattr(svc, "XLSX_WORKER_ADDRESS_SPACE", 16 * 1024 * 1024)
+    assert _parse_rows_from_bytes(_base(), "small.xlsx") == ([], [XLSX_TOO_COMPLEX_MESSAGE])
+
+
+def test_worker_wall_clock_timeout_is_handled(monkeypatch, tmp_path):
+    sleeper = tmp_path / "sleep.py"
+    sleeper.write_text("import time\ntime.sleep(30)\n")
+    monkeypatch.setattr(svc, "XLSX_WORKER_PATH", str(sleeper))
+    monkeypatch.setattr(svc, "XLSX_WORKER_TIMEOUT_SECONDS", 1)
+    result, seconds = _timed(_parse_rows_from_bytes, _base(), "slow.xlsx")
+    assert result == ([], [XLSX_TOO_COMPLEX_MESSAGE])
+    assert seconds < 10
+
+
+@pytest.mark.parametrize("script", [
+    "import sys\nsys.exit(3)\n",
+    "import sys\nsys.stdout.write('not json')\n",
+    "import sys\nsys.stdout.write('[1, 2]')\n",
+    "import sys\nsys.stdout.write('{\"error\": \"unknown_code\"}')\n",
 ])
-def test_xlsx_sheet_elements_openpyxl_would_hold_are_bounded(vector, data_fn):
-    data = data_fn()
-    (rows, errors), peak = _peak_mb(_parse_rows_from_bytes, data, "vector.xlsx")
-    assert (rows, errors) == ([], [XLSX_ROW_TOO_LARGE_MESSAGE]), vector
-    assert peak < 20, f"{vector}: peak {peak:.1f} MB"
+def test_worker_crash_or_bad_output_is_one_generic_message(monkeypatch, tmp_path, script):
+    worker = tmp_path / "w.py"
+    worker.write_text(script)
+    monkeypatch.setattr(svc, "XLSX_WORKER_PATH", str(worker))
+    assert _parse_rows_from_bytes(_base(), "x.xlsx") == ([], [XLSX_TOO_COMPLEX_MESSAGE])
 
 
-def test_xlsx_rich_text_cells_and_ordinary_sheet_elements_still_import():
-    rich = ('<row r="2"><c r="A2" t="inlineStr"><is><r><rPr><b/><sz val="11"/><rFont val="Calibri"/></rPr>'
-            "<t>Lasa</t></r><r><t>gne</t></r></is></c>"
-            '<c r="B2" t="inlineStr"><is><t>Da provare</t></is></c><c r="C2" t="inlineStr"><is><t>Primo</t></is></c></row>')
-    data = _with_sheet_rows(rich)
-    with zipfile.ZipFile(io.BytesIO(data)) as src:
-        sheet = src.read("xl/worksheets/sheet1.xml").decode()
-    tail = ('<mergeCells count="1"><mergeCell ref="D1:E1"/></mergeCells>'
-            '<hyperlinks><hyperlink ref="A2" display="x"/></hyperlinks>')
-    data = _replace_entry(data, "xl/worksheets/sheet1.xml", sheet.replace("</sheetData>", "</sheetData>" + tail).encode())
-    rows, errors = _parse_rows_from_bytes(data, "rich.xlsx")
-    assert errors == []
-    assert [(r["title"], r["status"]) for r in rows] == [("Lasagne", "Da provare")]
-
-
-def test_xlsx_rows_past_a_wrong_dimension_tag_are_still_read():
-    # read_only trusts <dimension>; the parser resets it so a wrong tag cannot drop dishes silently.
-    rows_xml = "".join(f'<row r="{r}"><c r="A{r}" t="inlineStr"><is><t>Dish {r}</t></is></c></row>' for r in (2, 3))
-    data = _with_sheet_rows(rows_xml)
-    with zipfile.ZipFile(io.BytesIO(data)) as src:
-        assert '<dimension ref="A1:C1"' in src.read("xl/worksheets/sheet1.xml").decode()
-    rows, errors = _parse_rows_from_bytes(data, "dim.xlsx")
-    assert errors == []
-    assert [r["title"] for r in rows] == ["Dish 2", "Dish 3"]
+def test_worker_gets_no_environment_secrets(monkeypatch, tmp_path):
+    monkeypatch.setenv("SECRET_KEY", "must-not-reach-the-worker-" + "k" * 10)
+    dump = tmp_path / "env.py"
+    dump.write_text("import json, os, sys\nsys.stdout.write(json.dumps({'error': 'empty', 'env': sorted(os.environ)}))\n")
+    monkeypatch.setattr(svc, "XLSX_WORKER_PATH", str(dump))
+    seen = svc._run_xlsx_worker(_base())
+    assert seen["env"] == ["PATH"] or set(seen["env"]) <= {"PATH", "LC_CTYPE"}
 
 
 def test_a_second_concurrent_xlsx_parse_is_refused_not_queued():
-    data = _xlsx([HEADER.split(","), ["Lasagne", "Da provare", "Primo"]])
+    data = _base()
     assert svc._XLSX_PARSE_LOCK.acquire(blocking=False)
     try:
         assert _parse_rows_from_bytes(data, "busy.xlsx") == ([], [IMPORT_BUSY_MESSAGE])
@@ -288,6 +320,16 @@ def test_a_second_concurrent_xlsx_parse_is_refused_not_queued():
 
 
 # --- CSV and JSON -------------------------------------------------------------------------------
+
+def _peak_mb(fn, *args):
+    tracemalloc.start()
+    try:
+        result = fn(*args)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    return result, peak / (1024 * 1024)
+
 
 def test_csv_with_more_dishes_than_the_limit_is_rejected():
     text = HEADER + "\n" + "".join(f"Dish {i},Da provare,Primo\n" for i in range(MAX_IMPORT_ROWS + 1))
@@ -303,7 +345,6 @@ def test_csv_blank_lines_are_not_capped_by_the_scanned_row_limit():
 
 
 def test_csv_of_one_character_lines_is_rejected_with_little_memory():
-    # About 5 MB of "x\n": millions of rows that used to be materialized by list(reader).
     data = (HEADER + "\n" + "x\n" * 2_500_000).encode()
     (rows, errors), peak = _peak_mb(_parse_rows_from_bytes, data, "lines.csv")
     assert (rows, errors) == ([], [TOO_MANY_ROWS_MESSAGE])
@@ -316,7 +357,6 @@ def test_json_with_more_dishes_than_the_limit_is_rejected():
 
 
 def test_limits_are_read_at_call_time(monkeypatch):
-    # The parser reads the module constants, so a lower limit applies (and the API test below can use it).
     monkeypatch.setattr(svc, "MAX_IMPORT_ROWS", 2)
     text = HEADER + "\n" + "".join(f"Dish {i},Da provare,Primo\n" for i in range(3))
     assert _parse_rows_from_bytes(text.encode(), "three.csv") == ([], [TOO_MANY_ROWS_MESSAGE])
@@ -347,3 +387,66 @@ def test_normal_small_files_still_import(client, auth_headers, filename):
                       data={"mode": "skip"})
     assert res.status_code == 200
     assert res.json()["created"] == 1, res.json()
+
+
+# --- taxonomy explosion (S67 security audit: 450,000 tags from a 4.8 MB JSON, 2.1 GB, 164 s) -----
+
+def _post(client, headers, name, data):
+    res = client.post(IMPORT, headers=headers, files={"file": (name, data, "application/octet-stream")},
+                      data={"mode": "skip"})
+    assert res.status_code == 200
+    return res.json()
+
+
+def _tags(client, headers):
+    return client.get("/api/v1/taxonomies/tags", headers=headers).json()
+
+
+def test_dish_with_more_tags_than_the_cap_is_refused_and_creates_no_tag(client, auth_headers):
+    before = len(_tags(client, auth_headers))
+    payload = [{"title": "Lasagne", "status": "Da provare", "courses": ["Primo"], "tags": [f"t{i}" for i in range(svc.MAX_TAGS_PER_DISH + 1)]}]
+    body = _post(client, auth_headers, "tags.json", json.dumps(payload).encode())
+    assert body["created"] == 0
+    assert [e["error"] for e in body["errors"]] == [svc.TOO_MANY_TAGS_MESSAGE]
+    assert len(_tags(client, auth_headers)) == before
+
+
+def test_dish_with_exactly_the_tag_cap_imports(client, auth_headers):
+    tags = ",".join(f"t{i}" for i in range(svc.MAX_TAGS_PER_DISH))
+    body = _post(client, auth_headers, "tags.csv", f'title,status,courses,tags\nLasagne,Da provare,Primo,"{tags}"\n'.encode())
+    assert body["created"] == 1, body
+
+
+def test_dish_with_more_courses_than_the_cap_is_refused(client, auth_headers):
+    payload = [{"title": "Lasagne", "status": "Da provare", "courses": [f"c{i}" for i in range(svc.MAX_COURSES_PER_DISH + 1)]}]
+    body = _post(client, auth_headers, "courses.json", json.dumps(payload).encode())
+    assert body["created"] == 0
+    assert [e["error"] for e in body["errors"]] == [svc.TOO_MANY_COURSES_MESSAGE]
+
+
+def test_new_taxonomy_budget_per_file_stops_rows_and_leaves_no_partial_row(client, auth_headers, monkeypatch):
+    monkeypatch.setattr(svc, "MAX_NEW_TAXONOMY_PER_FILE", 5)
+    before = len(_tags(client, auth_headers))
+    payload = [
+        {"title": "A", "status": "Da provare", "courses": ["Primo"], "tags": ["n1", "n2", "n3"]},  # Primo exists: 3 new
+        {"title": "B", "status": "Da provare", "courses": ["Primo"], "tags": ["n1", "n4", "n5"]},  # n1 now exists: 2 new, total 5
+        {"title": "C", "status": "Da provare", "courses": ["Primo"], "tags": ["n6"]},              # 6th new entry: refused
+        {"title": "D", "status": "Da provare", "courses": ["Primo"], "tags": ["n2"]},              # only existing tags: fine
+    ]
+    body = _post(client, auth_headers, "budget.json", json.dumps(payload).encode())
+    assert body["created"] == 3, body
+    assert [(e["row"], e["error"]) for e in body["errors"]] == [(3, svc.TOO_MANY_NEW_TAXONOMY_MESSAGE)]
+    names = {t["name"] for t in _tags(client, auth_headers)}
+    assert len(names) == before + 5
+    assert "n6" not in names
+
+
+def test_audit_tag_explosion_json_is_refused_quickly(client, auth_headers):
+    # The audit shape, scaled: one dish with many tags, then many dishes with distinct tags.
+    payload = [{"title": "Boom", "status": "Da provare", "courses": ["Primo"], "tags": [f"tag{i}" for i in range(50_000)]}]
+    payload += [{"title": f"D{i}", "status": "Da provare", "courses": ["Primo"], "tags": [f"x{i}-{j}" for j in range(20)]} for i in range(200)]
+    start = time.monotonic()
+    body = _post(client, auth_headers, "boom.json", json.dumps(payload).encode())
+    assert time.monotonic() - start < 30
+    assert len(_tags(client, auth_headers)) <= svc.MAX_NEW_TAXONOMY_PER_FILE + 10
+    assert body["errors"][0]["error"] == svc.TOO_MANY_TAGS_MESSAGE
