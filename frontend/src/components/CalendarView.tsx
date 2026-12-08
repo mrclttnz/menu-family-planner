@@ -1671,7 +1671,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       {/* Modal: Pick Dish for Slot (P002: Diners Selection, P007: Search/Filter, P008: Quick Create) */}
       {selectedSlotForDish !== null && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="slot-dish-picker-title"
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="slot-dish-picker-title"
             className={`bg-white rounded-lg p-4 max-w-lg w-full space-y-3 shadow-xl transition-colors ${
               isCreatingDish ? 'h-auto max-h-[92vh] overflow-y-auto' : 'max-h-[88vh] flex flex-col'
             }`}

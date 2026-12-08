@@ -23,7 +23,7 @@ Result of the UI polish pass (Slice S43, "unslop" method): every size, color, wo
 | Surfaces | White cards on `slate-50`, hairline borders (`slate-200`). No hue gradients, no colored shadows, no backdrop blur. |
 | Motion | `transition-colors` (or a named property list) only; no `transition-all`, no `hover:scale-*`, no looping animation except the loading spinner. |
 | Copy | No exclamation marks, no emoji, no trailing period on short labels. Messages sent by the backend (`services/compatibility.py`) follow the same rule. |
-| Modals | The panel of every modal (full-screen `fixed inset-0` overlay with a `bg-slate-900/NN` backdrop) has `role="dialog"`, `aria-modal="true"` and a name: `aria-labelledby` pointing to the `id` of its title (`aria-label` when it has no visible title). Tests find modals with `getByRole('dialog', { name })`, not by class (#124). |
+| Modals | The panel of every modal (full-screen `fixed inset-0` overlay with a `bg-slate-900/NN` backdrop) has `role="dialog"`, `aria-modal="true"` and a name: `aria-labelledby` pointing to the `id` of its title (`aria-label` when it has no visible title); title ids are unique across the app. `designRules.test.ts` recognizes an overlay only by a literal `className` string and a `bg-slate-900/NN` backdrop: keep new modals on that pattern. Tests find modals with `getByRole('dialog', { name })`, not by class (#124). |
 
 ## 3. How to verify a change
 1. `cd frontend && npm test` (includes `designRules.test.ts`), `npm run typecheck`, `npm run lint`.

@@ -73,7 +73,10 @@ export const EditSlotDishModal: React.FC<EditSlotDishModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-slate-900/40 animate-in fade-in duration-150"
       onClick={() => !isSaving && onClose()}
     >
-      <div role="dialog" aria-modal="true" aria-labelledby="edit-slot-dish-title"
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="edit-slot-dish-title"
         className="bg-white rounded-lg shadow-xl w-full max-w-md p-4 space-y-4 border border-slate-200 animate-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >

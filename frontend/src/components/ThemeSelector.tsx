@@ -96,7 +96,10 @@ export const ThemeSelector: React.FC<ThemeSelectorProps> = ({ isOpen, onClose })
 
   const modalContent = (
     <div className="fixed inset-0 z-[100] bg-slate-900/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-150">
-      <div role="dialog" aria-modal="true" aria-labelledby="theme-selector-title"
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="theme-selector-title"
         ref={modalRef}
         className="bg-white rounded-2xl shadow-2xl border border-slate-200/80 w-full max-w-md p-4 sm:p-5 my-auto max-h-[88vh] overflow-y-auto"
       >
