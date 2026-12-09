@@ -31,6 +31,10 @@ const BACKEND_MESSAGE_TO_KEY: Record<string, string> = {
   'System meal types cannot be deleted.': 'errors.system_meal_type_cannot_delete',
   'Tag with this name already exists.': 'errors.tag_name_exists',
   'Tag not found.': 'errors.not_found',
+  'Password must be at most 72 bytes.': 'errors.password_too_long',
+  'Avatar color must be a valid hex color (e.g. #16a34a or #fff)': 'errors.invalid_color',
+  'Tag color must be a valid hex color (e.g. #16a34a or #fff)': 'errors.invalid_color',
+  'Status color must be a valid hex color (e.g. #16a34a or #fff)': 'errors.invalid_color',
   'Too many requests. Please try again later.': 'errors.too_many_requests',
 }
 

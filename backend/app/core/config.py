@@ -1,4 +1,5 @@
 import os
+import re
 from typing import List
 
 from pydantic import ValidationInfo, field_validator
@@ -29,6 +30,23 @@ def is_published_secret_key(value: str) -> bool:
     stripped = value.strip()
     lowered = stripped.lower()
     return stripped in PUBLISHED_SECRET_KEYS or any(marker in lowered for marker in PLACEHOLDER_KEY_MARKERS)
+
+
+# Positive format rule for production keys (what `openssl rand -hex 32` or `secrets.token_urlsafe` produce).
+SECRET_KEY_FORMAT_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+MIN_SECRET_KEY_DISTINCT_CHARS = 10
+
+# SEC-F17: an unknown value (e.g. "prod") silently skipped the production checks; now it is refused at startup.
+KNOWN_ENVIRONMENTS = frozenset({"development", "test", "testing", "production"})
+
+
+def normalize_environment(value: str) -> str:
+    return str(value).strip().lower()
+
+
+def is_production(environment: str) -> bool:
+    """The single definition of "production", used by the settings validators and the HSTS header."""
+    return normalize_environment(environment) == "production"
 
 
 class Settings(BaseSettings):
@@ -65,16 +83,33 @@ class Settings(BaseSettings):
             raise ValueError(f"{info.field_name} must be >= 1 (use AUTH_RATE_LIMIT_ENABLED=false to disable).")
         return v
 
+    @field_validator("ENVIRONMENT")
+    @classmethod
+    def validate_environment(cls, v: str) -> str:
+        if normalize_environment(v) not in KNOWN_ENVIRONMENTS:
+            raise ValueError(
+                f"ENVIRONMENT must be one of {sorted(KNOWN_ENVIRONMENTS)} (case-insensitive); "
+                "an unknown value would skip the production checks."
+            )
+        return v
+
     @field_validator("SECRET_KEY")
     @classmethod
     def validate_secret_key(cls, v: str, info) -> str:
         if len(v) < 32:
             raise ValueError("SECRET_KEY must be at least 32 characters long for security.")
-        env = str(info.data.get("ENVIRONMENT", "development")).strip().lower()
-        if env == "production" and is_published_secret_key(v):
+        production = is_production(info.data.get("ENVIRONMENT", "development"))
+        if production and is_published_secret_key(v):
             raise ValueError(
                 "This SECRET_KEY is a default or placeholder published in the repository and is not allowed "
                 "in production. Generate one with: openssl rand -hex 32"
+            )
+        if production and (
+            not SECRET_KEY_FORMAT_RE.match(v) or len(set(v)) < MIN_SECRET_KEY_DISTINCT_CHARS
+        ):
+            raise ValueError(
+                "SECRET_KEY must look generated in production: only letters, digits, '-' and '_', with at least "
+                f"{MIN_SECRET_KEY_DISTINCT_CHARS} distinct characters. Generate one with: openssl rand -hex 32"
             )
         return v
 

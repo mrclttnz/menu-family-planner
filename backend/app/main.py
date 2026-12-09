@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.core.config import settings
+from app.core.config import is_production, settings
 from app.core.database import SessionLocal, engine
 from app.core.db_bootstrap import assert_schema_current
 from app.routers import attendance, auth, calendar, dishes, members, taxonomies
@@ -31,11 +31,19 @@ async def lifespan(app: FastAPI):
     yield
 
 
+def api_docs_kwargs(environment: str) -> dict:
+    """SEC-F14: no public Swagger/ReDoc/openapi.json in production (the SPA never uses them)."""
+    if is_production(environment):
+        return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    return {}
+
+
 app = FastAPI(
     title="Menu Design API",
     description="Family meal planning and dish management backend",
     version="1.0.0",
-    lifespan=lifespan
+    lifespan=lifespan,
+    **api_docs_kwargs(settings.ENVIRONMENT),
 )
 
 # CORS Middleware
@@ -56,10 +64,10 @@ async def add_security_headers(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;"
+    response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none';"
     # SEC-F04: HSTS only in production (browsers ignore it over plain HTTP anyway,
     # so it takes effect when served via the HTTPS tunnel).
-    if settings.ENVIRONMENT.strip().lower() == "production":
+    if is_production(settings.ENVIRONMENT):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 

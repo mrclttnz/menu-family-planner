@@ -3,6 +3,7 @@ import base64
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -133,8 +134,9 @@ def test_placeholder_looking_keys_are_rejected_in_production(monkeypatch, key):
 
 
 def test_generated_hex_key_is_accepted_in_production(monkeypatch):
-    cfg = _make_settings(monkeypatch, ENVIRONMENT="production", SECRET_KEY="3f" * 32)
-    assert cfg.SECRET_KEY == "3f" * 32
+    key = secrets.token_hex(32)
+    cfg = _make_settings(monkeypatch, ENVIRONMENT="production", SECRET_KEY=key)
+    assert cfg.SECRET_KEY == key
 
 
 def test_compose_file_has_no_fallback_for_secrets():

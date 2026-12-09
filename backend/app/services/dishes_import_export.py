@@ -636,8 +636,8 @@ def _parse_rows_in_slot(file_bytes: bytes, filename: str) -> Tuple[List[Dict[str
                         row_dict[norm_k] = ""
                 row_dict["_row_number"] = str(item_idx)
                 rows.append(row_dict)
-        except Exception as e:
-            return [], [f"Impossibile leggere il file JSON: {str(e)}"]
+        except Exception:
+            return [], ["Impossibile leggere il file JSON."]
 
     elif fname.endswith(".xlsx"):
         if not _XLSX_PARSE_LOCK.acquire(blocking=False):
@@ -675,8 +675,8 @@ def _parse_rows_in_slot(file_bytes: bytes, filename: str) -> Tuple[List[Dict[str
                         row_dict[col_map[idx]] = val.strip() if val else ""
                 row_dict["_row_number"] = str(row_idx)
                 rows.append(row_dict)
-        except Exception as e:
-            return [], [f"Impossibile leggere il file CSV: {str(e)}"]
+        except Exception:
+            return [], ["Impossibile leggere il file CSV."]
 
     else:
         # #62: only the formats the UI offers; anything else (.txt, .pdf, no extension) is not guessed as CSV.

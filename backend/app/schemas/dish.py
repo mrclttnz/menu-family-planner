@@ -3,6 +3,8 @@ from typing import Any, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.validators import normalize_title, validate_hex_color
+
 
 class DishSourceInfo(BaseModel):
     source_type_id: Optional[int] = None
@@ -44,9 +46,10 @@ class TagSummary(BaseModel):
 
 
 class DishTagInput(BaseModel):
-    id: Optional[int] = None
     name: str = Field(..., min_length=1, max_length=50)
     color: Optional[str] = Field("#16a34a", max_length=20)
+
+    model_config = ConfigDict(extra="forbid")
 
     @field_validator("name")
     @classmethod
@@ -62,10 +65,7 @@ class DishTagInput(BaseModel):
     @classmethod
     def validate_color(cls, v: Optional[str]) -> Optional[str]:
         if v is not None and v.strip():
-            clean = v.strip()
-            if not clean.startswith("#") or len(clean) not in (4, 7):
-                raise ValueError("Tag color must be a valid hex color (e.g. #16a34a or #fff)")
-            return clean
+            return validate_hex_color(v, what="Tag color")
         return "#16a34a"
 
 
@@ -74,7 +74,7 @@ class DishCreate(BaseModel):
     description: Optional[str] = Field(None, max_length=2000)
     notes: Optional[str] = Field(None, max_length=2000)
     status_id: int = Field(..., description="Foreign key to dish_statuses")
-    course_ids: List[int] = Field(..., min_length=1, description="One or more course types (Primo, Secondo, etc.)")
+    course_ids: List[int] = Field(..., min_length=1, max_length=50, description="One or more course types (Primo, Secondo, etc.)")
     source_type_id: Optional[int] = None
     source_reference: Optional[str] = Field(None, max_length=255)
     source_url: Optional[str] = Field(None, max_length=1000)
@@ -86,7 +86,7 @@ class DishCreate(BaseModel):
     @classmethod
     def validate_title(cls, v: Any) -> str:
         if isinstance(v, str):
-            v_clean = v.strip()
+            v_clean = normalize_title(v)
             if not v_clean:
                 raise ValueError("Dish title cannot be empty or whitespace only")
             return v_clean
@@ -105,13 +105,13 @@ class DishCreate(BaseModel):
 
 class DishUpdate(BaseModel):
     title: Optional[str] = Field(None, min_length=1, max_length=200)
-    description: Optional[str] = None
-    notes: Optional[str] = None
+    description: Optional[str] = Field(None, max_length=2000)
+    notes: Optional[str] = Field(None, max_length=2000)
     status_id: Optional[int] = None
-    course_ids: Optional[List[int]] = None
+    course_ids: Optional[List[int]] = Field(None, max_length=50)
     source_type_id: Optional[int] = None
-    source_reference: Optional[str] = None
-    source_url: Optional[str] = None
+    source_reference: Optional[str] = Field(None, max_length=255)
+    source_url: Optional[str] = Field(None, max_length=1000)
     tags: Optional[List[DishTagInput]] = None
 
     model_config = ConfigDict(extra="forbid")
@@ -120,7 +120,7 @@ class DishUpdate(BaseModel):
     @classmethod
     def validate_title(cls, v: Any) -> str:
         if isinstance(v, str):
-            v_clean = v.strip()
+            v_clean = normalize_title(v)
             if not v_clean:
                 raise ValueError("Dish title cannot be empty or whitespace only")
             return v_clean

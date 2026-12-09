@@ -21,6 +21,7 @@ from app.schemas.taxonomy import (
     TagResponse,
     TagUpdate,
 )
+from app.schemas.validators import LIKE_ESCAPE, escape_like
 
 router = APIRouter(prefix="/taxonomies", tags=["Taxonomies & Lookups"])
 
@@ -132,7 +133,7 @@ def create_course_type(
     name_clean = req.name.strip()
     existing = db.query(CourseType).filter(
         or_(CourseType.household_id.is_(None), CourseType.household_id == current_household.id),
-        CourseType.name.ilike(name_clean)
+        CourseType.name.ilike(escape_like(name_clean), escape=LIKE_ESCAPE)
     ).first()
     if existing:
         raise HTTPException(
@@ -191,7 +192,7 @@ def create_source_type(
     name_clean = req.name.strip()
     existing = db.query(SourceType).filter(
         or_(SourceType.household_id.is_(None), SourceType.household_id == current_household.id),
-        SourceType.name.ilike(name_clean)
+        SourceType.name.ilike(escape_like(name_clean), escape=LIKE_ESCAPE)
     ).first()
     if existing:
         raise HTTPException(
@@ -241,7 +242,7 @@ def create_tag(
     name_clean = req.name.strip()
     existing = db.query(Tag).filter(
         Tag.household_id == current_household.id,
-        Tag.name.ilike(name_clean)
+        Tag.name.ilike(escape_like(name_clean), escape=LIKE_ESCAPE)
     ).first()
     if existing:
         raise HTTPException(
@@ -280,7 +281,7 @@ def update_tag(
         existing = db.query(Tag).filter(
             Tag.household_id == current_household.id,
             Tag.id != tag_id,
-            Tag.name.ilike(name_clean)
+            Tag.name.ilike(escape_like(name_clean), escape=LIKE_ESCAPE)
         ).first()
         if existing:
             raise HTTPException(

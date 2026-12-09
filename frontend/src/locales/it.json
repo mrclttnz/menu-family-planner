@@ -413,6 +413,8 @@
     "system_status_cannot_delete": "Gli stati di sistema non possono essere eliminati.",
     "system_meal_type_cannot_delete": "I tipi di pasto di sistema non possono essere eliminati.",
     "tag_name_exists": "Esiste già un'etichetta con questo nome.",
+    "password_too_long": "La password è troppo lunga: usa al massimo 72 byte (le lettere accentate ne contano più di uno).",
+    "invalid_color": "Il colore deve essere un codice esadecimale come #16a34a.",
     "invalid_url": "L'indirizzo web deve iniziare con http:// o https://",
     "invalid_status": "Stato non valido per questa famiglia.",
     "invalid_courses": "Una o più portate selezionate non sono valide."

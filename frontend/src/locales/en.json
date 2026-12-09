@@ -413,6 +413,8 @@
     "system_status_cannot_delete": "System statuses cannot be deleted.",
     "system_meal_type_cannot_delete": "System meal types cannot be deleted.",
     "tag_name_exists": "A tag with this name already exists.",
+    "password_too_long": "The password is too long: use at most 72 bytes (accented characters count for more than one).",
+    "invalid_color": "The color must be a hex code such as #16a34a.",
     "invalid_url": "Web address must start with http:// or https://",
     "invalid_status": "Invalid status for this household.",
     "invalid_courses": "One or more selected courses are invalid."

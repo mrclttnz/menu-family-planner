@@ -1,6 +1,8 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+from app.schemas.validators import validate_password_bytes
 
 
 class HouseholdRegisterRequest(BaseModel):
@@ -9,6 +11,12 @@ class HouseholdRegisterRequest(BaseModel):
     password: str = Field(..., min_length=8, max_length=100, description="Account password")
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_length_in_bytes(cls, v: str) -> str:
+        # SEC-F11: bcrypt raises on more than 72 bytes (40 accented characters are 80 bytes): 422, not 500.
+        return validate_password_bytes(v)
 
 
 class HouseholdLoginRequest(BaseModel):

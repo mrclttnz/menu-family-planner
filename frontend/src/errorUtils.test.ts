@@ -17,6 +17,18 @@ describe('formatPydanticErrorItem', () => {
     ).toBe(t('errors.date_range_invalid'))
   })
 
+  it('maps the password byte limit and the hex color messages (S68)', () => {
+    expect(
+      formatPydanticErrorItem({ loc: ['body', 'password'], msg: 'Value error, Password must be at most 72 bytes.' }),
+    ).toBe(t('errors.password_too_long'))
+    expect(
+      formatPydanticErrorItem({
+        loc: ['body', 'avatar_color'],
+        msg: 'Value error, Avatar color must be a valid hex color (e.g. #16a34a or #fff)',
+      }),
+    ).toBe(t('errors.invalid_color'))
+  })
+
   it('recognises partial messages', () => {
     expect(formatPydanticErrorItem({ msg: 'source_url must start with http' })).toBe(t('errors.invalid_url'))
     expect(formatPydanticErrorItem({ msg: 'Dish title cannot be empty at all' })).toBe(t('errors.title_required'))
