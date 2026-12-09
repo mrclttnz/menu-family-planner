@@ -44,17 +44,17 @@ class SlotDishRatingResponse(BaseModel):
 
 class SlotDishCreate(BaseModel):
     dish_id: int = Field(..., description="ID of the dish to schedule")
-    sort_order: Optional[int] = Field(0, description="Serving order (1=Primo, 2=Secondo, etc.)")
+    sort_order: Optional[int] = Field(0, ge=0, le=1000, description="Serving order (1=Primo, 2=Secondo, etc.)")
     notes: Optional[str] = Field(None, max_length=255)
-    assigned_member_ids: Optional[List[int]] = Field(None, description="Specific diners for alternative dishes; empty means all attending")
+    assigned_member_ids: Optional[List[int]] = Field(None, max_length=100, description="Specific diners for alternative dishes; empty means all attending")
 
     model_config = ConfigDict(extra="forbid")
 
 
 class SlotDishUpdate(BaseModel):
-    sort_order: Optional[int] = Field(None, description="Serving order (1=Primo, 2=Secondo, etc.)")
+    sort_order: Optional[int] = Field(None, ge=0, le=1000, description="Serving order (1=Primo, 2=Secondo, etc.)")
     notes: Optional[str] = Field(None, max_length=255)
-    assigned_member_ids: Optional[List[int]] = Field(None, description="Specific diners for alternative dishes; empty list [] means all attending")
+    assigned_member_ids: Optional[List[int]] = Field(None, max_length=100, description="Specific diners for alternative dishes; empty list [] means all attending")
 
     model_config = ConfigDict(extra="forbid")
 

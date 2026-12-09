@@ -3,6 +3,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -26,6 +27,7 @@ from app.schemas.dish import (
 )
 from app.schemas.meal_plan import SlotDishNoteResponse
 from app.schemas.preference import PreferenceResponse, PreferenceUpdate
+from app.schemas.validators import LIKE_ESCAPE, escape_like, normalize_title
 from app.services.dishes_import_export import (
     MAX_FILE_SIZE,
     export_dishes_to_csv,
@@ -35,6 +37,20 @@ from app.services.dishes_import_export import (
     generate_import_template,
     import_dishes_from_bytes,
 )
+
+DUPLICATE_TITLE_MESSAGE = "Un piatto con questo nome è già presente nel catalogo."
+
+
+def _commit_or_duplicate_title(db: Session) -> None:
+    """Commits; a violation of the unique title index (race or a variant the pre-check missed) is the same 400
+    as the pre-check, never a 500 (SEC-F10)."""
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if "uq_dishes_household_lower_title" not in str(exc.orig) + str(exc):
+            raise  # another constraint: not a duplicate title, do not mislabel it
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=DUPLICATE_TITLE_MESSAGE)
 
 router = APIRouter(prefix="/dishes", tags=["Dish Catalog & Preferences"])
 
@@ -125,7 +141,7 @@ def sync_dish_tags(dish: Dish, tags_input: Optional[List[DishTagInput]], househo
 
         tag = db.query(Tag).filter(
             Tag.household_id == household_id,
-            Tag.name.ilike(name_clean)
+            Tag.name.ilike(escape_like(name_clean), escape=LIKE_ESCAPE)
         ).first()
 
         if not tag:
@@ -148,7 +164,7 @@ def list_dishes(
     status_id: Optional[int] = Query(None, description="Filter by dish status"),
     course_id: Optional[int] = Query(None, description="Filter by course type"),
     tag_id: Optional[List[int]] = Query(None, description="Filter by tag IDs (AND logic)"),
-    search: Optional[str] = Query(None, description="Search in title, notes, or tags"),
+    search: Optional[str] = Query(None, max_length=100, description="Search in title, notes, or tags"),
     current_household: Household = Depends(get_current_household),
     db: Session = Depends(get_db)
 ):
@@ -167,13 +183,13 @@ def list_dishes(
 
     clean_search = search.strip() if search else None
     if clean_search:
-        term = f"%{clean_search}%"
+        term = f"%{escape_like(clean_search)}%"
         query = query.filter(
             or_(
-                Dish.title.ilike(term),
-                Dish.notes.ilike(term),
-                Dish.description.ilike(term),
-                Dish.tags.any(DishTag.tag.has(Tag.name.ilike(term)))
+                Dish.title.ilike(term, escape=LIKE_ESCAPE),
+                Dish.notes.ilike(term, escape=LIKE_ESCAPE),
+                Dish.description.ilike(term, escape=LIKE_ESCAPE),
+                Dish.tags.any(DishTag.tag.has(Tag.name.ilike(term, escape=LIKE_ESCAPE)))
             )
         )
 
@@ -215,19 +231,19 @@ def create_dish(
         if not source_obj:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid source_type_id.")
 
-    trimmed_title = req.title.strip()
+    trimmed_title = normalize_title(req.title)
     if not trimmed_title:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Dish title cannot be empty.")
 
     # Issue #17: Check for duplicate dish in household (case-insensitive and trimmed)
     existing_dish = db.query(Dish).filter(
         Dish.household_id == current_household.id,
-        func.lower(func.trim(Dish.title)) == trimmed_title.lower()
+        func.lower(func.trim(Dish.title)) == func.lower(func.trim(trimmed_title))
     ).first()
     if existing_dish:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Un piatto con questo nome è già presente nel catalogo."
+            detail=DUPLICATE_TITLE_MESSAGE
         )
 
     dish = Dish(
@@ -251,7 +267,7 @@ def create_dish(
     if req.tags:
         sync_dish_tags(dish, req.tags, current_household.id, db)
 
-    db.commit()
+    _commit_or_duplicate_title(db)
     db.refresh(dish)
 
     members = db.query(Member).filter(Member.household_id == current_household.id).all()
@@ -264,7 +280,7 @@ def export_dishes(
     status_id: Optional[int] = Query(None, description="Filter by dish status"),
     course_id: Optional[int] = Query(None, description="Filter by course type"),
     tag_id: Optional[List[int]] = Query(None, description="Filter by tag IDs (AND logic)"),
-    search: Optional[str] = Query(None, description="Search in title, notes, or tags"),
+    search: Optional[str] = Query(None, max_length=100, description="Search in title, notes, or tags"),
     current_household: Household = Depends(get_current_household),
     db: Session = Depends(get_db)
 ):
@@ -280,13 +296,13 @@ def export_dishes(
             query = query.filter(Dish.tags.any(DishTag.tag_id == tid))
     clean_search = search.strip() if search else None
     if clean_search:
-        term = f"%{clean_search}%"
+        term = f"%{escape_like(clean_search)}%"
         query = query.filter(
             or_(
-                Dish.title.ilike(term),
-                Dish.notes.ilike(term),
-                Dish.description.ilike(term),
-                Dish.tags.any(DishTag.tag.has(Tag.name.ilike(term)))
+                Dish.title.ilike(term, escape=LIKE_ESCAPE),
+                Dish.notes.ilike(term, escape=LIKE_ESCAPE),
+                Dish.description.ilike(term, escape=LIKE_ESCAPE),
+                Dish.tags.any(DishTag.tag.has(Tag.name.ilike(term, escape=LIKE_ESCAPE)))
             )
         )
 
@@ -403,19 +419,19 @@ def update_dish(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dish not found.")
 
     if req.title is not None:
-        trimmed_title = req.title.strip()
+        trimmed_title = normalize_title(req.title)
         if not trimmed_title:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Dish title cannot be empty.")
         # Issue #17: Check for duplicate dish in household if title changed
         existing_dish = db.query(Dish).filter(
             Dish.household_id == current_household.id,
             Dish.id != dish.id,
-            func.lower(func.trim(Dish.title)) == trimmed_title.lower()
+            func.lower(func.trim(Dish.title)) == func.lower(func.trim(trimmed_title))
         ).first()
         if existing_dish:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Un piatto con questo nome è già presente nel catalogo."
+                detail=DUPLICATE_TITLE_MESSAGE
             )
         dish.title = trimmed_title
     if req.description is not None:
@@ -462,7 +478,7 @@ def update_dish(
     if req.tags is not None:
         sync_dish_tags(dish, req.tags, current_household.id, db)
 
-    db.commit()
+    _commit_or_duplicate_title(db)
     db.refresh(dish)
 
     members = db.query(Member).filter(Member.household_id == current_household.id).all()

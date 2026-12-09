@@ -7,6 +7,7 @@ from app.api.deps import get_current_household
 from app.core.database import get_db
 from app.models.household import Household, Member
 from app.schemas.member import MemberCreate, MemberResponse, MemberUpdate
+from app.schemas.validators import LIKE_ESCAPE, escape_like
 
 router = APIRouter(prefix="/members", tags=["Family Members"])
 
@@ -32,7 +33,7 @@ def create_member(
     name_clean = req.name.strip()
     existing = db.query(Member).filter(
         Member.household_id == current_household.id,
-        Member.name.ilike(name_clean)
+        Member.name.ilike(escape_like(name_clean), escape=LIKE_ESCAPE)
     ).first()
     if existing:
         raise HTTPException(
@@ -87,7 +88,7 @@ def update_member(
         name_clean = req.name.strip()
         existing = db.query(Member).filter(
             Member.household_id == current_household.id,
-            Member.name.ilike(name_clean),
+            Member.name.ilike(escape_like(name_clean), escape=LIKE_ESCAPE),
             Member.id != member_id
         ).first()
         if existing:

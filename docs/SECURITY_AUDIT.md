@@ -249,14 +249,14 @@ Versions in the backend venv: FastAPI 0.162.0, Starlette 1.10.0, openpyxl 3.1.5 
 | SEC-F05 | HIGH | Production `SECRET_KEY` check bypassed by keys published in the repo, leading to JWT forgery for any household | `docker-compose.yml:31-33`, `backend/app/core/config.py:44-50` | OPEN |
 | SEC-F06 | HIGH | xlsx import: a 5 KB file exhausts memory and blocks the event loop (sparse-dimension bomb, no row cap, sync work in `async def`) | `backend/app/routers/dishes.py:330-365`, `backend/app/services/dishes_import_export.py:488-490` | OPEN |
 | SEC-F07 | LOW | Upload size checked only after Starlette has spooled the whole multipart body to disk | `backend/app/routers/dishes.py:344-355` | OPEN |
-| SEC-F08 | LOW | `DishUpdate` has no length limits, so a PUT bypasses the S22 limits (2 MB notes accepted; >255 `source_reference` is a 500 on PostgreSQL) | `backend/app/schemas/dish.py:106-115` | OPEN |
-| SEC-F09 | LOW | LIKE wildcards in name lookups: tag `%` attaches and recolors an arbitrary existing tag; false 409s | `dishes.py:125-128`, `taxonomies.py:135,194,244,283`, `members.py:35,90` | OPEN |
-| SEC-F10 | LOW | Duplicate-title check: no Unicode normalization, Python/SQL case-folding mismatch, check-then-insert race, unhandled `IntegrityError` (500) | `dishes.py:221-230`, `405-415`; `models/dish.py:36` | OPEN |
-| SEC-F11 | LOW | Register with a password over 72 bytes returns 500 (bcrypt 5 raises) | `backend/app/schemas/auth.py:9`, `backend/app/core/security.py:15-18` | OPEN |
-| SEC-F12 | LOW | Color fields weakly validated server-side (`avatar_color`, status `color` free text; tag color checks only `#` and length) | `schemas/member.py:9,17`, `schemas/taxonomy.py:42`, `schemas/dish.py:61-69`, `schemas/taxonomy.py:116-124,145-153` | OPEN |
-| SEC-F13 | INFO | Import parser exception text returned to the client | `dishes_import_export.py:484,510,535` | OPEN |
-| SEC-F14 | INFO | Unauthenticated API docs and meal-types in production; CSP without `base-uri`/`form-action` | `backend/app/main.py:34-39,59`; `taxonomies.py:28` | OPEN |
-| SEC-F15 | INFO | Unbounded inputs and per-tenant growth (no quotas with open registration) | see below | OPEN |
+| SEC-F08 | LOW | `DishUpdate` has no length limits, so a PUT bypasses the S22 limits (2 MB notes accepted; >255 `source_reference` is a 500 on PostgreSQL) | `backend/app/schemas/dish.py:106-115` | FIXED (S68) |
+| SEC-F09 | LOW | LIKE wildcards in name lookups: tag `%` attaches and recolors an arbitrary existing tag; false 409s | `dishes.py:125-128`, `taxonomies.py:135,194,244,283`, `members.py:35,90` | FIXED (S68) |
+| SEC-F10 | LOW | Duplicate-title check: no Unicode normalization, Python/SQL case-folding mismatch, check-then-insert race, unhandled `IntegrityError` (500) | `dishes.py:221-230`, `405-415`; `models/dish.py:36` | FIXED (S68) |
+| SEC-F11 | LOW | Register with a password over 72 bytes returns 500 (bcrypt 5 raises) | `backend/app/schemas/auth.py:9`, `backend/app/core/security.py:15-18` | FIXED (S68) |
+| SEC-F12 | LOW | Color fields weakly validated server-side (`avatar_color`, status `color` free text; tag color checks only `#` and length) | `schemas/member.py:9,17`, `schemas/taxonomy.py:42`, `schemas/dish.py:61-69`, `schemas/taxonomy.py:116-124,145-153` | FIXED (S68) |
+| SEC-F13 | INFO | Import parser exception text returned to the client | `dishes_import_export.py:484,510,535` | FIXED (S68) |
+| SEC-F14 | INFO | Unauthenticated API docs and meal-types in production; CSP without `base-uri`/`form-action` | `backend/app/main.py:34-39,59`; `taxonomies.py:28` | FIXED (S68) |
+| SEC-F15 | INFO | Unbounded inputs and per-tenant growth (no quotas with open registration) | see below | PARTLY FIXED (S68); quotas deferred to #5 |
 
 ---
 
@@ -474,7 +474,7 @@ Assessment: any authenticated household can still push one import well past the 
 | ID | Severity | Title | Location | Status |
 | :--- | :--- | :--- | :--- | :--- |
 | SEC-F16 | LOW | A process-wide non-blocking xlsx lock lets one household deny xlsx import to every other household | `backend/app/services/dishes_import_export.py:57,687-692` (HEAD `31f294a`) | OPEN |
-| SEC-F17 | INFO | The production checks match `ENVIRONMENT` exactly, and the two places do it differently | `backend/app/core/config.py:66-68`, `backend/app/main.py:62` | OPEN |
+| SEC-F17 | INFO | The production checks match `ENVIRONMENT` exactly, and the two places do it differently | `backend/app/core/config.py:66-68`, `backend/app/main.py:62` | FIXED (S68) |
 
 #### `SEC-F16` (LOW): xlsx import lock as a cross-tenant denial of service
 - **CWE**: CWE-400, CWE-410 (Insufficient Resource Pool)
@@ -694,3 +694,32 @@ Carried forward to #144: SEC-F16 (one household can keep others' imports busy), 
 - The `-W ignore`, `stderr=DEVNULL` and `cwd=tempfile.gettempdir()` arguments are fixed; no user value reaches `argv`, `env` or `cwd`. The new logging writes only the exit status and the output size.
 - Worst parent memory for the xlsx path is unchanged by the fix: the xlsx lock still allows one worker at a time.
 - The remaining INFO items stay in #144 as listed in 11.7.
+
+
+## 12. Slice S68 Addendum (2026-12-09): validation and configuration residuals (#144)
+
+Scope: the LOW/INFO findings of section 10 that are input validation or configuration. Backend suite 505 passed and 32 PostgreSQL variants skipped locally (the 2 new ones passed against `postgres:16-alpine`); 70 new tests in `tests/test_audit_residuals.py` plus fixture updates), ruff clean, scanner PASS, frontend 184 tests, lint and typecheck clean. Each defense was mutation-checked (removed, test fails) for LIKE escaping, the `IntegrityError` mapping and the calendar window.
+
+| Finding | Fix |
+| :--- | :--- |
+| SEC-F08 | `DishUpdate` has the `DishCreate` limits (description/notes 2000, `source_reference` 255, `source_url` 1000, `course_ids` at most 50); a test per field. |
+| SEC-F09 | `%`, `_` and `\` are escaped (`escape_like`, `escape="\\"`) in every name lookup and in the dish search; matching stays case-insensitive `ilike`. Tests: tag `a_c` no longer collides with `abc`, tag `%` no longer attaches or recolors another tag, member `%`, search `%`. |
+| SEC-F10 | Titles are NFC-normalized and stripped of format/control characters (`Cf`, `Cc`) in the schema and in the router; the duplicate pre-check compares `lower(trim())` on both sides in SQL, as the unique index does (the SQLite `ÉCLAIR` 500 is gone); an `IntegrityError` at commit (race) is the same 400. Existing NFD rows stay as stored; no migration. The import uses the same normalization and its commit is guarded: an `IntegrityError` rolls back and reports one row error. `ZWJ` and `ZWNJ` are kept (emoji sequences, Persian and Indic text); combining marks such as variation selectors are not stripped, so the check is best effort against look-alikes. |
+| SEC-F11 | Register rejects a password over 72 UTF-8 bytes with a 422 and a localized message. Pre-hashing stays a #5 decision. |
+| SEC-F12 | One validator, `#rgb` or `#rrggbb`, on request schemas only (members, statuses, tags in all three places); responses still read any stored legacy value. The frontend only sends hex (`TagColorPicker`, palette, `type="color"`). Existing rows were not migrated: the seeds and the UI only ever wrote hex. |
+| SEC-F13 | JSON and CSV errors no longer include the parser text (prefix kept). |
+| SEC-F14 | `/docs`, `/redoc` and `/openapi.json` are off when `is_production()`; CSP adds `base-uri 'none'; form-action 'self'; frame-ancestors 'none'` (no `<base>`; the SPA posts only to its own origin). `GET /taxonomies/meal-types` stays public: global lookup data (Pranzo, Cena...), no tenant data. |
+| SEC-F15 | `DishTagInput` is `extra="forbid"` and drops the unused `id` (the frontend sends only `name` and `color`); `sort_order` 0..1000; `assigned_member_ids` at most 100; `search` at most 100; slot auto-creation only within 730 days of today, never a 4xx. Per-household quotas are deferred to #5 (they depend on how registration changes). |
+| SEC-F17 | One `is_production()` for the settings and the HSTS header; an unknown `ENVIRONMENT` (e.g. `prod`) is refused at startup, accepted: `development`, `test`, `testing`, `production`, case-insensitive. The QNAP file sets `production`. |
+| `SECRET_KEY` format | In production only letters, digits, `-` and `_`, at least 32 characters and 10 distinct ones (`openssl rand -hex 32` and `secrets.token_urlsafe` pass; the user's live key, 64 hex characters with 16 distinct, was checked and passes). Test keys are generated at runtime so the scanner stays clean. |
+
+Deferred to S69 (import robustness): SEC-F07, SEC-F16/F20, skip-mode orphan taxonomy, the import nits, worker hardening, compose example. Deferred to #5: per-household quotas, password pre-hashing.
+
+### 12.1 Gate 6 of S68 (commit 46e373a)
+
+Code review APPROVE_WITH_NITS, security review PASS_WITH_WARNINGS, no CRITICAL, HIGH or MEDIUM. Fixed afterwards: the key and color regexes use `fullmatch` (a trailing newline was accepted), import titles are normalized and the import commit is guarded, `normalize_title` no longer strips ZWJ/ZWNJ, an `IntegrityError` of another constraint is not reported as a duplicate title, PostgreSQL variants for the wildcard and non-ASCII duplicate tests, README and `.env.production.example` state the key format. Accepted and recorded:
+- **SECRET_KEY format rule is a heuristic** ("looks generated"), not an entropy proof: `abcdefghij` repeated passes. The minimum of 10 distinct characters stays because a legitimate 64-hex key rarely has fewer than 13 and a higher floor could refuse a good key.
+- **Slot growth through explicit writes**: `POST /calendar/slots` and the attendance apply-defaults route still accept any date (authenticated writes, no longer plain GETs); with the per-household quotas they are deferred to #5.
+- **SQLite `lower()` is ASCII-only**: `CAFÉ` and `Café` are two dishes on SQLite (dev), one on PostgreSQL; the pre-check and the index agree on each engine, so no 500.
+- **Invisible combining marks** (variation selector, combining grapheme joiner) and homoglyphs still make visually identical titles distinct: cosmetic, see the `normalize_title` note.
+- **Deploy note**: a production key made with `openssl rand -base64` (`+`, `/`, `=`) or a passphrase would stop the app at startup. The live key was checked (64 hex characters) and passes.

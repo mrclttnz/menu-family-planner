@@ -1,7 +1,9 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.schemas.validators import validate_hex_color
 
 
 class MemberCreate(BaseModel):
@@ -11,6 +13,11 @@ class MemberCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    @field_validator("avatar_color")
+    @classmethod
+    def validate_avatar_color(cls, v: Optional[str]) -> Optional[str]:
+        return validate_hex_color(v, what="Avatar color") or "#3B82F6"
+
 
 class MemberUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=100)
@@ -18,6 +25,11 @@ class MemberUpdate(BaseModel):
     is_child: Optional[bool] = None
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("avatar_color")
+    @classmethod
+    def validate_avatar_color(cls, v: Optional[str]) -> Optional[str]:
+        return validate_hex_color(v, what="Avatar color")
 
 
 class MemberResponse(BaseModel):

@@ -2,6 +2,8 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.validators import validate_hex_color
+
 
 class MealTypeResponse(BaseModel):
     id: int
@@ -44,6 +46,11 @@ class DishStatusUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    @field_validator("color")
+    @classmethod
+    def validate_color(cls, v: Optional[str]) -> Optional[str]:
+        return validate_hex_color(v, what="Status color")
+
 
 def _strip_non_blank(v: str) -> str:
     """Strips the value and rejects names that are empty once trimmed."""
@@ -55,7 +62,7 @@ def _strip_non_blank(v: str) -> str:
 
 class CourseTypeCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=50)
-    sort_order: Optional[int] = Field(default=0)
+    sort_order: Optional[int] = Field(default=0, ge=0, le=1000)
 
     model_config = ConfigDict(extra="forbid")
 
@@ -117,10 +124,7 @@ class TagCreate(BaseModel):
     @classmethod
     def validate_color(cls, v: Optional[str]) -> Optional[str]:
         if v is not None and v.strip():
-            clean = v.strip()
-            if not clean.startswith("#") or len(clean) not in (4, 7):
-                raise ValueError("Tag color must be a valid hex color (e.g. #16a34a or #fff)")
-            return clean
+            return validate_hex_color(v, what="Tag color")
         return "#16a34a"
 
 
@@ -146,10 +150,7 @@ class TagUpdate(BaseModel):
     @classmethod
     def validate_color(cls, v: Optional[str]) -> Optional[str]:
         if v is not None and v.strip():
-            clean = v.strip()
-            if not clean.startswith("#") or len(clean) not in (4, 7):
-                raise ValueError("Tag color must be a valid hex color (e.g. #16a34a or #fff)")
-            return clean
+            return validate_hex_color(v, what="Tag color")
         return None
 
 

@@ -35,6 +35,11 @@ from app.services.compatibility import evaluate_dish_compatibility
 router = APIRouter(prefix="/calendar", tags=["Meal Plan & Calendar"])
 
 
+# SEC-F15: plain GETs create default slots, so an arbitrary far-away window would grow meal_slots without limit.
+# Outside this window nothing is created; the response still lists what exists (never a 4xx while navigating).
+SLOT_AUTOCREATE_WINDOW_DAYS = 730
+
+
 def ensure_default_slots_for_dates(
     household_id: int,
     start_date: date,
@@ -46,7 +51,11 @@ def ensure_default_slots_for_dates(
     if not default_meal_types:
         return
 
-    curr = start_date
+    today = date.today()
+    window_start = today - timedelta(days=SLOT_AUTOCREATE_WINDOW_DAYS)
+    window_end = today + timedelta(days=SLOT_AUTOCREATE_WINDOW_DAYS)
+    curr = max(start_date, window_start)
+    end_date = min(end_date, window_end)
     created_any = False
     while curr <= end_date:
         existing_count = db.query(MealSlot).filter(
