@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import zipfile
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -593,15 +594,19 @@ def _parse_xlsx_rows(file_bytes: bytes) -> Tuple[List[Dict[str, Any]], List[str]
 
 def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[str, Any]], List[str]]:
     """Extracts rows as dictionaries with normalized English field names from xlsx, csv, or json."""
+    # One deadline covers the slot and the xlsx lock: the whole wait is at most IMPORT_SLOT_WAIT_SECONDS.
+    deadline = time.monotonic() + IMPORT_SLOT_WAIT_SECONDS
     if not _IMPORT_PARSE_SLOTS.acquire(timeout=IMPORT_SLOT_WAIT_SECONDS):
         return [], [IMPORT_BUSY_MESSAGE]
     try:
-        return _parse_rows_in_slot(file_bytes, filename)
+        return _parse_rows_in_slot(file_bytes, filename, deadline)
     finally:
         _IMPORT_PARSE_SLOTS.release()
 
 
-def _parse_rows_in_slot(file_bytes: bytes, filename: str) -> Tuple[List[Dict[str, Any]], List[str]]:
+def _parse_rows_in_slot(
+    file_bytes: bytes, filename: str, deadline: float
+) -> Tuple[List[Dict[str, Any]], List[str]]:
     rows: List[Dict[str, Any]] = []
     errors: List[str] = []
     fname = filename.lower()
@@ -652,7 +657,7 @@ def _parse_rows_in_slot(file_bytes: bytes, filename: str) -> Tuple[List[Dict[str
             return [], ["Impossibile leggere il file JSON."]
 
     elif fname.endswith(".xlsx"):
-        if not _XLSX_PARSE_LOCK.acquire(timeout=IMPORT_SLOT_WAIT_SECONDS):
+        if not _XLSX_PARSE_LOCK.acquire(timeout=max(0.0, deadline - time.monotonic())):
             return [], [IMPORT_BUSY_MESSAGE]
         try:
             return _parse_xlsx_rows(file_bytes)
@@ -732,6 +737,9 @@ def _import_dishes(
     mode: str,
 ) -> DishImportResult:
 
+    # The request's session already holds a pooled connection (authentication queried through it): give it back
+    # before a possible wait for a slot, so waiting imports cannot exhaust the connection pool.
+    db.rollback()
     rows, parse_errors = _parse_rows_from_bytes(file_bytes, filename)
     if parse_errors:
         return DishImportResult(
@@ -1037,10 +1045,7 @@ def _import_dishes(
         clean_notes = sanitize_from_import(r.get("notes", ""))
 
         if existing_dish:
-            if mode == "skip":
-                skipped_count += 1
-                continue
-            elif mode == "update":
+            if mode == "update":  # skip mode was decided above, before anything was created
                 existing_dish.title = stored_title
                 existing_dish.status_id = matched_status.id
                 existing_dish.source_type_id = matched_source.id if matched_source else None

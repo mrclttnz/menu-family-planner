@@ -50,6 +50,17 @@ app = FastAPI(
     **api_docs_kwargs(settings.ENVIRONMENT),
 )
 
+# SEC-F07: stop an oversized import upload while it arrives (the multipart parser would spool all of it to disk).
+# Added BEFORE CORSMiddleware so it sits inside it: the replaced answer then carries the CORS headers too.
+# The limit leaves room for the multipart framing around a file of exactly MAX_FILE_SIZE bytes.
+app.add_middleware(
+    BodyLimitMiddleware,
+    path="/api/v1/dishes/import",
+    method="POST",
+    limit=MAX_FILE_SIZE + 64 * 1024,
+    response_body=file_too_large_result().model_dump(mode="json"),
+)
+
 # CORS Middleware
 app.add_middleware(
     CORSMiddleware,
@@ -60,16 +71,6 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type", "Accept"],
 )
 
-
-# SEC-F07: stop an oversized import upload while it arrives (the multipart parser would spool all of it to disk).
-# The limit leaves room for the multipart framing around a file of exactly MAX_FILE_SIZE bytes.
-app.add_middleware(
-    BodyLimitMiddleware,
-    path="/api/v1/dishes/import",
-    method="POST",
-    limit=MAX_FILE_SIZE + 64 * 1024,
-    response_body=file_too_large_result().model_dump(mode="json"),
-)
 
 # Security Headers Middleware
 @app.middleware("http")

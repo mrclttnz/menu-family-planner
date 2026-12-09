@@ -23,7 +23,7 @@ class BodyLimitMiddleware:
         self.payload = json.dumps(response_body).encode()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["path"] != self.path or scope["method"] != self.method:
+        if scope["type"] != "http" or self._route_path(scope) != self.path or scope["method"] != self.method:
             await self.app(scope, receive, send)
             return
 
@@ -57,6 +57,15 @@ class BodyLimitMiddleware:
             pass
         if exceeded:
             await self._respond(send)
+
+    @staticmethod
+    def _route_path(scope: Scope) -> str:
+        """The path without the ASGI `root_path` prefix (`uvicorn --root-path /pfx` puts it in scope["path"])."""
+        path = scope["path"]
+        root = scope.get("root_path") or ""
+        if root and path.startswith(root + "/"):
+            return path[len(root):]
+        return path
 
     async def _respond(self, send: Send) -> None:
         await send({

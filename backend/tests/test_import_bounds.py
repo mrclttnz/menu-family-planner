@@ -644,7 +644,7 @@ def test_a_free_slot_is_waited_for_briefly_instead_of_refusing_at_once(monkeypat
             svc._IMPORT_PARSE_SLOTS.release()
 
 
-def test_household_entry_slot_and_lock_are_released_after_an_exception(client, auth_headers, monkeypatch):
+def test_household_entry_slot_and_lock_are_released_after_an_exception(client, auth_headers, db_session, monkeypatch):
     me = client.get("/api/v1/auth/me", headers=auth_headers).json()["id"]
 
     def boom(*args, **kwargs):
@@ -652,7 +652,7 @@ def test_household_entry_slot_and_lock_are_released_after_an_exception(client, a
 
     monkeypatch.setattr(svc, "_parse_xlsx_rows", boom)
     with pytest.raises(RuntimeError):
-        svc.import_dishes_from_bytes(db=None, household_id=me, file_bytes=_base(), filename="a.xlsx")
+        svc.import_dishes_from_bytes(db=db_session, household_id=me, file_bytes=_base(), filename="a.xlsx")
     assert me not in svc._HOUSEHOLDS_IMPORTING
     assert svc._XLSX_PARSE_LOCK.acquire(blocking=False)
     svc._XLSX_PARSE_LOCK.release()
@@ -742,3 +742,45 @@ def test_non_dumpable_process_hides_its_environ_from_a_peer():
     out = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, check=True,
                          env={"PATH": os.environ.get("PATH", "")}).stdout
     assert out.strip() == "0"
+
+
+def test_replaced_too_large_answer_carries_the_cors_headers(client, auth_headers):
+    from app.core.config import settings
+
+    origin = settings.cors_origin_list[0]
+    body, content_type = _multipart("big.csv", b"x" * (svc.MAX_FILE_SIZE + 200_000))
+    res = client.post(IMPORT, headers={**auth_headers, "Content-Type": content_type, "Origin": origin}, content=body)
+    assert res.status_code == 200
+    assert res.headers["access-control-allow-origin"] == origin  # a cross-origin SPA can read the message
+
+
+def test_body_limit_matches_the_route_path_behind_a_root_path_prefix():
+    from app.core.body_limit import BodyLimitMiddleware
+
+    route = BodyLimitMiddleware._route_path
+    assert route({"path": "/pfx/api/v1/dishes/import", "root_path": "/pfx"}) == "/api/v1/dishes/import"
+    assert route({"path": "/api/v1/dishes/import", "root_path": ""}) == "/api/v1/dishes/import"
+    assert route({"path": "/pfxother/api", "root_path": "/pfx"}) == "/pfxother/api"
+
+
+def test_body_limit_stops_an_oversized_upload_behind_a_root_path(db_session):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with TestClient(app, root_path="/pfx") as prefixed:
+        body, content_type = _multipart("big.csv", b"x" * (svc.MAX_FILE_SIZE + 200_000))
+        res = prefixed.post("/pfx" + IMPORT, headers={"Content-Type": content_type}, content=body)
+    assert res.status_code == 200
+    assert res.json()["errors"][0]["error"] == svc.FILE_TOO_LARGE_MESSAGE
+
+
+def test_the_whole_slot_wait_is_bounded_by_one_deadline(monkeypatch):
+    monkeypatch.setattr(svc, "IMPORT_SLOT_WAIT_SECONDS", 0.4)
+    assert svc._XLSX_PARSE_LOCK.acquire(blocking=False)
+    try:
+        started = time.monotonic()
+        assert _parse_rows_from_bytes(_base(), "a.xlsx") == ([], [IMPORT_BUSY_MESSAGE])
+        assert time.monotonic() - started < 0.4 + 0.3  # slot free at once, so the lock wait fills the deadline
+    finally:
+        svc._XLSX_PARSE_LOCK.release()
