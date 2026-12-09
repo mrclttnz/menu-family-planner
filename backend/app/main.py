@@ -7,15 +7,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.core.body_limit import BodyLimitMiddleware
 from app.core.config import is_production, settings
 from app.core.database import SessionLocal, engine
 from app.core.db_bootstrap import assert_schema_current
+from app.core.process_hardening import make_process_non_dumpable
 from app.routers import attendance, auth, calendar, dishes, members, taxonomies
+from app.services.dishes_import_export import MAX_FILE_SIZE, file_too_large_result
 from app.services.seed_defaults import seed_system_lookups
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    make_process_non_dumpable()  # S69: the xlsx child (same uid) cannot read /proc/<pid>/environ
     # Schema is managed by Alembic (ADR-0001): `python -m app.core.db_bootstrap` runs before the server
     # starts (container entrypoint, run_dev.sh). Here we only refuse to serve on a stale/empty schema.
     assert_schema_current(engine)
@@ -44,6 +48,17 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
     **api_docs_kwargs(settings.ENVIRONMENT),
+)
+
+# SEC-F07: stop an oversized import upload while it arrives (the multipart parser would spool all of it to disk).
+# Added BEFORE CORSMiddleware so it sits inside it: the replaced answer then carries the CORS headers too.
+# The limit leaves room for the multipart framing around a file of exactly MAX_FILE_SIZE bytes.
+app.add_middleware(
+    BodyLimitMiddleware,
+    path="/api/v1/dishes/import",
+    method="POST",
+    limit=MAX_FILE_SIZE + 64 * 1024,
+    response_body=file_too_large_result().model_dump(mode="json"),
 )
 
 # CORS Middleware

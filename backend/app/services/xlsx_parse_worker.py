@@ -24,10 +24,18 @@ def _set_limits(address_space: int, cpu_seconds: int) -> None:
     # The CPU limit ends the process with SIGXCPU, whose default action dumps core: without this, every
     # refused upload could leave a file of up to the address-space size on disk.
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # S69: the parser needs no file writes (it reads stdin and answers on a pipe, which RLIMIT_FSIZE does not
+    # count) and no further processes: a parser exploit could neither fill the disk nor fork.
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_NPROC, (0, 0))
 
 
 def _cell_text(value) -> str:
-    return str(value).strip() if value is not None else ""
+    if value is None:
+        return ""
+    # A cell can hold a lone surrogate (an "_xD800_" escape is decoded to one): it cannot be written as UTF-8,
+    # so it becomes "?" instead of crashing the whole read.
+    return str(value).strip().encode("utf-8", "replace").decode("utf-8")
 
 
 def _read(data: bytes, max_columns: int, max_scanned_rows: int, max_rows: int) -> dict:
