@@ -698,7 +698,7 @@ Carried forward to #144: SEC-F16 (one household can keep others' imports busy), 
 
 ## 12. Slice S68 Addendum (2026-12-09): validation and configuration residuals (#144)
 
-Scope: the LOW/INFO findings of section 10 that are input validation or configuration. Backend suite 503 passed plus 2 PostgreSQL variants run against `postgres:16-alpine` (70 new tests in `tests/test_audit_residuals.py` plus fixture updates), ruff clean, scanner PASS, frontend 184 tests, lint and typecheck clean. Each defense was mutation-checked (removed, test fails) for LIKE escaping, the `IntegrityError` mapping and the calendar window.
+Scope: the LOW/INFO findings of section 10 that are input validation or configuration. Backend suite 505 passed and 32 PostgreSQL variants skipped locally (the 2 new ones passed against `postgres:16-alpine`); 70 new tests in `tests/test_audit_residuals.py` plus fixture updates), ruff clean, scanner PASS, frontend 184 tests, lint and typecheck clean. Each defense was mutation-checked (removed, test fails) for LIKE escaping, the `IntegrityError` mapping and the calendar window.
 
 | Finding | Fix |
 | :--- | :--- |
