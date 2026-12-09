@@ -107,6 +107,8 @@ menu-design-2/
 │   │   │   ├── security.py       # Password hashing (bcrypt) and JWT encode/decode
 │   │   │   ├── database.py       # SQLAlchemy engine, session maker, base model
 │   │   │   ├── db_bootstrap.py   # `python -m app.core.db_bootstrap`: alembic upgrade head (+ stamp of legacy DBs)
+│   │   │   ├── body_limit.py     # ASGI middleware: stops an oversized import upload while it streams (SEC-F07)
+│   │   │   ├── process_hardening.py # non-dumpable server process, so the xlsx child cannot read its environ (S69)
 │   │   │   └── migrations.py     # Legacy idempotent fix-ups, used only by the bootstrap for pre-Alembic DBs
 │   │   ├── models/               # SQLAlchemy ORM Models
 │   │   │   ├── household.py      # Household & Member models

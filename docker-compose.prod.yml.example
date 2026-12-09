@@ -103,9 +103,11 @@ services:
     image: cloudflare/cloudflared:2026.10.7
     container_name: menu-design-tunnel
     restart: unless-stopped
-    command: tunnel --no-autoupdate run --token ${TUNNEL_TOKEN:?TUNNEL_TOKEN must be configured in .env.production}
+    # The token is passed only through the environment (cloudflared reads $TUNNEL_TOKEN): on the command line
+    # it would show in `docker inspect` and in the host process list.
+    command: tunnel --no-autoupdate run
     environment:
-      - TUNNEL_TOKEN=${TUNNEL_TOKEN}
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:?TUNNEL_TOKEN must be configured in .env.production}
     depends_on:
       app:
         condition: service_healthy

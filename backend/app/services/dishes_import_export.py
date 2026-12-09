@@ -70,6 +70,10 @@ XLSX_TOO_COMPLEX_MESSAGE = (
 )
 IMPORT_CONFLICT_MESSAGE = "Un piatto con lo stesso nome è stato creato nel frattempo: nessun piatto importato, riprova."
 IMPORT_BUSY_MESSAGE = "Ci sono già altre importazioni in corso: riprova tra qualche secondo."
+HOUSEHOLD_IMPORT_BUSY_MESSAGE = "Hai già un'importazione in corso: aspetta che finisca e riprova."
+# A free slot is waited for briefly instead of refusing at once, so a short burst of uploads from different
+# households is served in turn (SEC-F16/F20); a longer wait would hold threadpool workers.
+IMPORT_SLOT_WAIT_SECONDS = 5.0
 
 # One xlsx parse at a time per process, so concurrent child processes cannot add up their memory. A second
 # upload is refused at once rather than queued: a queue would hold threadpool workers.
@@ -79,6 +83,11 @@ _XLSX_PARSE_LOCK = threading.Lock()
 # worker the total stays under the 512 MB container. Others are refused at once, like the xlsx lock.
 MAX_CONCURRENT_IMPORT_PARSES = 2
 _IMPORT_PARSE_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_IMPORT_PARSES)
+
+# One import at a time per household (SEC-F16/F20): without it a single household's uploads could occupy
+# every slot and every other household would be refused. Covers parsing and the database work.
+_HOUSEHOLDS_IMPORTING: set = set()
+_HOUSEHOLDS_IMPORTING_LOCK = threading.Lock()
 
 logger = logging.getLogger(__name__)
 
@@ -584,7 +593,7 @@ def _parse_xlsx_rows(file_bytes: bytes) -> Tuple[List[Dict[str, Any]], List[str]
 
 def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[str, Any]], List[str]]:
     """Extracts rows as dictionaries with normalized English field names from xlsx, csv, or json."""
-    if not _IMPORT_PARSE_SLOTS.acquire(blocking=False):
+    if not _IMPORT_PARSE_SLOTS.acquire(timeout=IMPORT_SLOT_WAIT_SECONDS):
         return [], [IMPORT_BUSY_MESSAGE]
     try:
         return _parse_rows_in_slot(file_bytes, filename)
@@ -643,7 +652,7 @@ def _parse_rows_in_slot(file_bytes: bytes, filename: str) -> Tuple[List[Dict[str
             return [], ["Impossibile leggere il file JSON."]
 
     elif fname.endswith(".xlsx"):
-        if not _XLSX_PARSE_LOCK.acquire(blocking=False):
+        if not _XLSX_PARSE_LOCK.acquire(timeout=IMPORT_SLOT_WAIT_SECONDS):
             return [], [IMPORT_BUSY_MESSAGE]
         try:
             return _parse_xlsx_rows(file_bytes)
@@ -688,6 +697,12 @@ def _parse_rows_in_slot(file_bytes: bytes, filename: str) -> Tuple[List[Dict[str
     return rows, errors
 
 
+def _busy_result(message: str) -> DishImportResult:
+    return DishImportResult(
+        total_rows=0, created=0, updated=0, skipped=0, errors=[DishImportRowError(row=0, error=message)]
+    )
+
+
 def import_dishes_from_bytes(
     db: Session,
     household_id: int,
@@ -695,9 +710,27 @@ def import_dishes_from_bytes(
     filename: str,
     mode: str = "skip",  # "skip" or "update"
 ) -> DishImportResult:
-    """Parses, validates, and imports dishes into the current household catalog."""
+    """Parses, validates, and imports dishes into the current household catalog (one import per household)."""
     if len(file_bytes) > MAX_FILE_SIZE:
         return file_too_large_result()
+    with _HOUSEHOLDS_IMPORTING_LOCK:
+        if household_id in _HOUSEHOLDS_IMPORTING:
+            return _busy_result(HOUSEHOLD_IMPORT_BUSY_MESSAGE)
+        _HOUSEHOLDS_IMPORTING.add(household_id)
+    try:
+        return _import_dishes(db, household_id, file_bytes, filename, mode)
+    finally:
+        with _HOUSEHOLDS_IMPORTING_LOCK:
+            _HOUSEHOLDS_IMPORTING.discard(household_id)
+
+
+def _import_dishes(
+    db: Session,
+    household_id: int,
+    file_bytes: bytes,
+    filename: str,
+    mode: str,
+) -> DishImportResult:
 
     rows, parse_errors = _parse_rows_from_bytes(file_bytes, filename)
     if parse_errors:
@@ -863,7 +896,7 @@ def import_dishes_from_bytes(
             )
             continue
 
-        if len(parsed_courses) > MAX_COURSES_PER_DISH:
+        if len({c.strip().lower() for c in parsed_courses}) > MAX_COURSES_PER_DISH:
             errors.append(DishImportRowError(row=row_num, dish_title=clean_title, error=TOO_MANY_COURSES_MESSAGE))
             continue
 
@@ -875,9 +908,15 @@ def import_dishes_from_bytes(
             raw_parts = raw_tags.split(",")
         else:
             raw_parts = []
+        seen_raw_tag_keys = set()
         for part in raw_parts:
             clean_part = sanitize_from_import(part)
             if clean_part:
+                # The cap counts distinct tags: a repeated name is one tag, as it is once stored
+                part_key = _unescape_formula(clean_part.replace(",", "").strip())[:MAX_TAXONOMY_NAME_LENGTH].lower()
+                if part_key in seen_raw_tag_keys:
+                    continue
+                seen_raw_tag_keys.add(part_key)
                 raw_tag_names.append(clean_part)
                 if len(raw_tag_names) > MAX_TAGS_PER_DISH:
                     break  # over the cap: no need to clean the rest
@@ -894,6 +933,12 @@ def import_dishes_from_bytes(
                     error=f"Il nome della fonte supera i {MAX_TAXONOMY_NAME_LENGTH} caratteri consentiti.",
                 )
             )
+            continue
+
+        # Skip mode ignores an existing dish: decide now, so nothing is created for a row that is then skipped
+        # (before this, its new courses, sources and tags stayed behind as orphans).
+        if existing_dish and mode == "skip":
+            skipped_count += 1
             continue
 
         # Count what this row would create before creating anything, so a row over the budget leaves no trace.
@@ -916,8 +961,12 @@ def import_dishes_from_bytes(
         new_taxonomy_count += new_here
 
         matched_courses: List[CourseType] = []
+        seen_course_keys = set()
         for c_name in parsed_courses:
             key = c_name.strip().lower()
+            if key in seen_course_keys:
+                continue  # a repeated course is one course: a second link row would break the primary key
+            seen_course_keys.add(key)
             if key in course_map:
                 matched_courses.append(course_map[key])
             else:

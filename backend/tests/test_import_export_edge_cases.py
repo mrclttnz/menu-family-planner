@@ -366,11 +366,16 @@ def test_existing_courses_and_sources_are_not_reported(client, auth_headers):
     assert body["created"] == 1 and body["created_courses"] == [] and body["created_sources"] == []
 
 
-def test_a_course_created_for_a_skipped_row_is_still_reported(client, auth_headers):
-    # The course is persisted even though the dish already exists and the row is skipped, so the notice lists it.
+def test_a_skipped_row_creates_no_course_source_or_tag(client, auth_headers):
+    # S69: skip mode decides before creating anything. It used to leave the row's new course (and source, tags)
+    # behind as orphans and reported the course; the characterization of that behavior is replaced on purpose.
     _import(client, auth_headers, "title,status,courses\nPasta,OK,Primo\n")
-    body = _import(client, auth_headers, "title,status,courses\nPasta,OK,Piattino\n").json()
-    assert body["skipped"] == 1 and body["created_courses"] == ["Piattino"]
+    before = [c["name"] for c in client.get("/api/v1/taxonomies/courses", headers=auth_headers).json()]
+    tags_before = client.get("/api/v1/taxonomies/tags", headers=auth_headers).json()
+    body = _import(client, auth_headers, "title,status,courses,source_type,tags\nPasta,OK,Piattino,Libro,nuovo\n").json()
+    assert body["skipped"] == 1 and body["created_courses"] == [] and body["created_sources"] == []
+    assert [c["name"] for c in client.get("/api/v1/taxonomies/courses", headers=auth_headers).json()] == before
+    assert client.get("/api/v1/taxonomies/tags", headers=auth_headers).json() == tags_before
 
 
 def test_courses_and_sources_of_rejected_rows_are_not_reported(client, auth_headers):

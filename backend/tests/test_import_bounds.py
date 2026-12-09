@@ -498,7 +498,8 @@ def test_worker_failure_is_logged_without_content(monkeypatch, tmp_path, caplog)
     assert "status 3" in caplog.text
 
 
-def test_imports_beyond_the_concurrent_slots_are_refused_in_every_format():
+def test_imports_beyond_the_concurrent_slots_are_refused_in_every_format(monkeypatch):
+    monkeypatch.setattr(svc, "IMPORT_SLOT_WAIT_SECONDS", 0.05)
     held = 0
     try:
         while svc._IMPORT_PARSE_SLOTS.acquire(blocking=False):
@@ -532,7 +533,8 @@ def test_json_item_with_too_many_keys_is_refused():
 
 
 def test_huge_json_tag_and_course_lists_are_cut_before_conversion_and_still_refused(client, auth_headers):
-    payload = [{"title": "Lasagne", "status": "Da provare", "courses": ["Primo"] * 300_000, "tags": ["t"] * 300_000}]
+    payload = [{"title": "Lasagne", "status": "Da provare", "courses": [f"c{i}" for i in range(100_000)],
+                "tags": [f"t{i}" for i in range(100_000)]}]
     rows, errors = _parse_rows_from_bytes(json.dumps(payload).encode(), "lists.json")
     assert errors == []
     assert len(rows[0]["tags"]) == svc.MAX_TAGS_PER_DISH + 1
@@ -540,3 +542,203 @@ def test_huge_json_tag_and_course_lists_are_cut_before_conversion_and_still_refu
     body = _post(client, auth_headers, "lists.json", json.dumps(payload).encode())
     assert body["created"] == 0
     assert [e["error"] for e in body["errors"]] == [svc.TOO_MANY_COURSES_MESSAGE]
+
+
+# --- S69: upload body limit (SEC-F07), one import per household (SEC-F16/F20), release, skip mode ----------
+
+def _multipart(name: str, payload: bytes) -> tuple[bytes, str]:
+    boundary = "----s69boundary"
+    body = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="mode"\r\n\r\nskip\r\n'
+        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
+        "Content-Type: application/octet-stream\r\n\r\n"
+    ).encode() + payload + f"\r\n--{boundary}--\r\n".encode()
+    return body, f"multipart/form-data; boundary={boundary}"
+
+
+def test_oversized_upload_is_refused_from_content_length_without_reading_it(client, auth_headers, monkeypatch):
+    spooled = []
+    from starlette import formparsers
+
+    original = formparsers.MultiPartParser.parse
+
+    async def spying_parse(self):
+        spooled.append(1)
+        return await original(self)
+
+    monkeypatch.setattr(formparsers.MultiPartParser, "parse", spying_parse)
+    body, content_type = _multipart("big.csv", b"x" * (svc.MAX_FILE_SIZE + 200_000))
+    res = client.post(IMPORT, headers={**auth_headers, "Content-Type": content_type}, content=body)
+    assert res.status_code == 200
+    assert res.json()["errors"][0]["error"] == svc.FILE_TOO_LARGE_MESSAGE
+    assert spooled == [], "the multipart parser ran: the body was spooled before the size check"
+
+
+def test_oversized_chunked_upload_without_content_length_is_stopped_while_streaming(client, auth_headers):
+    body, content_type = _multipart("big.csv", b"x" * (svc.MAX_FILE_SIZE + 200_000))
+
+    def chunks():  # a generator body is sent chunked: no Content-Length for the middleware to trust
+        for i in range(0, len(body), 65536):
+            yield body[i:i + 65536]
+
+    res = client.post(IMPORT, headers={**auth_headers, "Content-Type": content_type}, content=chunks())
+    assert res.status_code == 200
+    assert res.json()["errors"][0]["error"] == svc.FILE_TOO_LARGE_MESSAGE
+
+
+def test_upload_just_under_the_limit_still_reaches_the_import(client, auth_headers):
+    csv_data = (f"{HEADER}\nLasagne,Da provare,Primo\n").encode()
+    body, content_type = _multipart("ok.csv", csv_data)
+    res = client.post(IMPORT, headers={**auth_headers, "Content-Type": content_type}, content=body)
+    assert res.status_code == 200 and res.json()["created"] == 1
+
+
+def test_a_second_import_of_the_same_household_is_refused_while_one_runs(monkeypatch):
+    monkeypatch.setattr(svc, "IMPORT_SLOT_WAIT_SECONDS", 0.05)
+    with svc._HOUSEHOLDS_IMPORTING_LOCK:
+        svc._HOUSEHOLDS_IMPORTING.add(41)
+    try:
+        result = svc.import_dishes_from_bytes(db=None, household_id=41, file_bytes=b"title\n", filename="a.csv")
+        assert [e.error for e in result.errors] == [svc.HOUSEHOLD_IMPORT_BUSY_MESSAGE]
+    finally:
+        with svc._HOUSEHOLDS_IMPORTING_LOCK:
+            svc._HOUSEHOLDS_IMPORTING.discard(41)
+
+
+def test_one_household_cannot_starve_another(client, auth_headers, monkeypatch):
+    # Household 1 is importing (it holds its registry entry and one slot): it can take no second slot, so
+    # another household's import still finds a free one.
+    monkeypatch.setattr(svc, "IMPORT_SLOT_WAIT_SECONDS", 0.05)
+    other = client.post("/api/v1/auth/register", json={"name": "Altra", "email": "altra@example.com",
+                                                      "password": "Password123!"}).json()
+    other_headers = {"Authorization": f"Bearer {other['access_token']}"}
+    me = client.get("/api/v1/auth/me", headers=auth_headers).json()["id"]
+    assert svc._IMPORT_PARSE_SLOTS.acquire(blocking=False)
+    with svc._HOUSEHOLDS_IMPORTING_LOCK:
+        svc._HOUSEHOLDS_IMPORTING.add(me)
+    try:
+        csv_data = f"{HEADER}\nLasagne,OK,Primo\n".encode()
+        refused = _post(client, auth_headers, "a.csv", csv_data)
+        assert refused["errors"][0]["error"] == svc.HOUSEHOLD_IMPORT_BUSY_MESSAGE
+        served = _post(client, other_headers, "a.csv", csv_data)
+        assert served["created"] == 1 and served["errors"] == []
+    finally:
+        with svc._HOUSEHOLDS_IMPORTING_LOCK:
+            svc._HOUSEHOLDS_IMPORTING.discard(me)
+        svc._IMPORT_PARSE_SLOTS.release()
+
+
+def test_a_free_slot_is_waited_for_briefly_instead_of_refusing_at_once(monkeypatch):
+    import threading
+
+    monkeypatch.setattr(svc, "IMPORT_SLOT_WAIT_SECONDS", 3.0)
+    held = 0
+    while svc._IMPORT_PARSE_SLOTS.acquire(blocking=False):
+        held += 1
+    threading.Timer(0.3, lambda: svc._IMPORT_PARSE_SLOTS.release()).start()
+    try:
+        rows, errors = _parse_rows_from_bytes(f"{HEADER}\nLasagne,Da provare,Primo\n".encode(), "a.csv")
+        assert errors == [] and rows[0]["title"] == "Lasagne"
+    finally:
+        for _ in range(held - 1):
+            svc._IMPORT_PARSE_SLOTS.release()
+
+
+def test_household_entry_slot_and_lock_are_released_after_an_exception(client, auth_headers, monkeypatch):
+    me = client.get("/api/v1/auth/me", headers=auth_headers).json()["id"]
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("parser crashed")
+
+    monkeypatch.setattr(svc, "_parse_xlsx_rows", boom)
+    with pytest.raises(RuntimeError):
+        svc.import_dishes_from_bytes(db=None, household_id=me, file_bytes=_base(), filename="a.xlsx")
+    assert me not in svc._HOUSEHOLDS_IMPORTING
+    assert svc._XLSX_PARSE_LOCK.acquire(blocking=False)
+    svc._XLSX_PARSE_LOCK.release()
+    held = 0
+    while svc._IMPORT_PARSE_SLOTS.acquire(blocking=False):
+        held += 1
+    for _ in range(held):
+        svc._IMPORT_PARSE_SLOTS.release()
+    assert held == svc.MAX_CONCURRENT_IMPORT_PARSES
+
+
+def test_per_dish_caps_count_distinct_courses_and_tags(client, auth_headers):
+    tags = json.dumps(["Veloce", "veloce", "VELOCE"] * 20)
+    payload = [{"title": "Ripetuto", "status": "OK", "courses": ["Primo"] * 30, "tags": json.loads(tags)}]
+    body = _post(client, auth_headers, "rep.json", json.dumps(payload).encode())
+    assert body["created"] == 1 and body["errors"] == [], body
+
+
+def test_skip_mode_budget_and_orphans_cover_sources_and_tags_too(client, auth_headers):
+    _post(client, auth_headers, "a.csv", f"{HEADER}\nPasta,OK,Primo\n".encode())
+    before = _tags(client, auth_headers)
+    content = "title,status,courses,source_type,tags\nPasta,OK,Primo,FonteNuova,tagnuovo\n"
+    body = _post(client, auth_headers, "b.csv", content.encode())
+    assert body["skipped"] == 1 and body["created_sources"] == []
+    assert _tags(client, auth_headers) == before
+    sources = [s["name"] for s in client.get("/api/v1/taxonomies/sources", headers=auth_headers).json()]
+    assert "FonteNuova" not in sources
+
+
+def test_update_mode_new_taxonomy_counts_against_the_file_budget(client, auth_headers):
+    _post(client, auth_headers, "a.csv", f"{HEADER}\nPasta,OK,Primo\n".encode())
+    names = [f"extra{i}" for i in range(svc.MAX_NEW_TAXONOMY_PER_FILE + 1)]
+    rows = "".join(f"Pasta,OK,{n}\n" for n in names)
+    res = client.post(IMPORT, headers=auth_headers, data={"mode": "update"},
+                      files={"file": ("u.csv", (HEADER + "\n" + rows).encode(), "text/csv")})
+    body = res.json()
+    assert svc.TOO_MANY_NEW_TAXONOMY_MESSAGE in [e["error"] for e in body["errors"]]
+    assert len(body["created_courses"]) <= svc.MAX_NEW_TAXONOMY_PER_FILE
+
+
+def test_a_repeated_course_in_one_row_is_one_course(client, auth_headers):
+    # Before S69 the second "Primo" queued a duplicate link row and the commit failed.
+    body = _post(client, auth_headers, "dup.csv", f'{HEADER}\nPasta,OK,"Primo, primo"\n'.encode())
+    assert body["created"] == 1 and body["errors"] == [], body
+
+
+def test_worker_also_forbids_file_writes_and_new_processes():
+    probe = (
+        "import importlib.util, resource, sys\n"
+        f"spec = importlib.util.spec_from_file_location('w', {svc.XLSX_WORKER_PATH!r})\n"
+        "w = importlib.util.module_from_spec(spec); spec.loader.exec_module(w)\n"
+        "w._set_limits(512 * 1024 * 1024, 5)\n"
+        "print(resource.getrlimit(resource.RLIMIT_FSIZE), resource.getrlimit(resource.RLIMIT_NPROC))\n"
+    )
+    import subprocess
+    import sys
+    out = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, check=True).stdout
+    assert out.strip() == "(0, 0) (0, 0)"
+
+
+def test_worker_still_reads_a_normal_file_under_every_limit():
+    rows, errors = _parse_rows_from_bytes(_base(), "ok.xlsx")
+    assert errors == [] and rows[0]["title"] == "Lasagne"
+
+
+def test_a_lone_surrogate_in_a_cell_is_replaced_not_reported_as_too_complex():
+    data = _xlsx([HEADER.split(","), ["Lasagne_xD800_", "Da provare", "Primo"]])
+    rows, errors = _parse_rows_from_bytes(data, "sur.xlsx")
+    assert errors == [] and rows[0]["title"].startswith("Lasagne")
+    rows[0]["title"].encode("utf-8")  # valid UTF-8: it can reach PostgreSQL
+
+
+def test_non_dumpable_process_hides_its_environ_from_a_peer():
+    import os
+    import subprocess
+    import sys
+
+    if os.geteuid() == 0:
+        pytest.skip("root reads every /proc file")
+    probe = (
+        "import os, sys\n"
+        f"sys.path.insert(0, {os.getcwd()!r})\n"
+        "from app.core.process_hardening import make_process_non_dumpable\n"
+        "assert make_process_non_dumpable()\n"
+        "print(os.stat('/proc/self/environ').st_uid)\n"
+    )
+    out = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, check=True,
+                         env={"PATH": os.environ.get("PATH", "")}).stdout
+    assert out.strip() == "0"

@@ -248,7 +248,7 @@ Versions in the backend venv: FastAPI 0.162.0, Starlette 1.10.0, openpyxl 3.1.5 
 | :--- | :--- | :--- | :--- | :--- |
 | SEC-F05 | HIGH | Production `SECRET_KEY` check bypassed by keys published in the repo, leading to JWT forgery for any household | `docker-compose.yml:31-33`, `backend/app/core/config.py:44-50` | OPEN |
 | SEC-F06 | HIGH | xlsx import: a 5 KB file exhausts memory and blocks the event loop (sparse-dimension bomb, no row cap, sync work in `async def`) | `backend/app/routers/dishes.py:330-365`, `backend/app/services/dishes_import_export.py:488-490` | OPEN |
-| SEC-F07 | LOW | Upload size checked only after Starlette has spooled the whole multipart body to disk | `backend/app/routers/dishes.py:344-355` | OPEN |
+| SEC-F07 | LOW | Upload size checked only after Starlette has spooled the whole multipart body to disk | `backend/app/routers/dishes.py:344-355` | FIXED (S69) |
 | SEC-F08 | LOW | `DishUpdate` has no length limits, so a PUT bypasses the S22 limits (2 MB notes accepted; >255 `source_reference` is a 500 on PostgreSQL) | `backend/app/schemas/dish.py:106-115` | FIXED (S68) |
 | SEC-F09 | LOW | LIKE wildcards in name lookups: tag `%` attaches and recolors an arbitrary existing tag; false 409s | `dishes.py:125-128`, `taxonomies.py:135,194,244,283`, `members.py:35,90` | FIXED (S68) |
 | SEC-F10 | LOW | Duplicate-title check: no Unicode normalization, Python/SQL case-folding mismatch, check-then-insert race, unhandled `IntegrityError` (500) | `dishes.py:221-230`, `405-415`; `models/dish.py:36` | FIXED (S68) |
@@ -473,7 +473,7 @@ Assessment: any authenticated household can still push one import well past the 
 
 | ID | Severity | Title | Location | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| SEC-F16 | LOW | A process-wide non-blocking xlsx lock lets one household deny xlsx import to every other household | `backend/app/services/dishes_import_export.py:57,687-692` (HEAD `31f294a`) | OPEN |
+| SEC-F16 | LOW | A process-wide non-blocking xlsx lock lets one household deny xlsx import to every other household | `backend/app/services/dishes_import_export.py:57,687-692` (HEAD `31f294a`) | FIXED (S69) |
 | SEC-F17 | INFO | The production checks match `ENVIRONMENT` exactly, and the two places do it differently | `backend/app/core/config.py:66-68`, `backend/app/main.py:62` | FIXED (S68) |
 
 #### `SEC-F16` (LOW): xlsx import lock as a cross-tenant denial of service
@@ -671,7 +671,7 @@ Carried forward to #144: SEC-F16 (one household can keep others' imports busy), 
 | SEC-F19 (LOW) | **REMEDIATED** | The 200,000-warning xlsx (529 KB) and the CPU-burning one (2.5 MB, 4,900 x 200 date cells) leave the parent at +10 MB and +0 MB. stderr is `None` (DEVNULL). It was +130 MB before. |
 | Core dump (code review, no ID) | **REMEDIATED** | The same xlsx ends with SIGXCPU (`rc=-24`) after 10.0 s. With `ulimit -c unlimited` and `core_pattern=core`, HEAD leaves no core file in `/tmp` (the child's cwd) or in the parent's cwd. Positive control on `602f7f5`: a 79 MB `core.<pid>` in the parent's cwd. |
 | SEC-F18 (MEDIUM) | **REMEDIATED** | See below. |
-| SEC-F20 (LOW, new) | OPEN | See below. |
+| SEC-F20 (LOW, new) | FIXED (S69) | See below. |
 
 **SEC-F18 evidence**
 - The 4.7 MB CSV with a 600,000-column header and the 4.4 MB one with a 560,000-column header plus a full data row are refused with "more than 64 columns". The JSON item with 350,000 keys is refused too. Exactly 64 columns still imports.
@@ -723,3 +723,19 @@ Code review APPROVE_WITH_NITS, security review PASS_WITH_WARNINGS, no CRITICAL, 
 - **SQLite `lower()` is ASCII-only**: `CAFÉ` and `Café` are two dishes on SQLite (dev), one on PostgreSQL; the pre-check and the index agree on each engine, so no 500.
 - **Invisible combining marks** (variation selector, combining grapheme joiner) and homoglyphs still make visually identical titles distinct: cosmetic, see the `normalize_title` note.
 - **Deploy note**: a production key made with `openssl rand -base64` (`+`, `/`, `=`) or a passphrase would stop the app at startup. The live key was checked (64 hex characters) and passes.
+
+
+## 13. Slice S69 Addendum (2026-12-09): import robustness (#144)
+
+Backend suite 520 passed, 32 PostgreSQL variants skipped locally, ruff and scanner clean. Mutation checks: removing the body limit, the household guard or the skip-first decision fails their tests.
+
+| Finding | Fix |
+| :--- | :--- |
+| SEC-F07 | `BodyLimitMiddleware` on `POST /api/v1/dishes/import`: over 5 MB + 64 KB of framing it answers the import's usual "file too large" result (HTTP 200, like the in-handler check) from `Content-Length` before reading, or from the running byte count when the header is missing or wrong; a spy on the multipart parser shows it never runs for an oversized declared body. FastAPI turns a body-read failure into its own 400, so once the limit is passed the app's answer is dropped and replaced. Cloudflare's own body limit stays as a second layer (not verified here). |
+| SEC-F16 / F20 | One import per household at a time (parse and database work, released in `finally`), and a 5 s bounded wait for a free global slot (and for the xlsx lock) instead of an immediate refusal. A household cannot hold more than one slot, so it cannot starve the others. Waiting holds a threadpool thread for at most 5 s. |
+| Skip-mode orphans | Skip mode now decides right after the row validations, before the budget check and before creating any course, source or tag. Behavior change: the notice no longer lists courses for skipped rows, and a skipped row can no longer exceed the new-taxonomy budget. |
+| Import nits | Per-dish caps count distinct names (repeated tags or courses are one); budget tests for sources and update mode; release-after-exception test; a repeated course inside one row used to queue a duplicate link row and break the commit (an existing bug found while testing, now one course); lone surrogate in a cell becomes `?` instead of the generic "too complex" message and the text is valid UTF-8 for PostgreSQL. |
+| Worker hardening | `RLIMIT_FSIZE` 0 and `RLIMIT_NPROC` 0: the parser needs no file writes (stdin and a pipe) and no new processes; a normal file is still read. The server calls `prctl(PR_SET_DUMPABLE, 0)` at startup: its `/proc/<pid>/environ` is then owned by root and unreadable to the same-uid child. Side effects accepted: no core dump of the server and no debugger attach without root. |
+| Compose | `cloudflared tunnel run` reads `$TUNNEL_TOKEN` (checked in its `--help`), so the versioned compose files no longer pass `--token` on the command line. The user's real `docker-compose.prod.yml` is theirs: RP-06 lists the change. |
+
+Still open for #5, with the reason: per-household quotas (they depend on how registration changes) and the memory of the rows held while writing to the database (about 13 MB per 5,000 JSON rows, 60 MB for the largest xlsx, within the 512 MB container).
