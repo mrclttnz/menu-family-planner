@@ -12,7 +12,7 @@
 - **Active Bottega Profile**: `forge`
 - **Overall Security Gate Verdict**: **`PASS_WITH_WARNINGS`** since the S67 final verification on `602f7f5` (2026-12-09, section 11.6); `BLOCK` from the 2026-12-08 refresh (section 10) until then
 - **Critical / High Blockers**: **0 open**. SEC-F05 (published `SECRET_KEY`) and SEC-F06 (xlsx import memory exhaustion) were remediated in S67 (#142, #143), as verified in section 11.6. No `CRITICAL`.
-- **S67 (section 11)**: SEC-F18 (MEDIUM, concurrent CSV/JSON import memory), SEC-F19 (LOW, unbounded worker stderr) and the worker core dump found by the final code review are fixed in `3fc4004` (section 11.7), pending the re-verification noted there. SEC-F16 (LOW) is accepted. SEC-F17 (INFO) is partly fixed.
+- **S67 (section 11)**: SEC-F18 (MEDIUM, concurrent CSV/JSON import memory), SEC-F19 (LOW, unbounded worker stderr) and the worker core dump found by the final code review are fixed in `3fc4004` and verified (sections 11.7 and 11.8). New SEC-F20 (LOW, the global parse slots let one household make every household's imports fail) is open with SEC-F16 (LOW, accepted). SEC-F17 (INFO) is partly fixed.
 - **Refresh 2026-12-08 (section 10)**: also 6 LOW (SEC-F07..F12) and 3 INFO (SEC-F13..F15), all open
 - **Medium Findings**: 0 open (SEC-F18 fixed in `3fc4004`, section 11.7; SEC-F01 and SEC-F02 remediated).
 - **Low / Informational Findings**: 0 open from the original audit (SEC-F03, SEC-F04 remediated in S25); residual LOW items in issue #35; npm advisory closed in S28 (0 vulnerabilities)
@@ -113,7 +113,7 @@ Every single resource operation is strictly scoped:
 ## 5. Security Gate Sign-Off
 
 - **Gate Status**: **`APPROVED (PASS_WITH_WARNINGS)`** since the S67 final verification on `602f7f5` (2026-12-09, section 11.6). SEC-F05 (#142) and SEC-F06 (#143) are remediated.
-  - Open, not blocking: SEC-F18 (MEDIUM), SEC-F19 (LOW), SEC-F16 (LOW, accepted), SEC-F17 (INFO), and SEC-F07..F15 (#144).
+  - Final verification of the S67 fixes on `3fc4004` (section 11.8): SEC-F18, SEC-F19 and the worker core dump are remediated. Open, not blocking: SEC-F20 (LOW, the global parse slots widen SEC-F16 to every format), SEC-F16 (LOW, accepted), SEC-F17 (INFO), and SEC-F07..F15 (#144).
   - History: `BLOCK` from the 2026-12-08 refresh (section 10) until S67; `APPROVED (PASS_WITH_WARNINGS)` before that.
 - **Condition for Production Release (Phase 7)**:
   Ensure `SECRET_KEY` is overridden in production (enforced at startup), `ENVIRONMENT=production` is set (enables HSTS), and `TRUSTED_PROXY_IPS` is set for rate limiting (see Release Prerequisites RP-01).
@@ -648,7 +648,7 @@ The probe scripts are in the session scratchpad under `s67-sec/final/scripts/` a
 
 ### 11.7 Fixes after the final verification (commit `3fc4004`)
 
-The final code review (HEAD `602f7f5`) found one must-fix and the final security verification two findings. All three are fixed in `3fc4004`; the delta is small and is re-verified by the same two reviewers (see the S67 row in `docs/PROJECT_STATE.md` for the outcome).
+The final code review (HEAD `602f7f5`) found one must-fix and the final security verification two findings. All three are fixed in `3fc4004`; the delta was re-verified by the same two reviewers: code-reviewer APPROVE_WITH_NITS, security-engineer PASS_WITH_WARNINGS (section 11.8).
 
 | Finding | Fix | Test |
 | :--- | :--- | :--- |
@@ -659,3 +659,38 @@ The final code review (HEAD `602f7f5`) found one must-fix and the final security
 Also: worker failures are logged with the exit status (a negative value is the signal) and never the file content. Behavior changes to know: a CSV with a header wider than 64 columns is refused (xlsx ignores columns past 64 silently); an xlsx row whose only data is past column 64 is skipped instead of reported as "title required".
 
 Carried forward to #144: SEC-F16 (one household can keep others' imports busy), SEC-F17 remainder (`ENVIRONMENT=prod` is not production), the skip-mode orphan courses and tags (created before a skipped row), a positive key-format rule for `SECRET_KEY`, the worker reading the parent's `/proc/<pid>/environ` (same user; matters only after code execution inside openpyxl), no `RLIMIT_NPROC`/`RLIMIT_FSIZE` on the child.
+
+### 11.8 Verification of 3fc4004
+
+`security-engineer`, 2026-12-09. Judged on **HEAD = `8e7b454`** (code commit `3fc4004`, then docs only). Probes ran on a `git archive` snapshot with throwaway SQLite databases, under `ulimit -v 3000000`; the scratchpad from 11.6 had been cleaned, so the fixtures were regenerated (scripts in `/tmp/claude-1000/s/926943906066/scratchpad/s67-sec/final2/scripts/`). `pytest`: 435 passed, 30 skipped. `ruff`: clean. `security-scan.sh . forge`: PASS.
+
+**Verdict: `PASS_WITH_WARNINGS`, unchanged.** SEC-F18 and SEC-F19 are remediated and the core-dump fix works. One new LOW (SEC-F20) is open. I did not edit sections 1, 2 and 5: section 5 (Gate Status) still lists SEC-F18 and SEC-F19 as open and should list SEC-F20 (LOW) instead.
+
+| Item | Status | Evidence |
+| :--- | :--- | :--- |
+| SEC-F19 (LOW) | **REMEDIATED** | The 200,000-warning xlsx (529 KB) and the CPU-burning one (2.5 MB, 4,900 x 200 date cells) leave the parent at +10 MB and +0 MB. stderr is `None` (DEVNULL). It was +130 MB before. |
+| Core dump (code review, no ID) | **REMEDIATED** | The same xlsx ends with SIGXCPU (`rc=-24`) after 10.0 s. With `ulimit -c unlimited` and `core_pattern=core`, HEAD leaves no core file in `/tmp` (the child's cwd) or in the parent's cwd. Positive control on `602f7f5`: a 79 MB `core.<pid>` in the parent's cwd. |
+| SEC-F18 (MEDIUM) | **REMEDIATED** | See below. |
+| SEC-F20 (LOW, new) | OPEN | See below. |
+
+**SEC-F18 evidence**
+- The 4.7 MB CSV with a 600,000-column header and the 4.4 MB one with a 560,000-column header plus a full data row are refused with "more than 64 columns". The JSON item with 350,000 keys is refused too. Exactly 64 columns still imports.
+- They still cost +58 to +59 MB each, because the CSV reader and `json.loads` run before the cap. This is bounded.
+- With two parses allowed at once, the worst measured pair is two 5.2 MB JSON files of empty dicts or lists (refused by the 5,000-row cap, but only after `json.loads`): +127 MB each, +267 MB together. Before, 8 parallel wide CSVs reached +815 MB.
+- The worst realistic combination is one maximal xlsx (child 183-190 MB, parent +63 MB for a 15 MB output) with one such JSON (+127 MB): about 380 MB, on a baseline of 105 MB (RSS of `import app.main`, measured). That is about 485 MB: under 512 MB, with a margin of only about 25 MB. Treat the claim "stays under 512 MB" as true but thin.
+- The semaphore covers only the parse. The parsed rows stay in memory during the database phase, outside the slots: 13 MB per 5,000-row JSON, about 60 MB per maximal xlsx. The Postgres pool (5 + 10) bounds how many requests are in that phase. This is INFO, tracked with the quotas in #144.
+
+##### `SEC-F20` (LOW): the global parse slots widen SEC-F16 to every format
+- **CWE**: CWE-400, CWE-410
+- **Location**: `backend/app/services/dishes_import_export.py:581-587`, `:70-73` (`_IMPORT_PARSE_SLOTS`, 2 slots, refused at once)
+- **Verified**: in one process, a victim asking for a 50-byte JSON import every 50 ms for 8 s:
+  - 1 attacker thread looping 5 MB JSON parses: 0 of 45 refused.
+  - 2 attackers: **35 of 35 refused**. 3 attackers: 33 of 34.
+  - 1 attacker looping a 2.5 MB xlsx that runs to the 10 s CPU limit, plus 1 JSON attacker: 43 of 43 refused. An xlsx holder with 3 CSV attackers: 79 of 79.
+- **Impact**: one authenticated household can make every household's CSV and JSON imports fail with "Ci sono già altre importazioni in corso", not only xlsx as in SEC-F16. The rest of the API is not affected. In practice the slot is held only while parsing, not while uploading: over a real network an attacker needs several parallel 5 MB uploads, or one xlsx holder plus a few. A request that is refused has already been uploaded and has used a database session. There is still no rate limit, by decision.
+- **Remediation** (for #144, together with SEC-F16 and the quotas): allow one parse per household, so a household cannot take both global slots, and briefly wait for a free slot instead of refusing at once; or add the import rate limit.
+
+**Other checks**
+- The `-W ignore`, `stderr=DEVNULL` and `cwd=tempfile.gettempdir()` arguments are fixed; no user value reaches `argv`, `env` or `cwd`. The new logging writes only the exit status and the output size.
+- Worst parent memory for the xlsx path is unchanged by the fix: the xlsx lock still allows one worker at a time.
+- The remaining INFO items stay in #144 as listed in 11.7.
