@@ -1,10 +1,12 @@
 import csv
 import io
 import json
+import logging
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import zipfile
 from datetime import datetime, timezone
@@ -60,14 +62,22 @@ TOO_MANY_SCANNED_ROWS_MESSAGE = (
     "elimina le righe vuote in fondo e riprova."
 )
 XLSX_TOO_LARGE_MESSAGE = "Il file Excel è troppo grande una volta decompresso."
+TOO_MANY_FIELDS_MESSAGE = f"Il file ha più di {MAX_IMPORT_COLUMNS} colonne: tieni solo quelle dei piatti."
 XLSX_TOO_COMPLEX_MESSAGE = (
     "Il file Excel è troppo complesso da leggere: salvalo di nuovo con solo i dati dei piatti, o usa CSV."
 )
-IMPORT_BUSY_MESSAGE = "Un'altra importazione da Excel è in corso: riprova tra qualche secondo."
+IMPORT_BUSY_MESSAGE = "Ci sono già altre importazioni in corso: riprova tra qualche secondo."
 
 # One xlsx parse at a time per process, so concurrent child processes cannot add up their memory. A second
 # upload is refused at once rather than queued: a queue would hold threadpool workers.
 _XLSX_PARSE_LOCK = threading.Lock()
+# SEC-F18: CSV and JSON parse in the server process, so concurrent uploads add up (one 5 MB CSV peaked at
+# +153 MB). At most two parses of any format run at once (one of them xlsx at most): with the 192 MB
+# worker the total stays under the 512 MB container. Others are refused at once, like the xlsx lock.
+MAX_CONCURRENT_IMPORT_PARSES = 2
+_IMPORT_PARSE_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_IMPORT_PARSES)
+
+logger = logging.getLogger(__name__)
 
 # Column limits of the `dishes` and taxonomy tables (PostgreSQL enforces them, SQLite does not)
 MAX_TITLE_LENGTH = 200
@@ -515,18 +525,25 @@ _WORKER_ERRORS = {
 def _run_xlsx_worker(file_bytes: bytes) -> Optional[Dict[str, Any]]:
     """Parses the xlsx in the limited child process; None if it crashed, hit a limit or timed out."""
     args = [
-        sys.executable, "-I", XLSX_WORKER_PATH,
+        sys.executable, "-I", "-W", "ignore", XLSX_WORKER_PATH,
         str(XLSX_WORKER_ADDRESS_SPACE), str(XLSX_WORKER_CPU_SECONDS), str(MAX_IMPORT_COLUMNS),
         str(MAX_IMPORT_SCANNED_ROWS), str(MAX_IMPORT_ROWS), str(XLSX_WORKER_MAX_OUTPUT),
     ]
     try:
         proc = subprocess.run(  # noqa: S603 - fixed interpreter and script, no shell, input only on stdin
-            args, input=file_bytes, capture_output=True, timeout=XLSX_WORKER_TIMEOUT_SECONDS,
+            args, input=file_bytes, stdout=subprocess.PIPE, timeout=XLSX_WORKER_TIMEOUT_SECONDS,
+            # stderr discarded (SEC-F19: openpyxl warnings per cell reached 54 MB held by the parent);
+            # cwd in the temp dir so nothing the child might write lands in the app directory.
+            stderr=subprocess.DEVNULL, cwd=tempfile.gettempdir(),
             env={"PATH": os.environ.get("PATH", "")},
         )
     except subprocess.TimeoutExpired:
+        logger.warning("xlsx import worker timed out after %s s", XLSX_WORKER_TIMEOUT_SECONDS)
         return None
     if proc.returncode != 0 or len(proc.stdout) > XLSX_WORKER_MAX_OUTPUT:
+        # The status (a negative value is the signal, e.g. -24 for the CPU limit) helps spot a limit that
+        # refuses real files; the file content is never logged.
+        logger.warning("xlsx import worker failed: status %s, %s output bytes", proc.returncode, len(proc.stdout))
         return None
     try:
         result = json.loads(proc.stdout)
@@ -564,6 +581,15 @@ def _parse_xlsx_rows(file_bytes: bytes) -> Tuple[List[Dict[str, Any]], List[str]
 
 def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[str, Any]], List[str]]:
     """Extracts rows as dictionaries with normalized English field names from xlsx, csv, or json."""
+    if not _IMPORT_PARSE_SLOTS.acquire(blocking=False):
+        return [], [IMPORT_BUSY_MESSAGE]
+    try:
+        return _parse_rows_in_slot(file_bytes, filename)
+    finally:
+        _IMPORT_PARSE_SLOTS.release()
+
+
+def _parse_rows_in_slot(file_bytes: bytes, filename: str) -> Tuple[List[Dict[str, Any]], List[str]]:
     rows: List[Dict[str, Any]] = []
     errors: List[str] = []
     fname = filename.lower()
@@ -589,16 +615,21 @@ def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[
             for item_idx, item in enumerate(raw_items, start=1):
                 if not isinstance(item, dict):
                     continue
+                if len(item) > MAX_IMPORT_COLUMNS:  # SEC-F18: same column bound as xlsx and CSV
+                    return [], [f"Elemento {item_idx}: {TOO_MANY_FIELDS_MESSAGE}"]
                 conflict = _header_conflict_error(list(item.keys()))
                 if conflict:
                     return [], [f"Elemento {item_idx}: {conflict}"]
                 row_dict: Dict[str, Any] = {}
                 for k, v in item.items():
                     norm_k = _normalize_header(str(k))
+                    # Lists are cut one past the per-dish cap before converting: the cap check still fires,
+                    # without stringifying hundreds of thousands of items first (SEC-F18).
                     if norm_k == "courses" and isinstance(v, list):
-                        row_dict["courses"] = json.dumps([str(x) for x in v], ensure_ascii=False)
+                        row_dict["courses"] = json.dumps([str(x) for x in v[: MAX_COURSES_PER_DISH + 1]],
+                                                         ensure_ascii=False)
                     elif norm_k == "tags" and isinstance(v, list):
-                        row_dict["tags"] = [str(x) for x in v]
+                        row_dict["tags"] = [str(x) for x in v[: MAX_TAGS_PER_DISH + 1]]
                     elif v is not None:
                         row_dict[norm_k] = str(v).strip()
                     else:
@@ -623,6 +654,8 @@ def _parse_rows_from_bytes(file_bytes: bytes, filename: str) -> Tuple[List[Dict[
             header_values = next(reader, None)
             if header_values is None:
                 return [], ["Il file CSV è vuoto."]
+            if len(header_values) > MAX_IMPORT_COLUMNS:  # SEC-F18: a 600k-column header peaked at +128 MB
+                return [], [TOO_MANY_FIELDS_MESSAGE]
             header_raw = [str(c or "").strip() for c in header_values]
             conflict = _header_conflict_error(header_raw)
             if conflict:

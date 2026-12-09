@@ -450,3 +450,93 @@ def test_audit_tag_explosion_json_is_refused_quickly(client, auth_headers):
     assert time.monotonic() - start < 30
     assert len(_tags(client, auth_headers)) <= svc.MAX_NEW_TAXONOMY_PER_FILE + 10
     assert body["errors"][0]["error"] == svc.TOO_MANY_TAGS_MESSAGE
+
+
+# --- final review fixes (S67): core dumps, stderr, concurrent CSV/JSON, wide CSV/JSON --------------
+
+def test_worker_disables_core_dumps_before_parsing(tmp_path):
+    # SIGXCPU (the CPU limit) dumps core by default: the worker must set RLIMIT_CORE to 0.
+    probe = (
+        "import importlib.util, resource, sys\n"
+        f"spec = importlib.util.spec_from_file_location('w', {svc.XLSX_WORKER_PATH!r})\n"
+        "w = importlib.util.module_from_spec(spec); spec.loader.exec_module(w)\n"
+        "w._set_limits(512 * 1024 * 1024, 5)\n"
+        "print(resource.getrlimit(resource.RLIMIT_CORE))\n"
+    )
+    import subprocess
+    import sys
+    out = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, check=True).stdout
+    assert out.strip() == "(0, 0)"
+
+
+def test_worker_runs_in_the_temp_dir_with_stderr_discarded(monkeypatch, tmp_path):
+    noisy = tmp_path / "noisy.py"
+    noisy.write_text(
+        "import json, os, sys\n"
+        "sys.stderr.write('w' * 50_000_000)\n"
+        "sys.stdout.write(json.dumps({'error': 'empty', 'cwd': os.getcwd()}))\n"
+    )
+    monkeypatch.setattr(svc, "XLSX_WORKER_PATH", str(noisy))
+    tracemalloc.start()
+    try:
+        seen = svc._run_xlsx_worker(_base())
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    import os
+    import tempfile
+    assert os.path.realpath(seen["cwd"]) == os.path.realpath(tempfile.gettempdir())
+    assert peak < 20 * 1024 * 1024, f"parent peak {peak / 2**20:.0f} MB: stderr was buffered"
+
+
+def test_worker_failure_is_logged_without_content(monkeypatch, tmp_path, caplog):
+    worker = tmp_path / "w.py"
+    worker.write_text("import sys\nsys.exit(3)\n")
+    monkeypatch.setattr(svc, "XLSX_WORKER_PATH", str(worker))
+    with caplog.at_level("WARNING", logger=svc.__name__):
+        assert _parse_rows_from_bytes(_base(), "x.xlsx") == ([], [XLSX_TOO_COMPLEX_MESSAGE])
+    assert "status 3" in caplog.text
+
+
+def test_imports_beyond_the_concurrent_slots_are_refused_in_every_format():
+    held = 0
+    try:
+        while svc._IMPORT_PARSE_SLOTS.acquire(blocking=False):
+            held += 1
+        assert held == svc.MAX_CONCURRENT_IMPORT_PARSES
+        csv_data = f"{HEADER}\nLasagne,Da provare,Primo\n".encode()
+        json_data = json.dumps([{"title": "Lasagne", "status": "Da provare", "courses": ["Primo"]}]).encode()
+        for name, data in (("a.csv", csv_data), ("a.json", json_data), ("a.xlsx", _base())):
+            assert _parse_rows_from_bytes(data, name) == ([], [IMPORT_BUSY_MESSAGE]), name
+    finally:
+        for _ in range(held):
+            svc._IMPORT_PARSE_SLOTS.release()
+    assert _parse_rows_from_bytes(f"{HEADER}\nLasagne,Da provare,Primo\n".encode(), "a.csv")[1] == []
+
+
+def test_csv_header_wider_than_the_column_cap_is_refused():
+    header = ",".join(f"c{i}" for i in range(svc.MAX_IMPORT_COLUMNS + 1))
+    assert _parse_rows_from_bytes(f"{header}\n".encode(), "wide.csv") == ([], [svc.TOO_MANY_FIELDS_MESSAGE])
+
+
+def test_csv_header_at_the_column_cap_is_read():
+    header = ["title", "status", "courses"] + [f"c{i}" for i in range(svc.MAX_IMPORT_COLUMNS - 3)]
+    rows, errors = _parse_rows_from_bytes((",".join(header) + "\nLasagne,Da provare,Primo\n").encode(), "ok.csv")
+    assert errors == [] and rows[0]["title"] == "Lasagne"
+
+
+def test_json_item_with_too_many_keys_is_refused():
+    item = {"title": "Lasagne", **{f"k{i}": "x" for i in range(svc.MAX_IMPORT_COLUMNS)}}
+    rows, errors = _parse_rows_from_bytes(json.dumps([item]).encode(), "wide.json")
+    assert rows == [] and errors == [f"Elemento 1: {svc.TOO_MANY_FIELDS_MESSAGE}"]
+
+
+def test_huge_json_tag_and_course_lists_are_cut_before_conversion_and_still_refused(client, auth_headers):
+    payload = [{"title": "Lasagne", "status": "Da provare", "courses": ["Primo"] * 300_000, "tags": ["t"] * 300_000}]
+    rows, errors = _parse_rows_from_bytes(json.dumps(payload).encode(), "lists.json")
+    assert errors == []
+    assert len(rows[0]["tags"]) == svc.MAX_TAGS_PER_DISH + 1
+    assert len(json.loads(rows[0]["courses"])) == svc.MAX_COURSES_PER_DISH + 1
+    body = _post(client, auth_headers, "lists.json", json.dumps(payload).encode())
+    assert body["created"] == 0
+    assert [e["error"] for e in body["errors"]] == [svc.TOO_MANY_COURSES_MESSAGE]

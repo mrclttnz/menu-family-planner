@@ -21,6 +21,9 @@ import sys
 def _set_limits(address_space: int, cpu_seconds: int) -> None:
     resource.setrlimit(resource.RLIMIT_AS, (address_space, address_space))
     resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds + 1))
+    # The CPU limit ends the process with SIGXCPU, whose default action dumps core: without this, every
+    # refused upload could leave a file of up to the address-space size on disk.
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
 
 def _cell_text(value) -> str:
