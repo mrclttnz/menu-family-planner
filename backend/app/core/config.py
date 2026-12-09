@@ -4,6 +4,32 @@ from typing import List
 from pydantic import ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# SEC-F05 (#142): keys published in the repository (config default, compose fallback, env example
+# placeholders). Anyone who has read the repository can sign tokens with them, so production refuses
+# them. tests/test_config_and_jwt.py reads every SECRET_KEY assignment in the tracked files (docs
+# included), so a new placeholder anywhere fails the suite until it is rejected here too.
+PUBLISHED_SECRET_KEYS = frozenset({
+    "menu-design-dev-secret-key-change-in-production-min-32-chars-long!",
+    "menu-design-production-secret-key-must-be-changed-in-prod-min-32-chars!",
+    "generate_a_secure_random_string_at_least_32_characters_long!",
+    "CHANGEME_GENERATE_WITH_OPENSSL_RAND_HEX_32_MIN_32_CHARS!",
+    # docs/DEPLOYMENT_DOCKER_EXTERNAL.md templates (English now, Italian in the git history)
+    "replace_with_a_random_secret_key_at_least_32_characters!",
+    "sostituisci_con_chiave_casuale_segreta_minimo_32_caratteri!",
+})
+# Words that only a placeholder contains; a generated key (openssl rand) never does.
+PLACEHOLDER_KEY_MARKERS = (
+    "change", "generate", "placeholder", "example", "replace", "random", "secret", "your-", "your_",
+    "sostituisci", "chiave", "segret", "casuale",
+)
+
+
+def is_published_secret_key(value: str) -> bool:
+    """True if `value` is a repository-published key or looks like a placeholder (SEC-F05)."""
+    stripped = value.strip()
+    lowered = stripped.lower()
+    return stripped in PUBLISHED_SECRET_KEYS or any(marker in lowered for marker in PLACEHOLDER_KEY_MARKERS)
+
 
 class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
@@ -45,8 +71,11 @@ class Settings(BaseSettings):
         if len(v) < 32:
             raise ValueError("SECRET_KEY must be at least 32 characters long for security.")
         env = str(info.data.get("ENVIRONMENT", "development")).strip().lower()
-        if env == "production" and "change-in-production" in v:
-            raise ValueError("Default development SECRET_KEY is not allowed in production.")
+        if env == "production" and is_published_secret_key(v):
+            raise ValueError(
+                "This SECRET_KEY is a default or placeholder published in the repository and is not allowed "
+                "in production. Generate one with: openssl rand -hex 32"
+            )
         return v
 
     @property

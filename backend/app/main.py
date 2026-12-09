@@ -59,7 +59,7 @@ async def add_security_headers(request: Request, call_next):
     response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;"
     # SEC-F04: HSTS only in production (browsers ignore it over plain HTTP anyway,
     # so it takes effect when served via the HTTPS tunnel).
-    if settings.ENVIRONMENT.lower() == "production":
+    if settings.ENVIRONMENT.strip().lower() == "production":
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 

@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-menu_design}
       POSTGRES_USER: ${POSTGRES_USER:-menu_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_this_postgres_password_in_production!}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
@@ -29,8 +29,8 @@ services:
       - "8000:8000"
     environment:
       - ENVIRONMENT=production
-      - SECRET_KEY=${SECRET_KEY:-menu-design-production-secret-key-must-be-changed-in-prod-min-32-chars!}
-      - DATABASE_URL=postgresql+psycopg://${POSTGRES_USER:-menu_user}:${POSTGRES_PASSWORD:-change_this_postgres_password_in_production!}@postgres:5432/${POSTGRES_DB:-menu_design}
+      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY must be set in .env (openssl rand -hex 32)}
+      - DATABASE_URL=postgresql+psycopg://${POSTGRES_USER:-menu_user}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-menu_design}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:8000}
       - TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-}
       - AUTH_RATE_LIMIT_PER_MINUTE=${AUTH_RATE_LIMIT_PER_MINUTE:-10}

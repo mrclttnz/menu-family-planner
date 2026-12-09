@@ -99,7 +99,7 @@ Full details: `docs/DEPLOYMENT_RUNBOOK.md` and `docs/DEPLOYMENT_DOCKER_EXTERNAL.
 | Variable | Purpose |
 | :--- | :--- |
 | `ENVIRONMENT` | `production` or `development` |
-| `SECRET_KEY` | JWT signing key, at least 32 characters |
+| `SECRET_KEY` | JWT signing key, at least 32 characters; required by `docker-compose.yml` (no fallback); in production a key published in the repository or containing a placeholder word is refused at startup |
 | `DATABASE_URL` | SQLAlchemy URL (`postgresql+psycopg://...` or SQLite) |
 | `CORS_ORIGINS` | Comma-separated allowed origins |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | Max login/register attempts per client IP per minute |

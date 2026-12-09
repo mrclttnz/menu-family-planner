@@ -10,10 +10,11 @@
 - **Target Repository**: `/home/marco/work/menu-design-2`
 - **Audit Date**: 2026-10-25 (refreshed 2026-11-22, S24 and S25 addenda; legacy S8–S23 refresh audit 2026-12-08, section 10)
 - **Active Bottega Profile**: `forge`
-- **Overall Security Gate Verdict**: **`BLOCK`** since the 2026-12-08 refresh (section 10); was `PASS_WITH_WARNINGS`
-- **Critical / High Blockers**: **2 open** (SEC-F05 production `SECRET_KEY` check bypassed by repository-published keys; SEC-F06 xlsx import memory exhaustion and event-loop blocking). No `CRITICAL`.
+- **Overall Security Gate Verdict**: **`PASS_WITH_WARNINGS`** since the S67 final verification on `602f7f5` (2026-12-09, section 11.6); `BLOCK` from the 2026-12-08 refresh (section 10) until then
+- **Critical / High Blockers**: **0 open**. SEC-F05 (published `SECRET_KEY`) and SEC-F06 (xlsx import memory exhaustion) were remediated in S67 (#142, #143), as verified in section 11.6. No `CRITICAL`.
+- **S67 (section 11)**: SEC-F18 (MEDIUM, concurrent CSV/JSON import memory), SEC-F19 (LOW, unbounded worker stderr) and the worker core dump found by the final code review are fixed in `3fc4004` and verified (sections 11.7 and 11.8). New SEC-F20 (LOW, the global parse slots let one household make every household's imports fail) is open with SEC-F16 (LOW, accepted). SEC-F17 (INFO) is partly fixed.
 - **Refresh 2026-12-08 (section 10)**: also 6 LOW (SEC-F07..F12) and 3 INFO (SEC-F13..F15), all open
-- **Medium Findings**: 0 open (SEC-F01, SEC-F02 remediated)
+- **Medium Findings**: 0 open (SEC-F18 fixed in `3fc4004`, section 11.7; SEC-F01 and SEC-F02 remediated).
 - **Low / Informational Findings**: 0 open from the original audit (SEC-F03, SEC-F04 remediated in S25); residual LOW items in issue #35; npm advisory closed in S28 (0 vulnerabilities)
 
 ---
@@ -23,9 +24,9 @@
 | OWASP Category | CWE Reference | Status | Detailed Verification & Evidence |
 | :--- | :--- | :--- | :--- |
 | **A01: Broken Access Control** | CWE-284, CWE-639 (IDOR) | **PASS** | **Refresh 2026-12-08 (section 10)**: all 47 `/api/v1` routes enumerated; cross-household probes on every body/query id rejected (400/404) or empty. No role model yet (any session edits every member), noted for #5. **Multi-Tenant Isolation Enforced**: All database queries across `members.py`, `dishes.py`, `taxonomies.py`, `calendar.py`, and `attendance.py` strictly enforce `household_id == current_household.id`. Cross-tenant tampering is prevented (e.g. preference setting validates both dish and member ownership). Verified by automated test suites `test_tenant_isolation_members` and `test_dish_tenant_isolation`. |
-| **A02: Cryptographic Failures** | CWE-327, CWE-798 | **FAIL** | **Refresh 2026-12-08 (section 10)**: SEC-F05 (HIGH, #142): the production check accepts the `SECRET_KEY` fallback published in `docker-compose.yml` and the `.env` example placeholders, so tokens can be forged; SEC-F11 (LOW, #144): passwords over 72 bytes give a 500. Passwords hashed using standard `bcrypt` with work factor 12 (`gensalt(rounds=12)`). JWT tokens are signed with HS256 and verified with pinned algorithms (`algorithms=[settings.ALGORITHM]`). `.env` is properly excluded in `.gitignore`. **Warning**: Fallback default secret key in `config.py` should fail-closed if `ENVIRONMENT == 'production'`. |
-| **A03: Injection** | CWE-89 (SQLi), CWE-78 (OS Command), CWE-79 (XSS) | **PASS** | **100% Parameterized ORM Queries**: Zero raw SQL concatenation or unparameterized `text()` queries. Zero system command execution (`exec`, `spawn`, `subprocess`). Client-side XSS mitigated via React JSX automatic escaping, strict `validate_url` validator blocking `javascript:` URIs, and CSP header configured. |
-| **A04: Insecure Design** | CWE-307, CWE-915 (Mass Assignment), CWE-400 | **FAIL** | **Refresh 2026-12-08 (section 10)**: SEC-F06 (HIGH, #143): a 4.8 KB xlsx exhausts memory and blocks the event loop; SEC-F07/F08/F09/F10/F12/F15 (LOW/INFO, #144): upload size checked after the write, `DishUpdate` unbounded, `ilike` wildcards, Unicode duplicates, loose color validation, `DishTagInput` without `extra="forbid"`, no per-household quotas. The statements below predate the refresh. All Pydantic input models enforce `model_config = ConfigDict(extra="forbid")` preventing mass-assignment / parameter tampering. String lengths and values are strictly bounded. Database enforces `CheckConstraint` on preferences. **Update**: auth rate limiting added in S24 (SEC-F02 remediated); residual items in issue #35. |
+| **A02: Cryptographic Failures** | CWE-327, CWE-798 | **PASS_WITH_WARNINGS** | **S67 final (section 11.6)**: SEC-F05 is remediated. In production, every `SECRET_KEY` published in a tracked file or in the history is refused (deny-list and placeholder markers), and a test scans `git ls-files`. Residual: key strength is not checked (LOW), and SEC-F17 `ENVIRONMENT=prod` (INFO). **Refresh 2026-12-08 (section 10)**: SEC-F05 (HIGH, #142): the production check accepted the `SECRET_KEY` fallback published in `docker-compose.yml` and the `.env` example placeholders, so tokens could be forged; SEC-F11 (LOW, #144): passwords over 72 bytes give a 500. Passwords hashed using standard `bcrypt` with work factor 12 (`gensalt(rounds=12)`). JWT tokens are signed with HS256 and verified with pinned algorithms (`algorithms=[settings.ALGORITHM]`). `.env` is properly excluded in `.gitignore`. (Superseded: the original warning that the fallback default secret key should fail closed in production; done in S25 and extended in S67.) |
+| **A03: Injection** | CWE-89 (SQLi), CWE-78 (OS Command), CWE-79 (XSS) | **PASS** | **100% Parameterized ORM Queries**: Zero raw SQL concatenation or unparameterized `text()` queries. One system command, fixed: since S67 the xlsx import runs `xlsx_parse_worker.py` with `subprocess.run` (`sys.executable -I`, no shell, no user-controlled argument, the file goes in on stdin, environment only `PATH`); no other `exec`, `spawn` or `subprocess`. Client-side XSS mitigated via React JSX automatic escaping, strict `validate_url` validator blocking `javascript:` URIs, and CSP header configured. |
+| **A04: Insecure Design** | CWE-307, CWE-915 (Mass Assignment), CWE-400 | **PASS_WITH_WARNINGS** | **S67 final (section 11.6)**: SEC-F06 is remediated. The xlsx is parsed in a child process limited to 192 MB of address space and 10 s of CPU, and the number of courses and tags is capped. Open: SEC-F18 (MEDIUM, concurrent CSV/JSON imports add up their memory), SEC-F19 (LOW, worker stderr), SEC-F16 (LOW, accepted). **Refresh 2026-12-08 (section 10)**: SEC-F06 (HIGH, #143): a 4.8 KB xlsx exhausted memory and blocked the event loop; SEC-F07/F08/F09/F10/F12/F15 (LOW/INFO, #144): upload size checked after the write, `DishUpdate` unbounded, `ilike` wildcards, Unicode duplicates, loose color validation, `DishTagInput` without `extra="forbid"`, no per-household quotas. The statements below predate the refresh. All Pydantic input models enforce `model_config = ConfigDict(extra="forbid")` preventing mass-assignment / parameter tampering. String lengths and values are strictly bounded. Database enforces `CheckConstraint` on preferences. **Update**: auth rate limiting added in S24 (SEC-F02 remediated); residual items in issue #35. |
 | **A05: Security Misconfiguration** | CWE-16, CWE-1004 | **PASS** | Security headers middleware injects `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Content-Security-Policy: default-src 'self'`. CORS origins are restricted to configured hosts (`settings.cors_origin_list`), with explicit method/header lists (S25). HSTS is sent in production (S25). |
 | **A06: Vulnerable Dependencies** | CWE-1104 | **PASS_WITH_WARNINGS** | **Update 2026-11-22 (S28)**: `pip-audit` clean; `npm audit` reports 0 vulnerabilities (all severities) after the vite 8 / vitest 5 / plugin-react 6 upgrade (#28); CI enforces `npm audit --audit-level=high` (no longer report-only). Original note: dependencies are modern and actively maintained (`fastapi 0.115`, `pydantic 2.9`, `bcrypt 4.2`, `pyjwt 2.9`, `sqlalchemy 2.0.35`, `react 18.3.1`). No outdated vulnerable libraries detected. |
 | **A07: Identification & Authentication Failures** | CWE-287, CWE-384 | **PASS** | Secure JWT Bearer authentication implemented with expiration timestamps (`exp`), issuance timestamps (`iat`), and subject (`sub`). Tokens returned only in response body and transmitted via standard `Authorization: Bearer <token>` header. Constant-time password verification via `bcrypt.checkpw`. |
@@ -111,7 +112,9 @@ Every single resource operation is strictly scoped:
 
 ## 5. Security Gate Sign-Off
 
-- **Gate Status**: **`BLOCK`** since the 2026-12-08 refresh (section 10): SEC-F05 (#142) and SEC-F06 (#143) must be fixed before the next release and before #5. Previously `APPROVED (PASS_WITH_WARNINGS)`.
+- **Gate Status**: **`APPROVED (PASS_WITH_WARNINGS)`** since the S67 final verification on `602f7f5` (2026-12-09, section 11.6). SEC-F05 (#142) and SEC-F06 (#143) are remediated.
+  - Final verification of the S67 fixes on `3fc4004` (section 11.8): SEC-F18, SEC-F19 and the worker core dump are remediated. Open, not blocking: SEC-F20 (LOW, the global parse slots widen SEC-F16 to every format), SEC-F16 (LOW, accepted), SEC-F17 (INFO), and SEC-F07..F15 (#144).
+  - History: `BLOCK` from the 2026-12-08 refresh (section 10) until S67; `APPROVED (PASS_WITH_WARNINGS)` before that.
 - **Condition for Production Release (Phase 7)**:
   Ensure `SECRET_KEY` is overridden in production (enforced at startup), `ENVIRONMENT=production` is set (enables HSTS), and `TRUSTED_PROXY_IPS` is set for rate limiting (see Release Prerequisites RP-01).
 
@@ -347,3 +350,347 @@ Risks to keep in mind; this is not a design.
 8. Roles: today any session can edit every member's preferences, ratings and attendance and can delete members. #5 should define per-role permissions (e.g. owner vs member vs child) and enforce them server-side on every write endpoint above, with an anti-IDOR/anti-privilege test matrix extended from S44.
 9. The rate limiter and throttles are in-memory per process. If #5 or SEC-F06 leads to more uvicorn workers, they need a shared store.
 10. Migration of existing household credentials to users (S35) must not leave the old `households.password_hash` usable as a second login path.
+
+---
+
+## 11. Slice S67 Addendum (2026-12-08): SEC-F05 and SEC-F06 remediation (#142, #143)
+
+`security-engineer`, profile `forge`, Gate 6 of slice S67. Scope: the three S67 commits on `fix/s67-secret-key-xlsx-import`:
+- `2283fd4`: published `SECRET_KEY` refused in production, compose fallbacks removed, import bounded;
+- `dc57f95`: per-part xlsx caps (total 32 MiB, non-sheet `.xml`/`.rels` 512 KiB, `xl/sharedStrings.xml` 10 MiB), an expat pre-scan of `xl/worksheets/*.xml`, `reset_dimensions`, and one xlsx parse per process;
+- `31f294a`: the pre-scan counts every element, every text node and every attribute, per row and outside rows, and refuses long runs without `>`.
+
+Status is judged on **HEAD = `31f294a`**. Line numbers refer to that commit.
+
+**Verdict: `BLOCK`**. Both HIGH findings are **PARTIAL**: on HEAD, the exploit of each still works through a path the fix does not cover. There is one new LOW (SEC-F16) and one new INFO (SEC-F17).
+
+### 11.1 Method and evidence
+
+All probes ran in the session scratchpad against `git archive` snapshots of `2283fd4`, `dc57f95` and `31f294a`. They therefore test committed code, not the working tree, which was changing during the audit. Each probe used a throwaway SQLite database and ran under `ulimit -v 3000000`. `backend/.env`, `.env.production`, `docker-compose.prod.yml` and `*.db` were not read: the snapshots have no `.env`, and every probe sets its own environment.
+
+RSS figures are `ru_maxrss` minus the baseline after the imports. Judge them against the 512 MB `mem_limit` of the production app container. The absolute peak is higher, and a running app starts from a higher baseline than a bare import. A probe that hits the 3 GB cap shows up as `MemoryError`; production would be OOM-killed long before that.
+
+| Command / probe | Result |
+| :--- | :--- |
+| `bash scripts/security-scan.sh . forge` | `PASS — Zero secrets ...`. The scanner does not flag any of the placeholder keys. |
+| `cd backend && .venv/bin/python -m pytest -q` / `ruff check .` | `412 passed, 30 skipped` / clean. Run on the working tree while it held the then-uncommitted changes that became `31f294a`. |
+| `git log --all -p -S SECRET_KEY`, plus `git grep -E 'SECRET_KEY\s*[:=]'` over every commit | 7 distinct assigned values (table 11.2) |
+| `Settings(_env_file=None)` with `ENVIRONMENT=production` and each value (copy of HEAD `config.py`) | table 11.2 |
+| In-process `TestClient` on a HEAD snapshot, with `ENVIRONMENT=production` and `SECRET_KEY` set to the `DEPLOYMENT_DOCKER_EXTERNAL.md` placeholder | Registered household 1, then signed an HS256 token `{"sub":"1","exp":...}` locally. The token got **`200` on `/api/v1/auth/me`** (id, name and email of household 1) and **`200` on `/api/v1/members`**. |
+| 13 crafted xlsx files against `_parse_rows_from_bytes` on `2283fd4`. 13 more built to pass the `dc57f95` part checks, run on `dc57f95` and on `31f294a`. A zip with a lying declared size. | table 11.3 |
+| JSON and CSV through the full `import_dishes_from_bytes` (HEAD snapshot, scratch SQLite) | table 11.3 |
+| Event loop during a threadpool parse: an `asyncio` timer ticking every 10 ms while `run_in_threadpool(_parse_rows_from_bytes, ...)` runs | Worst loop lag was 154 ms on a legal 31 MB sheet (11 s parse) and 353 ms on a 419 MB bomb. Before S67, the loop was blocked for the whole parse (13.4 s, section 10). |
+| Two concurrent xlsx parses | The second gets `IMPORT_BUSY_MESSAGE` at once. The first held the lock for 12.1 s with a 71 KB file (SEC-F16). |
+
+### 11.2 SEC-F05: **PARTIAL** (HIGH, still open)
+
+What is fixed:
+- `docker-compose.yml` has no `:-` fallback left for `SECRET_KEY` or `POSTGRES_PASSWORD`; both use `:?`.
+- `config.py:11-25` rejects the four listed keys, and any key containing `change`, `generate`, `placeholder`, `example`, `your-secret` or `your_secret`.
+- The check ignores case and surrounding whitespace, and it also catches the quoted form `"generate_..."`.
+
+Every `SECRET_KEY` value assigned in a versioned file, in any commit, checked with `ENVIRONMENT=production` at HEAD:
+
+| Value | Where | HEAD |
+| :--- | :--- | :--- |
+| `menu-design-dev-secret-key-change-in-production-min-32-chars-long!` | `config.py` default | rejected |
+| `menu-design-production-secret-key-must-be-changed-in-prod-min-32-chars!` (also upper-case) | old `docker-compose.yml` fallback (history) | rejected |
+| `generate_a_secure_random_string_at_least_32_characters_long!` (also with tabs/spaces/quotes) | `.env.example:12` | rejected |
+| `CHANGEME_GENERATE_WITH_OPENSSL_RAND_HEX_32_MIN_32_CHARS!` | `.env.production.example:30` | rejected |
+| **`replace_with_a_random_secret_key_at_least_32_characters!`** | **`docs/DEPLOYMENT_DOCKER_EXTERNAL.md:137`**, the current `.env.production` template of the QNAP production runbook | **ACCEPTED** |
+| **`sostituisci_con_chiave_casuale_segreta_minimo_32_caratteri!`** | same doc before `594c9f3` (history) | **ACCEPTED** |
+| `<key_generated_with_openssl>` / `<chiave_generata_con_openssl>` | `DEPLOYMENT_RUNBOOK.md:38` / history | rejected (< 32 characters) |
+
+- **Why it is still exploitable**: the accepted value sits in the runbook of the deployment that is exposed to the internet (QNAP, Cloudflare tunnel, `docker-compose.prod.yml(.example)`). That compose file uses `${SECRET_KEY:?...}`, which only rejects an empty value. An operator who copies the template unchanged starts production with a public key, and the forged token above gets `200`. This is the original SEC-F05 scenario, unchanged.
+- **Why the regression test missed it**: `_published_keys_in_repo` (`backend/tests/test_config_and_jwt.py:85`) scans four named files and no docs. `PLACEHOLDER_KEY_MARKERS` (`config.py:18`) has no `replace` and no `sostituisci`. The commit message says "every SECRET_KEY written in a versioned file" is refused; that is not true.
+- **Also accepted, low practical risk**: the test fixtures `"3f" * 32` and `"a-real-random-secret-" + "z" * 20` (`test_config_and_jwt.py`) are published and valid in production.
+- **Remediation**:
+  1. Add both strings to `PUBLISHED_SECRET_KEYS`, and add `replace` and `sostituisci` to the markers.
+  2. In the template line `DEPLOYMENT_DOCKER_EXTERNAL.md:137`, use a value that cannot start the app (empty, or `<...>` under 32 characters, as `DEPLOYMENT_RUNBOOK.md:38` does).
+  3. Make the test scan every tracked file (`git ls-files`, `SECRET_KEY\s*[:=]`, `docs/` included) instead of four named files.
+  4. Preferred, because it does not depend on a word list: in production, require a key that looks generated. For example: at least 32 characters, all `[0-9a-fA-F]` or base64url, and no long run of letters. Every prose placeholder then fails closed.
+  5. `RP-05` stays open. The operator must confirm the live key is none of these values, including `replace_with_...`.
+- **Related, not blocking**: `POSTGRES_PASSWORD=a_strong_database_password_on_qnap!` (`DEPLOYMENT_DOCKER_EXTERNAL.md:145`) is also a placeholder that works if copied. Port 5432 stays published to the LAN by decision.
+
+### 11.3 SEC-F06: **PARTIAL** (HIGH, still open)
+
+What is fixed and verified:
+- **Sparse-dimension bomb** (`XFD20000`, the section 10 regression): 0.0 s, no growth; it used 2.7 GB before.
+- **Row at 1,048,576**: rejected by the 100,000 scanned-row cap in 0.2 s.
+- **Event loop**: no longer blocked.
+- **Lying declared size**: central-directory and local-header sizes set to 2,000 bytes for a 31 MB part. The import fails with `Bad CRC-32` in 0.0 s, so the declared size is binding.
+- **Parts at their standard names** are capped:
+  - `styles.xml`, `workbook.xml` and the other non-sheet parts at 512 KiB;
+  - `sharedStrings.xml` at 10 MiB.
+- **Sheets under `xl/worksheets/*.xml`** are pre-scanned, so these all fail fast: wide rows, non-cell children, inline rich-text runs, and mergeCells, hyperlinks and conditional formatting after `sheetData`. The pre-scan in `31f294a` closed H2, H3 and H8.
+- **Concurrency**: the lock prevents two xlsx parses in the same process.
+- **JSON and CSV**: capped at 5,000 rows.
+
+Still exploitable on HEAD. Every xlsx below is at most 112 KB on the wire, at most 32 MiB declared, and has 10 entries or fewer:
+
+| Probe | `2283fd4` | `dc57f95` | **`31f294a` (HEAD)** |
+| :--- | :--- | :--- | :--- |
+| styles.xml with 48 MB of `<xf/>` / `<font/>` (78 KB file) | 47 / 64 s, > 2.8 GB (`MemoryError`) | closed (512 KiB cap) | closed |
+| one row of 3.1M `<c><v>1</v></c>` / 12.6M `<c/>` | 1.5 GB / > 2.8 GB | closed (pre-scan) | closed |
+| 48 MB sharedStrings at the standard name | 272 MB | capped at 10 MiB (see H4b) | capped (see H4b) |
+| 48 MB definedNames in `xl/workbook.xml` | 797 MB | closed (512 KiB cap) | closed; open if renamed (H5) |
+| **H1** sheet with a ~2M-cell row stored as `xl/worksheets/sheet1.bin`, `xl/data/sheet1` or `xl/worksheets/sheet1.XML`; workbook rels and content types point to it | n/a | 933 MB, 9 s | **933 MB (peak 1.0 GB), 9 s, parsed** |
+| **H2** standard sheet, one `<row>` with 7.8M `<x/>` children (35 KB file) | n/a | 2.41 GB, 21 s | closed |
+| **H3** standard sheet, 30 MB of `<mergeCell>` / `<hyperlink>` / `<conditionalFormatting>` after `sheetData` | 1.18 GB (mergeCells, 48 MB) | 736 / 864 / 419 MB | closed |
+| **H8** one inline cell with 2M rich-text runs (30 MB) | 1.53 GB (48 MB) | closed (64 K cell text) | closed |
+| **H4** shared strings at `xl/strings.bin`, declared by a `[Content_Types].xml` override, 30 MB | n/a | 171 MB, 14 s | **171 MB, 13 s, parsed** |
+| **H4b** `xl/sharedStrings.xml` just under 10 MiB of `<si/>` | n/a | 193 MB | **193 MB** (within the cap, but about 19x, not the documented "~8x") |
+| **H5** `workbook.xml` renamed to `xl/wb.bin` (root rels and content types updated), 30 MB of `<definedName>` | n/a | 498 MB | **498 MB (peak 567 MB), 7 s, parsed** |
+| **JSON tag explosion**: one dish, 450,000 distinct tags, 4.8 MB | | | **2.11 GB (peak 2.2 GB), 164 s**; 450,000 `Tag` rows committed. 100,000 tags: 478 MB, 36 s. 20,000 courses: 97 MB, 5.5 s |
+| **CSV tag explosion**: 322 rows of 2,000 distinct tags each (644,000 tags), 5.0 MB | | | **1.56 GB (peak 1.65 GB), 218 s**; 322 dishes and 644,000 tags committed |
+| CSV header with 600,000 columns / 2,000,000 empty columns (4.7 / 4.0 MB) | | | 132 / 61 MB, < 1 s: bounded |
+
+Root causes on HEAD:
+- **Part resolution by name, H1/H4/H5** (`dishes_import_export.py:576-584`). The pre-scan and the size caps key on entry names: `startswith("xl/worksheets/")`, lower-case `.xml`, exact `xl/sharedStrings.xml`, and `.xml`/`.rels` endings. openpyxl does not resolve parts by those names:
+  - it opens worksheets wherever the workbook rels point;
+  - it finds shared strings and the workbook through `[Content_Types].xml` and `_rels/.rels`.
+
+  A part with any other name or extension skips every check except the 32 MiB total.
+- **Tag and course explosion** (`:921`, `:986`). There is no cap on the tags or courses per row or per file, and each new entity is a separate `flush()`. JSON and CSV imports do not take the xlsx lock, so concurrent ones add up their memory. They also hold one write transaction for minutes. The original SEC-F06 location already listed this ("no cap on ... the courses, sources and tags created per import"). It stays under SEC-F06 because a single request exhausts memory; the per-household quotas in SEC-F15/#144 are a separate control.
+
+Assessment: any authenticated household can still push one import well past the 512 MB production limit, and registration is open. Two ways:
+- a 66 KB xlsx (H1);
+- a 4.8 MB JSON or a 5 MB CSV.
+
+**Remediation**:
+1. Resolve parts as openpyxl does, or refuse anything non-canonical.
+   - Resolve option:
+     - Read `[Content_Types].xml`, `_rels/.rels` and the workbook rels first, each under a small cap.
+     - Pre-scan every part that a worksheet relationship targets, whatever its name or case.
+     - Apply the shared-strings cap to the part with the sharedStrings content type.
+     - Cap every other part, whatever its extension.
+   - Simpler option: refuse any zip whose content-type overrides or relationships point outside an allow-list of canonical lower-case names (`xl/workbook.xml`, `xl/worksheets/sheetN.xml`, `xl/sharedStrings.xml`, `xl/styles.xml`, ...). Also refuse any entry with an unexpected name.
+2. Cap tags and courses, per row (e.g. 20 each) and as distinct new entities per file (e.g. 500). Replace the per-entity `flush()` with batched inserts.
+3. Add regression tests for H1, H4, H5 and both tag explosions, asserting an RSS bound and not only an error message.
+4. Optional: lower the shared-strings cap (H4b is about 19x), and install `defusedxml` (section 10).
+
+### 11.4 New findings
+
+| ID | Severity | Title | Location | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| SEC-F16 | LOW | A process-wide non-blocking xlsx lock lets one household deny xlsx import to every other household | `backend/app/services/dishes_import_export.py:57,687-692` (HEAD `31f294a`) | OPEN |
+| SEC-F17 | INFO | The production checks match `ENVIRONMENT` exactly, and the two places do it differently | `backend/app/core/config.py:66-68`, `backend/app/main.py:62` | OPEN |
+
+#### `SEC-F16` (LOW): xlsx import lock as a cross-tenant denial of service
+- **CWE**: CWE-400, CWE-410 (Insufficient Resource Pool)
+- **Verified**: a 71 KB xlsx that passes every check (a 31 MB sheet of 1,024-cell rows) held `_XLSX_PARSE_LOCK` for 12.1 s; on HEAD the same file takes 13.2 s to parse. During that window, another household's valid two-row xlsx got "Un'altra importazione da Excel è in corso...", and it succeeded once the lock was free.
+- **Impact**: uploading in a loop keeps xlsx import unavailable for every household, at a cost of one 71 KB request every ~12 s. There is no import rate limit, by decision. CSV and JSON imports and the rest of the API are not affected.
+- **Remediation**: shorten the worst-case parse with a smaller total sheet budget (e.g. 8 MB; 5,000 dishes need far less). Alternatively, key the lock per household and add a small global semaphore. Pair either with the import rate limit or the quotas of #144 if abuse is seen. Accepting the risk while registration is effectively family-only is reasonable; record the decision.
+
+#### `SEC-F17` (INFO): `ENVIRONMENT` matching
+- `config.py` compares `ENVIRONMENT.strip().lower() == "production"`, while `main.py:62` (HSTS) uses `.lower()` without `strip`. Any other value silently disables both the published-key check and HSTS: `prod` in both places, and `Production ` with a trailing space in `main.py`. Both compose files hard-code `ENVIRONMENT=production`, so this is not exploitable as shipped.
+- **Remediation**: one shared `is_production` property, or a `Literal["development", "test", "production"]` type so that a typo fails at startup.
+
+### 11.5 Gate status
+
+Sections 1, 2 (A02, A04) and 5 stay `BLOCK`, because SEC-F05 and SEC-F06 are HIGH and only partially remediated. Re-run this gate after the remediations in 11.2 and 11.3.
+
+The probe generators and runners are in the session scratchpad and are not versioned: `gen.py`, `gen2.py`, `gen3.py`, `run_parse.py`, `run_import.py`, `gil_probe.py`, `lock_probe.py`, `lying.py`, `forge.py`. Rebuild the H1/H4/H5 and tag-explosion fixtures as regression tests.
+
+### 11.6 Final verification on 602f7f5
+
+`security-engineer`, Gate 6 final run of slice S67, 2026-12-09. Judged on **HEAD = `602f7f5`**, which includes `8e1ff4c` (SEC-F05 residual, SEC-F17 `strip`) and `602f7f5` (xlsx parsed in a limited child process, taxonomy caps). Line numbers below refer to `602f7f5`.
+
+**Verdict: `PASS_WITH_WARNINGS`**.
+- SEC-F05 and SEC-F06 are **remediated**, so no `CRITICAL` or `HIGH` finding is open.
+- One new MEDIUM (SEC-F18) and one new LOW (SEC-F19) are open. Neither blocks the gate.
+- SEC-F16 (LOW) is accepted. SEC-F17 (INFO) is partly fixed.
+
+#### 11.6.1 Method and evidence
+
+All probes ran against a `git archive 602f7f5` snapshot in the session scratchpad. Each probe used a throwaway SQLite database. Parsing probes ran under `ulimit -v 3000000`. `.env`, `.env.production`, `docker-compose.prod.yml` and `*.db` were not read. The xlsx is now parsed in a child process, so memory is reported in two parts: the parent's `ru_maxrss` delta, and the child's peak from `RUSAGE_CHILDREN`.
+
+| Command / probe | Result |
+| :--- | :--- |
+| `cd backend && .venv/bin/python -m pytest -q` / `ruff check .` | `427 passed, 30 skipped` / clean |
+| `bash scripts/security-scan.sh . forge` | `PASS` |
+| Every xlsx probe from 11.3 (H1/H1b/H1c, H2, H3/b/c, H4, H4b, H5, H6, H7, H8, plus the 13 files from the first round) through `_parse_rows_from_bytes` | Every crafted file ends with one generic message. Parent delta 0 MB. Child peak 161-184 MB, below the 192 MB `RLIMIT_AS`. H4 is the slowest: the 10 s `RLIMIT_CPU` kills it after 10.0 s of CPU. The files that exceed the declared-size or entry-count limits are refused before the child starts. The legal 31 MB sheet (H6) still parses: 2,114 rows in 8.0 s, child peak 68 MB. |
+| JSON/CSV tag and course explosions from 11.3, through the full `import_dishes_from_bytes` | 450,000 tags (4.8 MB JSON): refused by the per-dish cap in 0.1 s (it took 2.11 GB and 164 s before). 644,000 tags over 322 CSV rows: every row refused, 0 tags created. 20,000 courses: refused. |
+| New taxonomy probes (`final/scripts/gen_tax.py`, `gen_upd.py`) | Table 11.6.3 |
+| Worker boundary, with fake worker scripts driven through HEAD's `_run_xlsx_worker` (`final/scripts/boundary.py`) | Table 11.6.3 |
+| Warnings from the real worker (`final/scripts/gen_warn.py`) | SEC-F19 |
+| Concurrent CSV/JSON parses in threads, as the threadpool runs them (`final/scripts/conc.py`) | SEC-F18 |
+| Every `SECRET_KEY` assignment at HEAD and in history: `git log -p -S SECRET_KEY --all`, plus `git grep -i 'secret_key\s*[:=]'` over all 261 commits, checked with `Settings(_env_file=None, ENVIRONMENT=production)` | Table 11.6.2 |
+
+#### 11.6.2 SEC-F05: **REMEDIATED** (HIGH, closed)
+
+Each value below was checked with `ENVIRONMENT=production` on HEAD.
+
+| Value | Where | HEAD |
+| :--- | :--- | :--- |
+| `menu-design-dev-secret-key-change-in-production-min-32-chars-long!` | `config.py:36` default | rejected |
+| `menu-design-production-secret-key-must-be-changed-in-prod-min-32-chars!`, also in upper case | old compose fallback (history) | rejected |
+| `generate_a_secure_random_string_at_least_32_characters_long!`, also quoted or padded | `.env.example:12` | rejected |
+| `CHANGEME_GENERATE_WITH_OPENSSL_RAND_HEX_32_MIN_32_CHARS!` | `.env.production.example:30` | rejected |
+| `replace_with_a_random_secret_key_at_least_32_characters!`, also in upper case | `DEPLOYMENT_DOCKER_EXTERNAL.md` (history) | rejected (deny-list and marker) |
+| `sostituisci_con_chiave_casuale_segreta_minimo_32_caratteri!` | same doc (history) | rejected |
+| `<key_generated_with_openssl>` | `DEPLOYMENT_DOCKER_EXTERNAL.md:137`, `DEPLOYMENT_RUNBOOK.md:38` | rejected (< 32 characters) |
+| `"a-real-random-secret-" + "z" * 20` | test fixture | rejected (`secret` marker) |
+| `"3f" * 32`, `"x" * 32`, `"must-not-reach-the-worker-" + "k" * 10` | test fixtures (`test_config_and_jwt.py:136`, `test_import_bounds.py:302`) | **accepted** |
+| `todo-set-a-real-key-before-going-live-1234`, `your key here please make it 32 characters` | not in the repository; keys an operator might invent | accepted |
+
+- The case-insensitive grep over all commits found no assignment beyond the ones listed.
+- `_published_keys_in_repo` (`test_config_and_jwt.py:88-103`) now scans every tracked file outside `backend/tests/`. The four historical values are pinned in `HISTORICAL_PUBLISHED_KEYS`.
+- The compose files use `:?` and have no fallback. The documentation templates can no longer start the app.
+- **Is the deny-list enough to close SEC-F05 as HIGH? Yes.** SEC-F05 was about keys that anyone who reads the repository can use to forge tokens. Every value that an operator-facing file publishes or has published is refused: config default, compose fallback, env examples, both deploy docs, history. The test fails the suite if a new placeholder of the `SECRET_KEY=` form appears in a tracked file.
+- **Residual risk (LOW, not blocking)**:
+  - **Test fixtures are published and accepted.** No deploy document points at them, so using one would be a deliberate operator mistake.
+  - **Operator-invented weak keys are accepted.** This is a key-strength policy, not a published-key issue.
+  - **The scan has small gaps.** It skips `backend/tests/`, and it does not match the YAML form `SECRET_KEY: value`; no such assignment exists today.
+- **About the proposed positive rule (hex/base64url only)**:
+  - It would refuse every prose placeholder, including invented ones. Adopt it as defence in depth.
+  - On its own it still accepts `"3f" * 32` and `0123456789abcdef0123456789abcdef`. Pair it with a minimum number of distinct characters, for example 16 for hex, or a minimum decoded length of 32 bytes.
+- `RP-05` stays open: the operator must confirm that the live key is a generated one.
+
+#### 11.6.3 SEC-F06: **REMEDIATED** (HIGH, closed)
+
+**Worker boundary** (`dishes_import_export.py:515-535`, `xlsx_parse_worker.py:21-23,69-80`):
+
+| Vector | Result |
+| :--- | :--- |
+| Memory in the child | `RLIMIT_AS` of 192 MB applies before openpyxl is imported. A thread inside the child gets `MemoryError` on a 300 MB allocation, and so does a forked grandchild, which inherits the limit. |
+| CPU without a limit | `RLIMIT_CPU` is 10 s soft and 11 s hard. A worker that sleeps without using CPU is killed by the 20 s wall timeout. `subprocess.run` kills it and the parent returns the generic message after 20.0 s. The real worker reads stdin to the end and never waits on anything else, so in practice the lock is held for at most about 10 s. Measured: 10.0 s with H4 and with the warnings flood. |
+| Event loop during a worker parse | Worst lag 5 ms, against 154-353 ms in 11.1. |
+| Pipe deadlock | None. `subprocess.run` uses `communicate`. The 5 MB stdin is fully written, and stdout and stderr are drained at the same time. |
+| Argument or path injection | None. `argv` holds integer constants, the script path comes from `__file__`, there is no shell, and file bytes go to stdin only. `-I` keeps the script directory and `PYTHON*` variables out of the child. |
+| Environment | The child gets only `PATH`, plus `LC_CTYPE` set by Python, and only fds 0-2 (`close_fds`). The child runs as the same uid, though, and can read `/proc/<parent>/environ`. Verified with `SECRET_KEY` exported before start: the read returns it. In production that initial environment holds `SECRET_KEY` and `DATABASE_URL`, which includes the Postgres password. This needs code execution inside openpyxl, which no probe obtained (INFO). |
+| Parent memory from child output | Child stdout is capped at 16 MB before the write. A valid xlsx producing 15.4 MB of JSON (5,000 rows x 64 columns) costs the parent 63 MB and the child 91 MB, in 4.0 s. Child stderr is **not** capped: SEC-F19. |
+
+**Taxonomy caps** (`dishes_import_export.py:830-880`): 20 courses and 20 tags per dish (`MAX_COURSES_PER_DISH`, `MAX_TAGS_PER_DISH`), 500 new courses, sources and tags per file (`MAX_NEW_TAXONOMY_PER_FILE`).
+
+| Probe | Result |
+| :--- | :--- |
+| 5,000 JSON rows, each with 20 new courses, 20 new tags and a new source (2.7 MB). Same in CSV. | 12 dishes and 492 new entities (240 tags, 240 courses, 12 sources); 4,988 rows refused. Parent delta 21 MB, 0.4 s. |
+| The same in `mode=update`, with 25 titles each repeated 200 times | 12 updated, 492 new entities, 4,988 rows refused |
+| `mode=skip`, every title already exists, each row with new taxonomy | 23 skipped, 0 dishes. **460 tags and 23 courses are still created for rows that are then skipped**, because the creation at `:882-949` runs before the skip at `:954-957`. The 500 cap bounds this. It is a functional issue (orphan tags), LOW, for #144. |
+| 5,000 rows reusing 20 tags and 20 courses (200,000 link rows, 5.2 MB), in `skip` and in `update` with duplicate titles | 10.2 s / 11.8 s, parent delta 30 / 11 MB. Bounded. It holds one write transaction for about 12 s. |
+| One row with 800,000 courses or tags in a JSON list (4.8 MB) | Refused by the per-dish cap. Parent delta 64 / 54 MB, because the whole list is parsed before the count. |
+| One CSV field with 1.6M comma-separated courses or tags | Refused by `csv` `field_size_limit` (128 KiB) |
+| Case, quote and formula variants of one tag (`A`, `a`, `=a`, `'=a`, ` a `, `A,`), plus 60-character formula tags repeated over 3 rows | 4 distinct tags created. Each long formula tag is created once and matched on the following rows. Creation never exceeds the pre-count: the count and the creation use the same lookups, and the creation only adds entries to them. |
+
+Every single-request vector of 11.3 is now bounded by the child limits or by the taxonomy caps. The worst single request measured is a CSV with a 560,000-column header and a full data row: 153 MB in the parent. That is under the 512 MB container limit. What remains is concurrency (SEC-F18) and the stderr buffer (SEC-F19).
+
+#### 11.6.4 SEC-F16: **ACCEPTED** (LOW, open in #144)
+
+The lock is now held for at most the CPU limit in practice: 10.0 s measured, 20 s in theory for a child stuck without using CPU. Before, it was 12-13 s. During that window another household's valid xlsx gets `IMPORT_BUSY_MESSAGE`, and the same file succeeds once the lock is free. The risk was accepted with the quotas in #144, and there is no import rate limit, by decision.
+
+#### 11.6.5 SEC-F17: **PARTIAL** (INFO, open)
+
+- `main.py:62` now strips, so `" Production "` enables HSTS and the key check in both places.
+- `ENVIRONMENT=prod` is still silently treated as non-production. With `prod`, `replace_with_a_random_secret_key_at_least_32_characters!` is accepted and HSTS is off.
+- Both compose files hard-code `production`. The fix in 11.4 (`Literal` type, or one shared `is_production`) still applies.
+
+#### 11.6.6 New findings
+
+| ID | Severity | Title | Location | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| SEC-F18 | MEDIUM | Concurrent CSV/JSON imports add up their memory: a few parallel uploads exceed the container limit | `backend/app/services/dishes_import_export.py:571-609,619-646` | OPEN |
+| SEC-F19 | LOW | The parent buffers the xlsx worker's stderr without limit | `backend/app/services/dishes_import_export.py:523-526` | OPEN |
+
+##### `SEC-F18` (MEDIUM): concurrent CSV/JSON import memory
+
+- **CWE**: CWE-400, CWE-770
+- **Verified**: `_parse_rows_from_bytes` run in parallel threads, each with its own copy of the body, as the threadpool does:
+
+  | File | 1 parse | 3 parallel | 4 parallel | 8 parallel |
+  | :--- | :--- | :--- | :--- | :--- |
+  | 4.7 MB CSV with a 600,000-column header | +128 MB | +328 MB | +519 MB | +815 MB |
+  | 5.1 MB JSON item with 350,000 unknown keys | +76 MB | | +266 MB | +494 MB |
+
+- **Impact**:
+  - Four parallel requests from one self-registered account push the 512 MB app container past its limit by themselves. Three are enough if the running app's baseline is above about 185 MB; that baseline was not measured. The container is then OOM-killed and restarted, and every household is down meanwhile. The attack can be repeated.
+  - Only xlsx takes `_XLSX_PARSE_LOCK` (`:611-617`). There is no import rate limit.
+  - No single request exceeds the limit: the worst is 153 MB. By the line drawn in 11.3, this is not SEC-F06, so it does not block. The "no rate limit" decision did not weigh this amplification (about 27x the upload size).
+- **Root cause**:
+  - CSV has no column cap: `col_map` and `header_raw` are built over every header cell (`:626-630`).
+  - JSON has no cap on keys per item (`:592-605`).
+  - The `courses` and `tags` lists are parsed in full before the per-dish count (`:598-601`, `:808`).
+- **Remediation**, cheap and with no user-visible change:
+  1. Apply `MAX_IMPORT_COLUMNS` to the CSV header and rows, and to the keys of each JSON item. Refuse the file over the cap.
+  2. Cap the JSON `courses` and `tags` lists, and the CSV fields, at the per-dish cap plus one before converting them.
+  3. Replace the xlsx-only lock with a small process-wide semaphore that covers every import format, for example 2. Over the limit, answer "busy".
+
+##### `SEC-F19` (LOW): unbounded worker stderr
+
+- **CWE**: CWE-400
+- **Verified**:
+  - An xlsx of 2,000 rows x 100 cells with a date style and distinct out-of-range serials (529 KB on the wire, 5.9 MB declared) makes openpyxl emit one `UserWarning` per cell. Each warning has a different text, so the default warning filter prints every one.
+  - The real worker wrote 53.7 MB to stderr within its CPU limit. `capture_output=True` held all of it, and the parent's RSS grew by 130 MB, outside `RLIMIT_AS`.
+  - A fake worker writing 300 MB of stderr grew the parent by 601 MB. The real worker cannot reach that today: the CPU limit killed it (SIGXCPU) at about 51 MB of stderr.
+- **Impact**: about 130 MB in the parent per xlsx request. The lock keeps it to one at a time, but it adds to SEC-F18 and to the child's 190 MB.
+- **Remediation**:
+  - Pass `stderr=subprocess.DEVNULL`, or a bounded pipe, and add `-W ignore` to the worker command line.
+  - Optionally read stdout with a reader that stops at `XLSX_WORKER_MAX_OUTPUT` instead of `capture_output`.
+
+**Other notes, INFO, not new IDs**:
+- Child environment: the worker can read the parent's initial environment through `/proc/<ppid>/environ`, and has no `RLIMIT_NPROC` or `RLIMIT_FSIZE`. This matters only with code execution in the parser. Hardening options: a different uid, or setting these limits.
+- Section 2 row A03 still says "Zero system command execution (`exec`, `spawn`, `subprocess`)". Since `602f7f5` the app runs `subprocess.run` with a fixed argv and no shell, as reviewed above. That row needs updating; it was outside the scope of this edit.
+
+#### 11.6.7 Gate status
+
+- No `CRITICAL` or `HIGH` finding is open.
+- Sections 1, 2 (A02, A04) and 5 are updated to `PASS_WITH_WARNINGS`.
+- Open, not blocking:
+  - SEC-F18 (MEDIUM);
+  - SEC-F19 (LOW);
+  - SEC-F16 (LOW, accepted);
+  - SEC-F17 (INFO);
+  - the residual SEC-F05 key-strength note;
+  - the skip-mode orphan taxonomy;
+  - SEC-F07..F15 (#144).
+
+The probe scripts are in the session scratchpad under `s67-sec/final/scripts/` and are not versioned. SEC-F18 and SEC-F19 should get regression tests that assert a bound on the parent's RSS.
+
+### 11.7 Fixes after the final verification (commit `3fc4004`)
+
+The final code review (HEAD `602f7f5`) found one must-fix and the final security verification two findings. All three are fixed in `3fc4004`; the delta was re-verified by the same two reviewers: code-reviewer APPROVE_WITH_NITS, security-engineer PASS_WITH_WARNINGS (section 11.8).
+
+| Finding | Fix | Test |
+| :--- | :--- | :--- |
+| Worker core dump (code review, no ID): the CPU limit ends the child with SIGXCPU, whose default action dumps core; a 125 KB xlsx reached it and left a 22 MB file in the app directory with `ulimit -c unlimited` | `RLIMIT_CORE` set to 0 in the worker before anything else; the child's working directory is the temp dir | `test_worker_disables_core_dumps_before_parsing`, `test_worker_runs_in_the_temp_dir_with_stderr_discarded` |
+| SEC-F19 (LOW): the parent buffered all of the worker's stderr (openpyxl warns per cell, 54 MB held by the parent) | stderr goes to `DEVNULL`, worker started with `-W ignore` | the same stderr test (50 MB written, parent `tracemalloc` peak under 20 MB) |
+| SEC-F18 (MEDIUM): CSV and JSON parse in the server process and concurrent uploads add up (+153 MB each for one 5 MB CSV) | at most two parses of any format at once (one xlsx at most), others refused with a retry message; CSV header and JSON item capped at 64 columns; JSON `courses` and `tags` lists cut one past the per-dish cap before conversion | `test_imports_beyond_the_concurrent_slots_are_refused_in_every_format`, `test_csv_header_wider_than_the_column_cap_is_refused`, `test_json_item_with_too_many_keys_is_refused`, `test_huge_json_tag_and_course_lists_are_cut_before_conversion_and_still_refused` |
+
+Also: worker failures are logged with the exit status (a negative value is the signal) and never the file content. Behavior changes to know: a CSV with a header wider than 64 columns is refused (xlsx ignores columns past 64 silently); an xlsx row whose only data is past column 64 is skipped instead of reported as "title required".
+
+Carried forward to #144: SEC-F16 (one household can keep others' imports busy), SEC-F17 remainder (`ENVIRONMENT=prod` is not production), the skip-mode orphan courses and tags (created before a skipped row), a positive key-format rule for `SECRET_KEY`, the worker reading the parent's `/proc/<pid>/environ` (same user; matters only after code execution inside openpyxl), no `RLIMIT_NPROC`/`RLIMIT_FSIZE` on the child.
+
+### 11.8 Verification of 3fc4004
+
+`security-engineer`, 2026-12-09. Judged on **HEAD = `8e7b454`** (code commit `3fc4004`, then docs only). Probes ran on a `git archive` snapshot with throwaway SQLite databases, under `ulimit -v 3000000`; the scratchpad from 11.6 had been cleaned, so the fixtures were regenerated (scripts in `/tmp/claude-1000/s/926943906066/scratchpad/s67-sec/final2/scripts/`). `pytest`: 435 passed, 30 skipped. `ruff`: clean. `security-scan.sh . forge`: PASS.
+
+**Verdict: `PASS_WITH_WARNINGS`, unchanged.** SEC-F18 and SEC-F19 are remediated and the core-dump fix works. One new LOW (SEC-F20) is open. I did not edit sections 1, 2 and 5: section 5 (Gate Status) still lists SEC-F18 and SEC-F19 as open and should list SEC-F20 (LOW) instead.
+
+| Item | Status | Evidence |
+| :--- | :--- | :--- |
+| SEC-F19 (LOW) | **REMEDIATED** | The 200,000-warning xlsx (529 KB) and the CPU-burning one (2.5 MB, 4,900 x 200 date cells) leave the parent at +10 MB and +0 MB. stderr is `None` (DEVNULL). It was +130 MB before. |
+| Core dump (code review, no ID) | **REMEDIATED** | The same xlsx ends with SIGXCPU (`rc=-24`) after 10.0 s. With `ulimit -c unlimited` and `core_pattern=core`, HEAD leaves no core file in `/tmp` (the child's cwd) or in the parent's cwd. Positive control on `602f7f5`: a 79 MB `core.<pid>` in the parent's cwd. |
+| SEC-F18 (MEDIUM) | **REMEDIATED** | See below. |
+| SEC-F20 (LOW, new) | OPEN | See below. |
+
+**SEC-F18 evidence**
+- The 4.7 MB CSV with a 600,000-column header and the 4.4 MB one with a 560,000-column header plus a full data row are refused with "more than 64 columns". The JSON item with 350,000 keys is refused too. Exactly 64 columns still imports.
+- They still cost +58 to +59 MB each, because the CSV reader and `json.loads` run before the cap. This is bounded.
+- With two parses allowed at once, the worst measured pair is two 5.2 MB JSON files of empty dicts or lists (refused by the 5,000-row cap, but only after `json.loads`): +127 MB each, +267 MB together. Before, 8 parallel wide CSVs reached +815 MB.
+- The worst realistic combination is one maximal xlsx (child 183-190 MB, parent +63 MB for a 15 MB output) with one such JSON (+127 MB): about 380 MB, on a baseline of 105 MB (RSS of `import app.main`, measured). That is about 485 MB: under 512 MB, with a margin of only about 25 MB. Treat the claim "stays under 512 MB" as true but thin.
+- The semaphore covers only the parse. The parsed rows stay in memory during the database phase, outside the slots: 13 MB per 5,000-row JSON, about 60 MB per maximal xlsx. The Postgres pool (5 + 10) bounds how many requests are in that phase. This is INFO, tracked with the quotas in #144.
+
+##### `SEC-F20` (LOW): the global parse slots widen SEC-F16 to every format
+- **CWE**: CWE-400, CWE-410
+- **Location**: `backend/app/services/dishes_import_export.py:581-587`, `:70-73` (`_IMPORT_PARSE_SLOTS`, 2 slots, refused at once)
+- **Verified**: in one process, a victim asking for a 50-byte JSON import every 50 ms for 8 s:
+  - 1 attacker thread looping 5 MB JSON parses: 0 of 45 refused.
+  - 2 attackers: **35 of 35 refused**. 3 attackers: 33 of 34.
+  - 1 attacker looping a 2.5 MB xlsx that runs to the 10 s CPU limit, plus 1 JSON attacker: 43 of 43 refused. An xlsx holder with 3 CSV attackers: 79 of 79.
+- **Impact**: one authenticated household can make every household's CSV and JSON imports fail with "Ci sono già altre importazioni in corso", not only xlsx as in SEC-F16. The rest of the API is not affected. In practice the slot is held only while parsing, not while uploading: over a real network an attacker needs several parallel 5 MB uploads, or one xlsx holder plus a few. A request that is refused has already been uploaded and has used a database session. There is still no rate limit, by decision.
+- **Remediation** (for #144, together with SEC-F16 and the quotas): allow one parse per household, so a household cannot take both global slots, and briefly wait for a free slot instead of refusing at once; or add the import rate limit.
+
+**Other checks**
+- The `-W ignore`, `stderr=DEVNULL` and `cwd=tempfile.gettempdir()` arguments are fixed; no user value reaches `argv`, `env` or `cwd`. The new logging writes only the exit status and the output size.
+- Worst parent memory for the xlsx path is unchanged by the fix: the xlsx lock still allows one worker at a time.
+- The remaining INFO items stay in #144 as listed in 11.7.

@@ -134,7 +134,7 @@ POSTGRES_PORT_MAPPING=5432:5432
 
 # JWT signing key (generate a secure string of at least 32 characters)
 # Command to generate it on the PC: openssl rand -hex 32
-SECRET_KEY=replace_with_a_random_secret_key_at_least_32_characters!
+SECRET_KEY=<key_generated_with_openssl>
 
 # Allowed CORS origins (public domain of the Tunnel)
 CORS_ORIGINS=http://localhost:8000,https://menu.yourdomain.com
@@ -142,7 +142,7 @@ CORS_ORIGINS=http://localhost:8000,https://menu.yourdomain.com
 # PostgreSQL credentials for the container
 POSTGRES_DB=menu_design
 POSTGRES_USER=menu_user
-POSTGRES_PASSWORD=a_strong_database_password_on_qnap!
+POSTGRES_PASSWORD=<password_generated_with_openssl>
 
 # Login/registration rate limiting (requests per minute per IP)
 AUTH_RATE_LIMIT_PER_MINUTE=10

@@ -2,9 +2,11 @@
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import jwt
 import pytest
@@ -58,7 +60,7 @@ def test_production_check_ignores_case_and_surrounding_whitespace(monkeypatch, e
 
 
 def test_custom_secret_key_is_accepted_in_production(monkeypatch):
-    custom_key = "a-real-random-secret-" + "z" * 20
+    custom_key = "Yq3vK8pZ1mN7rT0wX5sL2dF9gH4jB6cV"  # shape of secrets.token_urlsafe(24)
     cfg = _make_settings(monkeypatch, ENVIRONMENT="production", SECRET_KEY=custom_key)
     assert cfg.ENVIRONMENT == "production"
 
@@ -68,6 +70,77 @@ def test_secret_key_containing_marker_is_rejected_in_production_even_if_custom(m
     with pytest.raises(ValidationError, match="not allowed in production"):
         marker_key = "my-own-but-change-in-production-" + "k" * 10
         _make_settings(monkeypatch, ENVIRONMENT="production", SECRET_KEY=marker_key)
+
+
+# --- SEC-F05 (#142): keys published in the repository -----------------------------------------
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+# Values that were published in versioned files and later removed: still readable in the git history.
+HISTORICAL_PUBLISHED_KEYS = [
+    "menu-design-production-secret-key-must-be-changed-in-prod-min-32-chars!",  # docker-compose.yml fallback
+    "sostituisci_con_chiave_casuale_segreta_minimo_32_caratteri!",  # docs/DEPLOYMENT_DOCKER_EXTERNAL.md
+    "replace_with_a_random_secret_key_at_least_32_characters!",  # docs/DEPLOYMENT_DOCKER_EXTERNAL.md
+]
+HISTORICAL_COMPOSE_FALLBACK_KEY = HISTORICAL_PUBLISHED_KEYS[0]
+_KEY_VALUE = r"""["']?([^\s"'`$<>{}]+)["']?"""
+
+
+def _published_keys_in_repo() -> list:
+    """Every concrete SECRET_KEY value assigned in a tracked file (docs included, tests excluded)."""
+    files = subprocess.run(["git", "ls-files"], cwd=REPO_ROOT, capture_output=True, text=True, check=True).stdout
+    keys = set()
+    for rel in files.splitlines():
+        if rel.startswith("backend/tests/"):
+            continue
+        try:
+            text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        except (UnicodeDecodeError, FileNotFoundError, IsADirectoryError):
+            continue
+        if "SECRET_KEY" not in text:
+            continue
+        keys.update(re.findall(r"SECRET_KEY\s*(?::\s*str\s*)?=\s*" + _KEY_VALUE, text))
+        keys.update(re.findall(r"\$\{SECRET_KEY:-([^}]+)\}", text))
+    return sorted(k for k in keys if len(k) >= 8)
+
+
+def test_published_key_scan_finds_the_known_placeholders():
+    keys = _published_keys_in_repo()
+    # Guards the scan itself: the config default and both env example placeholders are found.
+    for expected in (Settings.model_fields["SECRET_KEY"].default,
+                     "generate_a_secure_random_string_at_least_32_characters_long!",
+                     "CHANGEME_GENERATE_WITH_OPENSSL_RAND_HEX_32_MIN_32_CHARS!"):
+        assert expected in keys, keys
+
+
+@pytest.mark.parametrize("key", _published_keys_in_repo() + HISTORICAL_PUBLISHED_KEYS)
+def test_every_repository_published_key_is_rejected_in_production(monkeypatch, key):
+    # Values shorter than 32 characters fail the length rule instead; either way production refuses them.
+    with pytest.raises(ValidationError):
+        _make_settings(monkeypatch, ENVIRONMENT="production", SECRET_KEY=key)
+
+
+@pytest.mark.parametrize("key", [
+    "CHANGEME" + "x" * 30,
+    "please-generate-me-" + "y" * 20,
+    "placeholder-" + "z" * 30,
+    "Replace-Me-Please-" + "q" * 20,
+    "sostituisci-" + "w" * 30,
+    "  " + HISTORICAL_COMPOSE_FALLBACK_KEY + "  ",
+])
+def test_placeholder_looking_keys_are_rejected_in_production(monkeypatch, key):
+    with pytest.raises(ValidationError, match="not allowed in production"):
+        _make_settings(monkeypatch, ENVIRONMENT="production", SECRET_KEY=key)
+
+
+def test_generated_hex_key_is_accepted_in_production(monkeypatch):
+    cfg = _make_settings(monkeypatch, ENVIRONMENT="production", SECRET_KEY="3f" * 32)
+    assert cfg.SECRET_KEY == "3f" * 32
+
+
+def test_compose_file_has_no_fallback_for_secrets():
+    text = (REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "${SECRET_KEY:-" not in text
+    assert "${POSTGRES_PASSWORD:-" not in text
 
 
 @pytest.mark.parametrize("value", ["0", "-5"])
