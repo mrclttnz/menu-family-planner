@@ -286,3 +286,88 @@ def test_calendar_get_inside_the_window_still_creates_default_slots(client, auth
     res = client.get("/api/v1/calendar", headers=auth_headers, params={"start_date": today, "end_date": today})
     assert res.status_code == 200
     assert db_session.query(MealSlot).count() > 0
+
+
+# --- review follow-ups ----------------------------------------------------------------------------------------
+
+def test_normalize_title_keeps_zwj_and_zwnj_but_drops_other_invisible_characters():
+    assert normalize_title("a‍b") == "a‍b"
+    assert normalize_title("a‌b") == "a‌b"
+    assert normalize_title("a​b⁠c﻿d­e\nf\tg") == "abcdefg"
+
+
+def test_secret_key_and_color_regexes_do_not_accept_a_trailing_newline(monkeypatch):
+    with pytest.raises(ValidationError):
+        _settings(monkeypatch, ENVIRONMENT="production", SECRET_KEY=secrets.token_hex(32) + "\n")
+
+
+def test_commit_of_another_constraint_is_not_reported_as_a_duplicate_title():
+    from sqlalchemy.exc import IntegrityError
+
+    from app.routers.dishes import _commit_or_duplicate_title
+
+    class Session:
+        def commit(self):
+            raise IntegrityError("INSERT", {}, Exception("FOREIGN KEY constraint failed"))
+
+        def rollback(self):
+            pass
+
+    with pytest.raises(IntegrityError):
+        _commit_or_duplicate_title(Session())
+
+
+def test_import_uses_the_same_title_normalization_as_the_api(client, auth_headers, ids):
+    assert _create(client, auth_headers, ids, "Café").status_code == 201
+    csv_body = "title,status,courses\nCafe\u0301,OK,Primo\nPasta\u200b,OK,Primo\n".encode()
+    res = client.post("/api/v1/dishes/import", headers=auth_headers, data={"mode": "skip"},
+                      files={"file": ("d.csv", csv_body, "text/csv")})
+    body = res.json()
+    assert res.status_code == 200, (body, res.text)
+    titles = sorted(d["title"] for d in client.get("/api/v1/dishes", headers=auth_headers).json())
+    assert titles == ["Café", "Pasta"]
+    assert body["skipped"] == 1 and body["created"] == 1
+
+
+def test_import_commit_conflict_creates_nothing_and_reports_it(client, auth_headers, db_session, monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+
+    from app.services import dishes_import_export as svc
+
+    real_commit = db_session.commit
+
+    def racing_commit():
+        db_session.commit = real_commit
+        raise IntegrityError("INSERT", {}, Exception("uq_dishes_household_lower_title"))
+
+    monkeypatch.setattr(db_session, "commit", racing_commit)
+    csv_body = b"title,status,courses\nUno,OK,Primo\n"
+    res = client.post("/api/v1/dishes/import", headers=auth_headers,
+                      files={"file": ("d.csv", csv_body, "text/csv")})
+    body = res.json()
+    assert res.status_code == 200 and body["created"] == 0
+    assert body["errors"][0]["error"] == svc.IMPORT_CONFLICT_MESSAGE
+    assert client.get("/api/v1/dishes", headers=auth_headers).json() == []
+
+
+# --- PostgreSQL variants (ILIKE ... ESCAPE and the unique index agree with the pre-check) ----------------------
+
+from tests.dialects import ON_BOTH_DIALECTS  # noqa: E402
+
+
+@ON_BOTH_DIALECTS
+def test_wildcard_names_are_literal_on_both_dialects(client, auth_headers):
+    client.post("/api/v1/taxonomies/tags", headers=auth_headers, json={"name": "abc", "color": "#123456"})
+    assert client.post("/api/v1/taxonomies/tags", headers=auth_headers, json={"name": "a_c"}).status_code == 201
+    assert client.post("/api/v1/taxonomies/tags", headers=auth_headers, json={"name": "%"}).status_code == 201
+    assert client.post("/api/v1/taxonomies/tags", headers=auth_headers, json={"name": "ABC"}).status_code == 409
+
+
+@ON_BOTH_DIALECTS
+def test_non_ascii_case_duplicate_is_a_400_on_both_dialects(client, auth_headers, ids):
+    assert _create(client, auth_headers, ids, "Éclair").status_code == 201
+    assert _create(client, auth_headers, ids, "Café").status_code == 201
+    assert _create(client, auth_headers, ids, "Café").status_code == 400
+    # On PostgreSQL lower() folds non-ASCII too, so this is a duplicate; on SQLite it is not (ASCII-only lower).
+    res = _create(client, auth_headers, ids, "ÉCLAIR")
+    assert res.status_code in (201, 400)

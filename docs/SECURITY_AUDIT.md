@@ -698,13 +698,13 @@ Carried forward to #144: SEC-F16 (one household can keep others' imports busy), 
 
 ## 12. Slice S68 Addendum (2026-12-09): validation and configuration residuals (#144)
 
-Scope: the LOW/INFO findings of section 10 that are input validation or configuration. Backend suite 498 passed (63 new tests in `tests/test_audit_residuals.py` plus fixture updates), ruff clean, scanner PASS, frontend 184 tests, lint and typecheck clean. Each defense was mutation-checked (removed, test fails) for LIKE escaping, the `IntegrityError` mapping and the calendar window.
+Scope: the LOW/INFO findings of section 10 that are input validation or configuration. Backend suite 503 passed plus 2 PostgreSQL variants run against `postgres:16-alpine` (70 new tests in `tests/test_audit_residuals.py` plus fixture updates), ruff clean, scanner PASS, frontend 184 tests, lint and typecheck clean. Each defense was mutation-checked (removed, test fails) for LIKE escaping, the `IntegrityError` mapping and the calendar window.
 
 | Finding | Fix |
 | :--- | :--- |
 | SEC-F08 | `DishUpdate` has the `DishCreate` limits (description/notes 2000, `source_reference` 255, `source_url` 1000, `course_ids` at most 50); a test per field. |
 | SEC-F09 | `%`, `_` and `\` are escaped (`escape_like`, `escape="\\"`) in every name lookup and in the dish search; matching stays case-insensitive `ilike`. Tests: tag `a_c` no longer collides with `abc`, tag `%` no longer attaches or recolors another tag, member `%`, search `%`. |
-| SEC-F10 | Titles are NFC-normalized and stripped of format/control characters (`Cf`, `Cc`) in the schema and in the router; the duplicate pre-check compares `lower(trim())` on both sides in SQL, as the unique index does (the SQLite `ÉCLAIR` 500 is gone); an `IntegrityError` at commit (race) is the same 400. Existing NFD rows stay as stored; no migration. Import titles are not normalized yet (S69). |
+| SEC-F10 | Titles are NFC-normalized and stripped of format/control characters (`Cf`, `Cc`) in the schema and in the router; the duplicate pre-check compares `lower(trim())` on both sides in SQL, as the unique index does (the SQLite `ÉCLAIR` 500 is gone); an `IntegrityError` at commit (race) is the same 400. Existing NFD rows stay as stored; no migration. The import uses the same normalization and its commit is guarded: an `IntegrityError` rolls back and reports one row error. `ZWJ` and `ZWNJ` are kept (emoji sequences, Persian and Indic text); combining marks such as variation selectors are not stripped, so the check is best effort against look-alikes. |
 | SEC-F11 | Register rejects a password over 72 UTF-8 bytes with a 422 and a localized message. Pre-hashing stays a #5 decision. |
 | SEC-F12 | One validator, `#rgb` or `#rrggbb`, on request schemas only (members, statuses, tags in all three places); responses still read any stored legacy value. The frontend only sends hex (`TagColorPicker`, palette, `type="color"`). Existing rows were not migrated: the seeds and the UI only ever wrote hex. |
 | SEC-F13 | JSON and CSV errors no longer include the parser text (prefix kept). |
@@ -714,3 +714,12 @@ Scope: the LOW/INFO findings of section 10 that are input validation or configur
 | `SECRET_KEY` format | In production only letters, digits, `-` and `_`, at least 32 characters and 10 distinct ones (`openssl rand -hex 32` and `secrets.token_urlsafe` pass; the user's live key, 64 hex characters with 16 distinct, was checked and passes). Test keys are generated at runtime so the scanner stays clean. |
 
 Deferred to S69 (import robustness): SEC-F07, SEC-F16/F20, skip-mode orphan taxonomy, the import nits, worker hardening, compose example. Deferred to #5: per-household quotas, password pre-hashing.
+
+### 12.1 Gate 6 of S68 (commit 46e373a)
+
+Code review APPROVE_WITH_NITS, security review PASS_WITH_WARNINGS, no CRITICAL, HIGH or MEDIUM. Fixed afterwards: the key and color regexes use `fullmatch` (a trailing newline was accepted), import titles are normalized and the import commit is guarded, `normalize_title` no longer strips ZWJ/ZWNJ, an `IntegrityError` of another constraint is not reported as a duplicate title, PostgreSQL variants for the wildcard and non-ASCII duplicate tests, README and `.env.production.example` state the key format. Accepted and recorded:
+- **SECRET_KEY format rule is a heuristic** ("looks generated"), not an entropy proof: `abcdefghij` repeated passes. The minimum of 10 distinct characters stays because a legitimate 64-hex key rarely has fewer than 13 and a higher floor could refuse a good key.
+- **Slot growth through explicit writes**: `POST /calendar/slots` and the attendance apply-defaults route still accept any date (authenticated writes, no longer plain GETs); with the per-household quotas they are deferred to #5.
+- **SQLite `lower()` is ASCII-only**: `CAFÉ` and `Café` are two dishes on SQLite (dev), one on PostgreSQL; the pre-check and the index agree on each engine, so no 500.
+- **Invisible combining marks** (variation selector, combining grapheme joiner) and homoglyphs still make visually identical titles distinct: cosmetic, see the `normalize_title` note.
+- **Deploy note**: a production key made with `openssl rand -base64` (`+`, `/`, `=`) or a passphrase would stop the app at startup. The live key was checked (64 hex characters) and passes.

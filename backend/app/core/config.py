@@ -33,7 +33,7 @@ def is_published_secret_key(value: str) -> bool:
 
 
 # Positive format rule for production keys (what `openssl rand -hex 32` or `secrets.token_urlsafe` produce).
-SECRET_KEY_FORMAT_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+SECRET_KEY_FORMAT_RE = re.compile(r"[A-Za-z0-9_-]+")  # used with fullmatch: `$` would accept a trailing newline
 MIN_SECRET_KEY_DISTINCT_CHARS = 10
 
 # SEC-F17: an unknown value (e.g. "prod") silently skipped the production checks; now it is refused at startup.
@@ -105,7 +105,7 @@ class Settings(BaseSettings):
                 "in production. Generate one with: openssl rand -hex 32"
             )
         if production and (
-            not SECRET_KEY_FORMAT_RE.match(v) or len(set(v)) < MIN_SECRET_KEY_DISTINCT_CHARS
+            not SECRET_KEY_FORMAT_RE.fullmatch(v) or len(set(v)) < MIN_SECRET_KEY_DISTINCT_CHARS
         ):
             raise ValueError(
                 "SECRET_KEY must look generated in production: only letters, digits, '-' and '_', with at least "

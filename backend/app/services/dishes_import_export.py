@@ -16,11 +16,13 @@ import openpyxl
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.dish import Dish, DishCourse, DishTag, Tag
 from app.models.taxonomy import CourseType, DishStatus, SourceType
 from app.schemas.dish import DishImportResult, DishImportRowError
+from app.schemas.validators import normalize_title
 
 # Security: formula injection triggers
 DANGEROUS_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
@@ -66,6 +68,7 @@ TOO_MANY_FIELDS_MESSAGE = f"Il file ha più di {MAX_IMPORT_COLUMNS} colonne: tie
 XLSX_TOO_COMPLEX_MESSAGE = (
     "Il file Excel è troppo complesso da leggere: salvalo di nuovo con solo i dati dei piatti, o usa CSV."
 )
+IMPORT_CONFLICT_MESSAGE = "Un piatto con lo stesso nome è stato creato nel frattempo: nessun piatto importato, riprova."
 IMPORT_BUSY_MESSAGE = "Ci sono già altre importazioni in corso: riprova tra qualche secondo."
 
 # One xlsx parse at a time per process, so concurrent child processes cannot add up their memory. A second
@@ -766,7 +769,7 @@ def import_dishes_from_bytes(
             errors.append(DishImportRowError(row=row_num, dish_title="", error="Il campo 'title' è obbligatorio."))
             continue
 
-        clean_title = sanitize_from_import(raw_title)
+        clean_title = normalize_title(sanitize_from_import(raw_title))  # same normalization as the API (SEC-F10)
         if not clean_title:
             errors.append(DishImportRowError(row=row_num, dish_title="", error="Il campo 'title' non può essere vuoto."))
             continue
@@ -1034,7 +1037,16 @@ def import_dishes_from_bytes(
             dish_exact[_exact_key(new_dish.title)] = new_dish
             created_count += 1
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # A concurrent create or a title variant the in-memory keys did not match: nothing is imported.
+        db.rollback()
+        return DishImportResult(
+            total_rows=len(rows), created=0, updated=0, skipped=0,
+            errors=[DishImportRowError(row=0, dish_title="", error=IMPORT_CONFLICT_MESSAGE)],
+            created_courses=[], created_sources=[],
+        )
 
     return DishImportResult(
         total_rows=len(rows),

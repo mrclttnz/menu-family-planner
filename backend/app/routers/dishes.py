@@ -46,8 +46,10 @@ def _commit_or_duplicate_title(db: Session) -> None:
     as the pre-check, never a 500 (SEC-F10)."""
     try:
         db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
+        if "uq_dishes_household_lower_title" not in str(exc.orig) + str(exc):
+            raise  # another constraint: not a duplicate title, do not mislabel it
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=DUPLICATE_TITLE_MESSAGE)
 
 router = APIRouter(prefix="/dishes", tags=["Dish Catalog & Preferences"])

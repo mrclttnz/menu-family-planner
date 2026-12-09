@@ -4,7 +4,8 @@ import re
 import unicodedata
 from typing import Optional
 
-HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+HEX_COLOR_RE = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
+KEPT_FORMAT_CHARS = frozenset("\u200c\u200d")  # ZWNJ, ZWJ
 MAX_PASSWORD_BYTES = 72  # bcrypt ignores or rejects anything past 72 bytes
 
 
@@ -13,7 +14,7 @@ def validate_hex_color(value: Optional[str], *, what: str = "Color") -> Optional
     if value is None or not value.strip():
         return None
     clean = value.strip()
-    if not HEX_COLOR_RE.match(clean):
+    if not HEX_COLOR_RE.fullmatch(clean):
         raise ValueError(f"{what} must be a valid hex color (e.g. #16a34a or #fff)")
     return clean
 
@@ -25,9 +26,17 @@ def validate_password_bytes(value: str) -> str:
 
 
 def normalize_title(value: str) -> str:
-    """NFC, no format/control characters (zero-width space, BOM...), single-line trim (SEC-F10)."""
+    """NFC, no invisible separators or control characters, trimmed (SEC-F10).
+
+    Stripped: zero-width space, word joiner, BOM, soft hyphen, directional marks and every control character
+    (tabs and newlines included). Kept on purpose: ZWJ and ZWNJ, which emoji sequences and Persian or Indic
+    text need. Combining marks such as variation selectors are not stripped: the duplicate check is best
+    effort against look-alikes, not a homoglyph defense."""
     composed = unicodedata.normalize("NFC", value)
-    cleaned = "".join(ch for ch in composed if unicodedata.category(ch) not in ("Cf", "Cc") or ch in "\t")
+    cleaned = "".join(
+        ch for ch in composed
+        if unicodedata.category(ch) != "Cc" and (unicodedata.category(ch) != "Cf" or ch in KEPT_FORMAT_CHARS)
+    )
     return cleaned.strip()
 
 
