@@ -2,6 +2,7 @@
 
 - **Status**: Accepted (decision 2026-12-07, slice S51, issue #35).
 - **Deciders**: project owner (choices made in the S51 session), implemented by Bottega.
+- **Revision (S72, issue #152, 2026-12-12)**: Decision 1 narrowed, see the note under it.
 
 ## Context
 The S24 security gate (`docs/SECURITY_AUDIT.md`, section 6, findings 5 and 6) left three items for a product decision:
@@ -14,6 +15,8 @@ A generic register response cannot hide the outcome today: a successful registra
 - The 409 stays, with its current message. The per-IP limit on register still applies (10/min by default).
 - Accepted risk: an attacker can test whether an email is registered at a rate of `AUTH_RATE_LIMIT_PER_MINUTE` per IP. Impact is low (family app, the email reveals only that a household uses the service).
 - Revisit when identity is reworked (#5, slices S35/S36: per-member accounts) or when the app gets an outbound email channel; then registration can become "we sent you a link" for every email.
+
+> **Revision S72 (#152, SEC-F21)**: registration now requires a single-use invite code (except for the first household of an empty database). The code is checked first, so the 409 on an existing email is answered **only to a caller holding a valid code** (a refused code gets one identical 403 and learns nothing about any email), and a 409 does not spend the code. The enumeration risk above shrinks from "anyone, 10 per minute per IP" to "someone you invited". The 409 itself stays for the same reason as before (a successful registration returns a token and there is no email channel). The authenticated twin on `POST /users` (SEC-F27) is unchanged: it is reachable only by an owner, and owners now come from invitations.
 
 ## Decision 2: per-account throttle on failed logins (generous cap, no permanent lock)
 - At most `AUTH_ACCOUNT_FAILED_LOGIN_LIMIT` (default 10) failed logins per account in a sliding window of `AUTH_ACCOUNT_WINDOW_SECONDS` (default 900 s). Above it, login for that account answers `429` with `Retry-After` (the same response body as the per-IP limit) until the oldest failure leaves the window.

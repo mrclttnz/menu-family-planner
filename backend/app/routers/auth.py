@@ -1,4 +1,7 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -13,6 +16,7 @@ from app.core.rate_limit import (
 )
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.household import ROLE_OWNER, Household, Member, User
+from app.models.invite import InviteCode
 from app.schemas.auth import (
     ChangePasswordRequest,
     HouseholdLoginRequest,
@@ -22,11 +26,16 @@ from app.schemas.auth import (
     TokenResponse,
     UserResponse,
 )
+from app.services.invites import consume_code, ensure_invite_codes_safely
 from app.services.seed_defaults import seed_household_statuses
+
+logger = logging.getLogger("app.auth")  # ids only: never emails, passwords, tokens or invite codes
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 EMAIL_TAKEN = "A user with this email address is already registered."
+# One answer for a missing, unknown, expired or used code (S72): nothing tells which of them it was.
+INVITE_REFUSED = "A valid invite code is required."
 
 
 def issue_token(user: User) -> str:
@@ -46,16 +55,30 @@ def token_response(user: User) -> TokenResponse:
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED,
              dependencies=[Depends(rate_limit_register)])
 def register_household(req: HouseholdRegisterRequest, db: Session = Depends(get_db)):
+    # S72 (SEC-F21): the invite code is checked first, before any other lookup and before the bcrypt hash, and
+    # consumed in this very transaction. Only the first household of an empty database needs no code.
+    code_id = None
+    if db.query(Household.id).first() is not None:
+        code_id = consume_code(db, req.invite_code or "")
+        if code_id is None:
+            db.rollback()
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=INVITE_REFUSED)
+
     email = req.email.lower().strip()
-    # Kept as an explicit 409 by decision (ADR-0002): the response cannot be made generic while
-    # register returns a token immediately and there is no email channel; per-IP limit applies.
+    # Kept as an explicit 409 by decision (ADR-0002, revised in S72: now only answered to a caller holding a valid
+    # code): the response cannot be made generic while register returns a token immediately and there is no
+    # email channel; per-IP limit applies.
     if db.query(User).filter(User.email == email).first():
+        db.rollback()  # the code was not spent: the registration did not happen
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EMAIL_TAKEN)
 
     # Household, its first owner and the owner's family member profile are created together.
     household = Household(name=req.name.strip())
     db.add(household)
     db.flush()
+    if code_id is not None:
+        db.execute(update(InviteCode).where(InviteCode.id == code_id).values(used_by_household_id=household.id)
+                   .execution_options(synchronize_session=False))
     member = Member(household_id=household.id, name=req.member_name or household.name)
     db.add(member)
     db.flush()
@@ -68,6 +91,8 @@ def register_household(req: HouseholdRegisterRequest, db: Session = Depends(get_
         db.rollback()  # lost a race on the unique email
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EMAIL_TAKEN)
     db.refresh(user)
+    # SEC-F36: the code row disappears at expiry; the log keeps which invite created which household (ids only).
+    logger.info("household registered: id=%s via=%s", household.id, f"invite:{code_id}" if code_id else "bootstrap")
 
     # Seed default statuses for this new household
     seed_household_statuses(db, household.id)
@@ -92,6 +117,7 @@ def login_user(req: HouseholdLoginRequest, db: Session = Depends(get_db)):
         )
 
     clear_failed_logins(req.email)
+    ensure_invite_codes_safely(db)  # S71: lazy batch of invite codes, never fails the login
     return token_response(user)
 
 

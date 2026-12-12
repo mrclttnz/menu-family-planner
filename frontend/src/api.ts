@@ -82,7 +82,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
 export const api = {
   // Auth
-  register: (payload: { name: string; email: string; password: string; member_name?: string }) =>
+  register: (payload: { name: string; email: string; password: string; member_name?: string; invite_code?: string }) =>
     request<AuthSession>('/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),

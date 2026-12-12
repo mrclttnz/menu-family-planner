@@ -14,6 +14,7 @@ from app.core.db_bootstrap import assert_schema_current
 from app.core.process_hardening import make_process_non_dumpable
 from app.routers import attendance, auth, calendar, dishes, members, taxonomies, users
 from app.services.dishes_import_export import MAX_FILE_SIZE, file_too_large_result
+from app.services.invites import ensure_invite_codes_safely
 from app.services.seed_defaults import seed_system_lookups
 
 
@@ -28,6 +29,7 @@ async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         seed_system_lookups(db)
+        ensure_invite_codes_safely(db)  # S71: first batch of invite codes, readable with the CLI
     finally:
         db.close()
     if not settings.AUTH_RATE_LIMIT_ENABLED:

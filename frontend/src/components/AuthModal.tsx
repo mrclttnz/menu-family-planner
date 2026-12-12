@@ -16,6 +16,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
   const [memberName, setMemberName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [inviteCode, setInviteCode] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   // Login gate (#127): focus moves in and Tab stays inside; no onClose, so Esc does nothing.
@@ -29,7 +30,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
 
     try {
       if (isRegister) {
-        const res = await api.register({ name, email, password, member_name: memberName.trim() || undefined })
+        const res = await api.register({
+          name,
+          email,
+          password,
+          member_name: memberName.trim() || undefined,
+          invite_code: inviteCode.trim() || undefined,
+        })
         setToken(res.access_token)
         onSuccess(res.household, res.user)
       } else {
@@ -100,6 +107,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
                 placeholder={t('auth.member_name_placeholder')}
                 className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm"
               />
+            </div>
+          )}
+
+          {isRegister && (
+            <div>
+              <label htmlFor="auth-invite-code" className="block text-xs font-medium text-slate-700 mb-1">
+                {t('auth.invite_code')}
+              </label>
+              <input
+                id="auth-invite-code"
+                type="text"
+                maxLength={64}
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                value={inviteCode}
+                onChange={(e) => setInviteCode(e.target.value)}
+                placeholder={t('auth.invite_code_placeholder')}
+                className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm font-mono"
+              />
+              <p className="text-xs text-slate-500 mt-1">{t('auth.invite_code_hint')}</p>
             </div>
           )}
 

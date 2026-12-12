@@ -62,6 +62,9 @@
     "already_account": "Already have an account?",
     "no_account": "Don't have a family workspace yet?",
     "link_login": "Sign In",
+    "invite_code": "Invite code",
+    "invite_code_placeholder": "XXXX-XXXX-XXXX-XXXX",
+    "invite_code_hint": "Ask the person who runs this app for a code. The very first account does not need one.",
     "link_register": "Sign Up",
     "error_default": "An error occurred while signing in."
   },
@@ -484,6 +487,7 @@
     "current_password_wrong": "The current password is not correct.",
     "new_password_same": "The new password must be different from the current one.",
     "password_change_required": "You must choose a new password before continuing.",
+    "invite_code_invalid": "The invite code is missing, wrong, expired or already used.",
     "email_taken": "A user with this email address already exists.",
     "owner_only": "Only an owner can do this.",
     "last_owner": "A household needs at least one active owner.",
