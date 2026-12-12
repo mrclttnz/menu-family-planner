@@ -45,7 +45,7 @@ def _lock_household(db: Session, owner: User) -> None:
     db.query(Household).filter(Household.id == owner.household_id).with_for_update().one()
     db.refresh(owner)
     if owner.role != ROLE_OWNER or not owner.is_active:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only an owner can manage users.")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only an owner can do this.")
 
 
 def _target(db: Session, owner: User, user_id: int) -> User:

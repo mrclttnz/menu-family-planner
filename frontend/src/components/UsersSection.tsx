@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Edit2, KeyRound, ShieldCheck, Trash2, UserPlus, X } from 'lucide-react'
 import { api } from '../api'
 import { useModalDialog } from '../useModalDialog'
+import { useConfirm } from '../useConfirm'
 import type { AuthUser, ManagedUser, Member } from '../types'
 
 interface UsersSectionProps {
@@ -173,6 +174,7 @@ interface EditDialogProps {
 
 const EditUserDialog: React.FC<EditDialogProps> = ({ user, isSelf, freeMembers, onClose, onDone, onFreedTemporary }) => {
   const { t } = useTranslation()
+  const { confirm, dialog: confirmDialog } = useConfirm()
   const [role, setRole] = useState(user.role)
   const [active, setActive] = useState(user.is_active)
   const [memberId, setMemberId] = useState(user.member_id)
@@ -190,7 +192,7 @@ const EditUserDialog: React.FC<EditDialogProps> = ({ user, isSelf, freeMembers, 
       onClose()
       return
     }
-    if (isSelf && payload.role === 'member' && !window.confirm(t('users.confirm_demote_self'))) return
+    if (isSelf && payload.role === 'member' && !(await confirm({ message: t('users.confirm_demote_self') }))) return
     setBusy(true)
     try {
       const res = await api.updateUser(user.id, payload)
@@ -235,6 +237,7 @@ const EditUserDialog: React.FC<EditDialogProps> = ({ user, isSelf, freeMembers, 
           <button type="submit" disabled={busy} className={primaryButton}>{busy ? t('users.saving') : t('members.btn_save_changes')}</button>
         </div>
       </form>
+      {confirmDialog}
     </Dialog>
   )
 }
@@ -285,6 +288,7 @@ const ResetPasswordDialog: React.FC<{ user: ManagedUser; onClose: () => void; on
 
 export const UsersSection: React.FC<UsersSectionProps> = ({ currentUser, members, onMembersChanged, onDeleteMember, onCurrentUserChanged }) => {
   const { t } = useTranslation()
+  const { confirm, dialog: confirmDialog } = useConfirm()
   const [users, setUsers] = useState<ManagedUser[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
@@ -324,7 +328,7 @@ export const UsersSection: React.FC<UsersSectionProps> = ({ currentUser, members
   const freeMembers = members.filter((m) => !m.has_user)
 
   const handleDelete = async (user: ManagedUser) => {
-    if (!window.confirm(t('users.confirm_delete', { email: user.email, member: user.member_name }))) return
+    if (!(await confirm({ message: t('users.confirm_delete', { email: user.email, member: user.member_name }), confirmLabel: t('common.delete'), danger: true }))) return
     try {
       await api.deleteUser(user.id)
       await refreshAll()
@@ -335,7 +339,7 @@ export const UsersSection: React.FC<UsersSectionProps> = ({ currentUser, members
 
   // The owner moved off a temporary member: ask before deleting it (its preferences and attendance go with it).
   const handleFreedTemporary = async (member: { id: number; name: string }) => {
-    if (!window.confirm(t('users.confirm_delete_temporary', { name: member.name }))) return
+    if (!(await confirm({ message: t('users.confirm_delete_temporary', { name: member.name }), confirmLabel: t('common.delete'), danger: true }))) return
     try {
       await onDeleteMember(member.id)
       await refreshAll()
@@ -417,6 +421,7 @@ export const UsersSection: React.FC<UsersSectionProps> = ({ currentUser, members
         />
       )}
       {resetting && <ResetPasswordDialog user={resetting} onClose={() => setResetting(null)} onDone={refreshAll} />}
+      {confirmDialog}
     </section>
   )
 }

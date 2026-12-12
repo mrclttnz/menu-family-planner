@@ -63,7 +63,7 @@ def get_current_user(user: User = Depends(get_current_user_allow_pending)) -> Us
 def require_owner(user: User = Depends(get_current_user)) -> User:
     """The one place that checks the owner role: every user-management route depends on it (S36)."""
     if user.role != ROLE_OWNER:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only an owner can manage users.")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only an owner can do this.")
     return user
 
 

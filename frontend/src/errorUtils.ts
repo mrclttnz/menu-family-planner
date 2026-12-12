@@ -40,7 +40,7 @@ const BACKEND_MESSAGE_TO_KEY: Record<string, string> = {
   'The new password must differ from the current one.': 'errors.new_password_same',
   'Password change required.': 'errors.password_change_required',
   'A user with this email address is already registered.': 'errors.email_taken',
-  'Only an owner can manage users.': 'errors.owner_only',
+  'Only an owner can do this.': 'errors.owner_only',
   'A household needs at least one active owner.': 'errors.last_owner',
   'You cannot deactivate your own account.': 'errors.cannot_deactivate_self',
   'You cannot delete your own account.': 'errors.cannot_delete_self',

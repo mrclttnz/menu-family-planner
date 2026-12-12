@@ -359,3 +359,29 @@ def test_a_household_cannot_grow_past_the_user_cap(client, owner, monkeypatch):
     res = _create(client, owner["h"], "c@example.com")
     assert res.status_code == 409 and "maximum number of users" in res.json()["detail"]
     assert len(client.get(f"{API}/users", headers=owner["h"]).json()) == 3
+
+
+def test_a_member_user_reads_the_family_but_cannot_add_edit_or_remove_members(client, owner):
+    marta = _member_user(client, owner)
+    own = marta["member_id"]
+    assert client.get(f"{API}/members", headers=marta["h"]).status_code == 200
+    assert client.get(f"{API}/members/{own}", headers=marta["h"]).status_code == 200
+    calls = [
+        ("POST", "/members", {"name": "Nonna"}),
+        ("PUT", f"/members/{own}", {"name": "Renamed"}),
+        ("DELETE", f"/members/{own}", None),
+    ]
+    for method, path, body in calls:
+        res = client.request(method, API + path, headers=marta["h"], **({"json": body} if body else {}))
+        assert res.status_code == 403, (method, path, res.status_code)
+        assert res.json()["detail"] == "Only an owner can do this."
+    names = [m["name"] for m in client.get(f"{API}/members", headers=marta["h"]).json()]
+    assert "Nonna" not in names and "Renamed" not in names and "Marta" in names
+
+
+def test_an_owner_still_manages_members(client, owner):
+    created = client.post(f"{API}/members", headers=owner["h"], json={"name": "Nonna"})
+    assert created.status_code == 201
+    mid = created.json()["id"]
+    assert client.put(f"{API}/members/{mid}", headers=owner["h"], json={"is_child": False}).status_code == 200
+    assert client.delete(f"{API}/members/{mid}", headers=owner["h"]).status_code == 204

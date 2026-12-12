@@ -41,6 +41,11 @@ const renderView = (role: 'owner' | 'member' | null, over: Partial<Parameters<ty
   return props
 }
 
+// The in-app confirmation dialog (no browser prompt): the dialog named "Confirm" and the button to press in it.
+const confirmDialog = () => screen.findByRole('dialog', { name: 'Confirm' })
+const answerConfirm = async (button: 'Cancel' | 'Delete' | 'Confirm') =>
+  fireEvent.click(within(await confirmDialog()).getByRole('button', { name: button }))
+
 afterEach(() => {
   vi.clearAllMocks()
   vi.restoreAllMocks()
@@ -126,7 +131,6 @@ describe('users section of the family page', () => {
     vi.mocked(api.updateUser).mockResolvedValue({
       ...users[0], member_id: 2, member_name: 'Anna', freed_temporary_member: { id: 1, name: 'Casa (TEMPORANEO)' },
     })
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const props = renderView('owner')
     const own = (await screen.findAllByRole('listitem')).find((r) => within(r).queryByText('anna@example.com'))!
     fireEvent.click(within(own).getByRole('button', { name: 'Edit user' }))
@@ -135,7 +139,9 @@ describe('users section of the family page', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
 
     await waitFor(() => expect(api.updateUser).toHaveBeenCalledWith(1, { member_id: 2 }))
-    await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Casa (TEMPORANEO)')))
+    expect(await confirmDialog()).toHaveTextContent('Casa (TEMPORANEO)')
+    await answerConfirm('Cancel')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Confirm' })).not.toBeInTheDocument())
     expect(props.onDeleteMember).not.toHaveBeenCalled()
   })
 
@@ -144,13 +150,13 @@ describe('users section of the family page', () => {
     vi.mocked(api.updateUser).mockResolvedValue({
       ...users[0], member_id: 2, member_name: 'Anna', freed_temporary_member: { id: 1, name: 'Casa (TEMPORANEO)' },
     })
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const props = renderView('owner')
     const own = (await screen.findAllByRole('listitem')).find((r) => within(r).queryByText('anna@example.com'))!
     fireEvent.click(within(own).getByRole('button', { name: 'Edit user' }))
     const dialog = screen.getByRole('dialog', { name: 'Edit anna@example.com' })
     fireEvent.change(within(dialog).getByLabelText('Linked family member'), { target: { value: '2' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
+    await answerConfirm('Delete')
     await waitFor(() => expect(props.onDeleteMember).toHaveBeenCalledWith(1))
   })
 
@@ -166,7 +172,6 @@ describe('users section of the family page', () => {
 
   it('asks before an owner demotes themselves', async () => {
     vi.mocked(api.getUsers).mockResolvedValue(users)
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderView('owner')
     const own = (await screen.findAllByRole('listitem')).find((r) => within(r).queryByText('anna@example.com'))!
     fireEvent.click(within(own).getByRole('button', { name: 'Edit user' }))
@@ -174,7 +179,8 @@ describe('users section of the family page', () => {
     expect(within(dialog).getByLabelText('Can sign in')).toBeDisabled()
     fireEvent.change(within(dialog).getByLabelText('Role'), { target: { value: 'member' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
-    expect(confirm).toHaveBeenCalled()
+    await answerConfirm('Cancel')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Confirm' })).not.toBeInTheDocument())
     expect(api.updateUser).not.toHaveBeenCalled()
   })
 
@@ -193,26 +199,52 @@ describe('users section of the family page', () => {
   it('removes a user only after confirmation', async () => {
     vi.mocked(api.getUsers).mockResolvedValue(users)
     vi.mocked(api.deleteUser).mockResolvedValue(null)
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const confirm = vi.spyOn(window, 'confirm')
     renderView('owner')
     const other = (await screen.findAllByRole('listitem')).find((r) => within(r).queryByText('marta@example.com'))!
     fireEvent.click(within(other).getByRole('button', { name: 'Remove user' }))
+    expect(await confirmDialog()).toHaveTextContent('marta@example.com')
+    await answerConfirm('Cancel')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Confirm' })).not.toBeInTheDocument())
     expect(api.deleteUser).not.toHaveBeenCalled()
     fireEvent.click(within(other).getByRole('button', { name: 'Remove user' }))
+    await answerConfirm('Delete')
     await waitFor(() => expect(api.deleteUser).toHaveBeenCalledWith(2))
-    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(confirm).not.toHaveBeenCalled() // never the browser's own prompt
   })
 
   it('reloads who is logged in after the owner edits their own user', async () => {
     vi.mocked(api.getUsers).mockResolvedValue(users)
     vi.mocked(api.updateUser).mockResolvedValue({ ...users[0], role: 'member', freed_temporary_member: null })
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const props = renderView('owner')
     const own = (await screen.findAllByRole('listitem')).find((r) => within(r).queryByText('anna@example.com'))!
     fireEvent.click(within(own).getByRole('button', { name: 'Edit user' }))
     const dialog = screen.getByRole('dialog')
     fireEvent.change(within(dialog).getByLabelText('Role'), { target: { value: 'member' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
+    await answerConfirm('Confirm')
     await waitFor(() => expect(props.onCurrentUserChanged).toHaveBeenCalled())
+  })
+
+  it('shows the members read-only to a non-owner: no add form, no edit, no delete', () => {
+    renderView('member')
+    expect(screen.getByText('Anna')).toBeInTheDocument()
+    expect(screen.getByText('Only owners can add, edit or remove family members.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add Family Member' })).not.toBeInTheDocument()
+    expect(screen.queryByTitle('Edit family member')).not.toBeInTheDocument()
+    expect(screen.queryByTitle('Remove family member')).not.toBeInTheDocument()
+  })
+
+  it('shows the member form and actions to an owner and asks in-app before removing a member', async () => {
+    vi.mocked(api.getUsers).mockResolvedValue(users)
+    const props = renderView('owner')
+    expect(screen.queryByText('Only owners can add, edit or remove family members.')).not.toBeInTheDocument()
+    fireEvent.click(screen.getAllByTitle('Remove family member')[0])
+    await answerConfirm('Cancel')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Confirm' })).not.toBeInTheDocument())
+    expect(props.onDeleteMember).not.toHaveBeenCalled()
+    fireEvent.click(screen.getAllByTitle('Remove family member')[0])
+    await answerConfirm('Delete')
+    await waitFor(() => expect(props.onDeleteMember).toHaveBeenCalledWith(2))
   })
 })
