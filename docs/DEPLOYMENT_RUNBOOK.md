@@ -180,6 +180,24 @@ What changes for the data: every household keeps its login, now as the first **o
 
 **Rollback**: the previous image cannot log in after `0003` (the household credential is emptied). Either restore the backup taken above (stop the app, drop and recreate the database, restore, start the previous image: section 5), or, without losing what was written since, `alembic downgrade 0002` from `/app/backend` in the new image (it copies the first owner's email and password back to the household and drops `users`; it refuses if a household has no owner) and then start the previous image. After any downgrade rotate `SECRET_KEY` (token versions restart at 0). Users created in the meantime are lost with a downgrade.
 
+## 5d. Invite codes: registration needs a code (S71 + S72 + S73, issue #152): revision 0005
+
+From this release `POST /auth/register` (the "Sign Up" form) needs a single-use **invite code**. Nothing else changes for existing users: logins, tokens and data are untouched.
+
+**Reading the codes** (on the QNAP, they are shown nowhere else: no endpoint, no screen):
+`docker exec menu-design-app python -m app.core.invites list` (use the real container name from `docker ps`). It prints every code with its state (`available`, `used`, `expired`) and its expiry; hand an `available` one to the person who must register (they can type it with or without the dashes and in any case).
+- A batch of 20 codes is created at startup and again after a successful login when no code is younger than 10 days; every code lives 20 days and is deleted when expired, used or not, so up to 40 are valid together. `list` runs the same maintenance first, so it is current even after days without logins.
+- An extra batch now: `docker exec menu-design-app python -m app.core.invites generate --count 5` (1 to 100; the codes are printed once and stored like the others).
+- A code is plaintext in the `invite_codes` table: treat a database dump (and its backups) as sensitive, like `.env.production`.
+
+**Release**: revision `0005` creates the `invite_codes` table and nothing else (reversible: `alembic downgrade 0004` drops it; the previous image works again, registration open). Deploy as in section 5c (backup first, new image tag, `pull` and `up -d app`); the frontend and backend ship in one image, so the form and the API always match. Check the log for the migration to `0005` and `Database is at Alembic head`, then run `list`: 20 `available` codes.
+
+**Check**: in the browser (or a private window) open Sign Up: the "Invite code" field is there. Register with an `available` code (works, the code becomes `used`), then try the same code again and a made-up one (both: "The invite code is missing, wrong, expired or already used.").
+
+**Fresh install on an empty database**: the very first household needs no code, so **register the owner before exposing the app through the tunnel**; from then on a code is always required.
+
+**If nobody can register** (all codes expired or used, or nobody logged in for a long time): run `list` (it creates a new batch if none is younger than 10 days) or `generate`.
+
 ## 6. Health Checks & Monitoring
 
 - **App healthcheck**: `GET /health` (returns `{"status": "ok", "app": "Menu Design API", "version": "1.0.0"}`)

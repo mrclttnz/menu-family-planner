@@ -62,6 +62,9 @@
     "already_account": "Hai già un account?",
     "no_account": "Non hai ancora uno spazio famiglia?",
     "link_login": "Accedi",
+    "invite_code": "Codice di invito",
+    "invite_code_placeholder": "XXXX-XXXX-XXXX-XXXX",
+    "invite_code_hint": "Chiedi un codice a chi gestisce l'app. Il primissimo account non ne ha bisogno.",
     "link_register": "Registrati",
     "error_default": "Si è verificato un errore durante l'accesso."
   },
@@ -484,6 +487,7 @@
     "current_password_wrong": "La password attuale non è corretta.",
     "new_password_same": "La nuova password deve essere diversa da quella attuale.",
     "password_change_required": "Devi scegliere una nuova password prima di continuare.",
+    "invite_code_invalid": "Il codice di invito manca, è sbagliato, scaduto o già usato.",
     "email_taken": "Esiste già un utente con questo indirizzo email.",
     "owner_only": "Solo un owner può farlo.",
     "last_owner": "La famiglia deve avere almeno un owner attivo.",
