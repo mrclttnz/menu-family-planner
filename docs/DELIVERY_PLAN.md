@@ -34,6 +34,10 @@ Order is the recommended execution order. "Sec" = security-sensitive.
 | 12 | `S35` | User management I: identity model split and auth refactor | #5 | GH#5 | S24, S34, S30 | M | Yes | READY |
 | 13 | `S36` | User management II: manage users in a household (UI and API) | #5 | GH#5 AC | S35 | M | Yes | DONE (PR #155) |
 | 14 | `S41` | DB utilities container: scheduled PostgreSQL backup that survives NAS reboots | #72 | OPS-1 (follow-up: #71 read-only backup role) | none | M | Partly (DB credentials, container hardening) | IN REVIEW |
+| 15 | `S70` | PostgreSQL two-session test of the household lock | #163 | SEC-F30 | S36 | S | No | DONE |
+| 16 | `S71` | Invite codes I: table, generation, cleanup, CLI | #152 | SEC-F21 (part 1) | S34 | M | Yes | PLANNED |
+| 17 | `S72` | Invite codes II: registration requires a code | #152 | SEC-F21 (part 2) | S71 | M | Yes | PLANNED |
+| 18 | `S73` | Invite codes III: registration form, runbook | #152 | SEC-F21 (part 3) | S72 | S | No | PLANNED |
 | - | `S37` | Guest attendance in planned meals | #3 | not defined | - | - | - | BLOCKED: needs spec |
 | - | `S38` | Automatic weekly menu suggestion | #4 | not defined | - | - | - | BLOCKED: needs spec |
 | - | `S39` | Recipe scraping from source URL | #6 | not defined | - | - | Yes (SSRF) | BLOCKED: needs spec |
@@ -225,6 +229,37 @@ Parallelism: S24, S26, S29 can run in parallel (different files). S25 touches `b
 - **Not verified**: pushing the images to Docker Hub (multi-arch build), and anything on the real QNAP (`RP-03`).
 - **Gates still to run**: code review and security review (Gate 6).
 
+### S70 - PostgreSQL two-session test of the household lock (GH #163)
+- **Status**: DONE (merged via PR #164, squash b0b4871). Test only, no production change. Its two-session pattern (`backend/tests/test_user_lock_postgres.py`: `pg_stat_activity` wait detection, barrier, bounded waits) is reused by S71 and S72.
+
+### S71 - Invite codes I: table, generation, cleanup, CLI (GH #152)
+- **Decisions confirmed by the user 2026-12-12**: single-use invite codes, stored in plaintext (so the operator can read them again; no endpoint or UI exposes them); a batch of 20 codes every 10 days, each valid 20 days, so up to 40 are valid at once; expired codes are deleted, used codes are kept until the same 20 days and then deleted too; generation and cleanup are lazy (no scheduler); codes are visible only through a CLI on the server; no admin role.
+- **Impact**: new table `invite_codes` (`id`, `code` unique, `created_at`, `expires_at`, `used_at` null, `used_by_household_id` null, FK `ON DELETE SET NULL`) in Alembic revision 0005 (reversible; no data migration). New `app/services/invites.py` (`ensure_invite_codes`, `generate_batch`, `purge_expired`, `consume`), new CLI `python -m app.core.invites list|generate`. Touches `app/main.py` (lifespan hook) and `app/routers/auth.py` (hook after a successful login only). `DB_SCHEMA.md`, `ARCHITECTURE.md` §6.1 and the audit SEC-F21 row updated.
+- **Scope**:
+  - Codes from `secrets` with at least 80 bits of entropy (16 base32 characters, human friendly, case-insensitive on input).
+  - `ensure_invite_codes()` is idempotent: it purges codes older than 20 days, and creates a batch of 20 only when no code was created in the last 10 days. It runs at startup and after each successful login, costs one cheap read when nothing is due, and must never break a login (errors are logged without codes and swallowed).
+  - Concurrent calls must not create two batches: lock on PostgreSQL (advisory or row lock, as in `_lock_household`), single writer on SQLite.
+  - `list` shows code, state (available, used, expired) and expiry; `generate` creates a manual batch. Codes never appear in logs: the generation log carries only counts.
+- **Tests**: batch created when none exists and not before 10 days; second call a no-op; purge at 20 days for used and unused codes; up to 40 valid at once after 10 days; failure in the hook does not fail the login; CLI output; migration up/down/round trip on both dialects; PostgreSQL two-session test: two concurrent `ensure_invite_codes` create exactly one batch (mutation check: without the lock two batches).
+- **Definition of Done**: Gate 4 and Gate 5, Gate 6 (security review: plaintext storage judged, entropy, no code in logs), docs synced, migration reversible on an empty DB and on a populated one.
+- **Not in scope**: using the codes at registration (S72).
+
+### S72 - Invite codes II: registration requires a code (GH #152)
+- **Impact**: contract change of `POST /api/v1/auth/register` (breaking for clients: new required `invite_code`, except on an empty database). `HouseholdRegisterRequest` gains `invite_code` (`extra="forbid"` kept). `ADR-0002` revised: the 409 on an existing email is answered only after a valid code, which narrows the enumeration (SEC-F27 note updated). Rate limit per IP unchanged.
+- **Scope**:
+  - Order of checks: rate limit, then the code (atomic consume: `UPDATE ... WHERE code = :c AND used_at IS NULL AND expires_at > now`, 1 row or refuse), then email 409, then bcrypt and the inserts, all in one transaction so a failed registration does not burn the code (rollback restores it). Missing, wrong, expired and used codes give the same 403 with the same message; no bcrypt runs before the code is verified.
+  - Bootstrap: when the database has no household, registration needs no code (the lifespan seeds only system lookups, never a household, so `COUNT(households) = 0` is the test). The first registration in the window is open to whoever arrives first: accepted for a fresh install, documented in the runbook (register the owner before exposing the tunnel); the same race between two simultaneous first registrations is accepted too, the second one fails on the code.
+  - `used_by_household_id` set to the new household.
+- **Impact on existing tests (large)**: about every API test registers through `/auth/register`. The `auth_headers`, `world` and similar fixtures need a code helper (a fixture that creates a valid code through the service); the first-household path is covered by its own tests. Planned as the first step of the slice and reviewed on its own.
+- **Tests**: no household or user or member created without a valid code (counts checked) for missing, malformed, wrong, expired and used codes; identical status and body in those cases; code consumed exactly once, also when two registrations race on the same code (PostgreSQL two-session test: one 201 and one 403, mutation check: a read-then-write consume lets both through); a failed registration (email taken, weak password) leaves the code usable; first household on an empty database without code, second needs one; per-IP rate limit still applies; bcrypt not called on a refused code (patched hash function); the code never in logs or error bodies; S44 route registry updated.
+- **Definition of Done**: Gate 4, 5, 6 (security audit with an addendum closing SEC-F21), docs synced (ADR-0002, ARCHITECTURE §6.1, TEST_PLAN, SECURITY_AUDIT).
+
+### S73 - Invite codes III: registration form and runbook (GH #152)
+- **Scope**: the registration form gets an "Invite code" field (IT/EN strings, no hardcoded text, no emoji, no `!`), required unless the server says the database is empty (the form always shows it; the server decides), the generic refusal is shown as a localized message and the field keeps its value; the code is not stored in the browser or logged. `DEPLOYMENT_RUNBOOK.md`: how to read the codes (`docker exec <container> python -m app.core.invites list`), the first-owner window on a fresh install, rotation and the 20 day expiry. Frontend tests for the field, the error and the payload; `designRules` and i18n key parity tests pass.
+- **Depends on** S72 deployed together: the order of release is S71, S72, S73 in one deploy (a register form without the field would fail against S72).
+- **Definition of Done**: Gate 4 and 5, docs synced; manual browser check by the user (register with a valid, a used and a wrong code).
+- **Follow-up (new issue, not in these slices)**: per-household quotas on members and dishes (SEC-F21 recommendation, `MAX_USERS_PER_HOUSEHOLD` exists since S36).
+
 ### S37 - Guest attendance in planned meals (GH #3) - BLOCKED: needs spec
 Do not slice further until a spec exists. Questions:
 1. What is a guest: a named person, an anonymous count ("+2"), or a reusable guest profile?
@@ -279,6 +314,8 @@ Epics only; do not slice. The responsive SPA from S15 is the current mobile answ
 | #23 print tech debt | S32 | |
 | #11 weekly default attendance | S33 | AC confirmed with the user 2026-12-06 |
 | #5 user management | S35, S36 | Decisions confirmed by the user 2026-12-12 |
+| #152 SEC-F21 open registration | S71, S72, S73 | Invite codes; decisions confirmed by the user 2026-12-12; quotas split to a follow-up issue |
+| #163 SEC-F30 lock test | S70 | Test only |
 | #3 guest attendance | S37 | Blocked: needs spec |
 | #4 weekly menu suggestion | S38 | Blocked: needs spec |
 | #6 recipe scraping | S39 | Blocked: needs spec |
@@ -298,4 +335,4 @@ Every in-scope item belongs to exactly one slice (#5 is intentionally split acro
 - [x] No application code or `docs/PROJECT_STATE.md` modified.
 
 ## Issue Map (created 2026-11-21)
-S24 #24 · S25 #25 · S26 #26 · S27 #27 · S28 #28 · S29 #29 · S30 #30 · S31 #31 · S34 #32 · S32 #23 · S33 #11 · S35/S36 #5 · S37 #3 · S38 #4 · S39 #6 · S40 #14/#15 · S41 #72 (follow-up #71)
+S24 #24 · S25 #25 · S26 #26 · S27 #27 · S28 #28 · S29 #29 · S30 #30 · S31 #31 · S34 #32 · S32 #23 · S33 #11 · S35/S36 #5 · S70 #163 · S71/S72/S73 #152 · S37 #3 · S38 #4 · S39 #6 · S40 #14/#15 · S41 #72 (follow-up #71)
