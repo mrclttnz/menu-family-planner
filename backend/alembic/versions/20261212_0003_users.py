@@ -41,6 +41,11 @@ def _free_member_name(taken: set[str], base: str) -> str:
 
 def upgrade() -> None:
     bind = op.get_bind()
+    _refuse_duplicate_emails(bind)
+    # Target of the composite foreign key of `users` (a user's member must be in the user's household).
+    if 'uq_members_household_id_id' not in {u['name'] for u in sa.inspect(bind).get_unique_constraints('members')}:
+        with op.batch_alter_table('members', schema=None) as batch_op:
+            batch_op.create_unique_constraint('uq_members_household_id_id', ['household_id', 'id'])
     # A pre-Alembic (legacy) database is first completed with `create_all` from the current models by
     # app.core.db_bootstrap, then stamped 0001: `users` (and the nullable columns) may already exist.
     if not sa.inspect(bind).has_table('users'):
@@ -58,7 +63,8 @@ def upgrade() -> None:
         sa.Column('updated_at', sa.DateTime(timezone=True), nullable=False),
         sa.CheckConstraint("role IN ('owner', 'member')", name='ck_users_role'),
         sa.ForeignKeyConstraint(['household_id'], ['households.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['member_id'], ['members.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['household_id', 'member_id'], ['members.household_id', 'members.id'],
+                                ondelete='CASCADE', name='fk_users_household_member'),
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('member_id')
         )
@@ -72,6 +78,17 @@ def upgrade() -> None:
         batch_op.alter_column('password_hash', existing_type=sa.String(length=255), nullable=True)
 
     _backfill(bind)
+
+
+def _refuse_duplicate_emails(bind) -> None:
+    """Two household emails that differ only by case or spaces would collide on `users.email`: stop before
+    changing anything, with a message that says what to fix (register has always lowercased, so this is rare)."""
+    dupes = bind.execute(sa.text(
+        "SELECT lower(trim(email)) FROM households WHERE email IS NOT NULL "
+        "GROUP BY lower(trim(email)) HAVING COUNT(*) > 1")).scalars().all()
+    if dupes:
+        raise RuntimeError("Migration 0003 stopped, nothing was changed: these household emails are duplicates "
+                           f"once lowercased and trimmed: {', '.join(dupes)}. Fix them, then run it again.")
 
 
 def _backfill(bind) -> None:
@@ -140,3 +157,5 @@ def downgrade() -> None:
         batch_op.drop_index(batch_op.f('ix_users_household_id'))
         batch_op.drop_index(batch_op.f('ix_users_email'))
     op.drop_table('users')
+    with op.batch_alter_table('members', schema=None) as batch_op:
+        batch_op.drop_constraint('uq_members_household_id_id', type_='unique')

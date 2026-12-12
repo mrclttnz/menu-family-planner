@@ -1,5 +1,7 @@
 """S35 (GH#5): per-person users. Login identity moved from the household to `users`; every user belongs to one
 household and is linked to exactly one Member."""
+import re
+
 import pytest
 
 from app.core.rate_limit import account_limiter
@@ -167,6 +169,26 @@ def test_change_password_revokes_the_other_sessions_of_the_same_user(client):
     other_session = _login(client, "anna@example.com").json()["access_token"]
     assert _change(client, data["access_token"]).status_code == 200
     assert client.get(f"{API}/auth/me", headers=_bearer(other_session)).status_code == 401
+
+
+def test_token_version_is_bumped_in_sql_not_from_a_stale_copy(client, db_session):
+    """SEC-F23: the increment happens in the UPDATE itself, so two concurrent changes cannot both write the
+    same version (a read-modify-write in Python would send a literal)."""
+    from sqlalchemy import event
+    data = _register(client)
+    statements = []
+
+    @event.listens_for(db_session.get_bind(), "before_cursor_execute")
+    def _capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    try:
+        assert _change(client, data["access_token"]).status_code == 200
+    finally:
+        event.remove(db_session.get_bind(), "before_cursor_execute", _capture)
+    updates = [s for s in statements if s.startswith("UPDATE users") and "token_version" in s]
+    assert updates, statements
+    assert re.search(r"token_version=\(?users\.token_version \+ [?%]", updates[0].replace(" = ", "=")), updates[0]
 
 
 def test_change_password_does_not_touch_other_users(client, db_session):

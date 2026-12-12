@@ -13,7 +13,7 @@ Family meal-planning web app (dish catalog, per-member preferences, exception-ba
 | :--- | :--- |
 | Install dependencies | `backend/.venv/bin/pip install -r backend/requirements-dev.txt` (runtime `requirements.txt` + test/lint tools; verified in a clean venv in S55) / `cd frontend && npm ci`; CI uses the same |
 | Run locally | `./run_dev.sh` (unverified; serves API + built SPA on :8000; DB is whatever `DATABASE_URL` in `.env` points to) |
-| Full test suite | `cd backend && .venv/bin/python -m pytest -q` (553 pass, 36 PostgreSQL variants skipped, about 100 s; isolated from the real DB by `tests/conftest.py`, which also lowers the bcrypt cost to 4 for speed: production stays at 12) |
+| Full test suite | `cd backend && .venv/bin/python -m pytest -q` (557 pass, 38 PostgreSQL variants skipped, about 100 s; isolated from the real DB by `tests/conftest.py`, which also lowers the bcrypt cost to 4 for speed: production stays at 12) |
 | PostgreSQL tests | `cd backend && TEST_POSTGRES_URL=postgresql+psycopg://menu_test:menu_test@localhost:55432/menu_test .venv/bin/python -m pytest -q -m postgres` (needs a throwaway `postgres:16-alpine`, see `docs/TEST_PLAN.md`; each test creates and drops its own database; the URL's database name must contain `test`) |
 | Single test | `cd backend && .venv/bin/python -m pytest tests/test_auth.py::<name>` |
 | Lint | `cd backend && .venv/bin/ruff check .`; `cd frontend && npm run lint` (ESLint, baseline of 20 warnings via `--max-warnings`; no formatter enforced) |

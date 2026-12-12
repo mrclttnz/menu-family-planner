@@ -6,6 +6,7 @@ from sqlalchemy import (
     Column,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Integer,
     String,
     UniqueConstraint,
@@ -59,6 +60,8 @@ class Member(Base):
 
     __table_args__ = (
         UniqueConstraint("household_id", "name", name="uq_household_member_name"),
+        # Target of the composite foreign key of `users`: a user's member must be in the user's household.
+        UniqueConstraint("household_id", "id", name="uq_members_household_id_id"),
     )
 
 
@@ -73,7 +76,7 @@ class User(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     household_id = Column(Integer, ForeignKey("households.id", ondelete="CASCADE"), nullable=False, index=True)
-    member_id = Column(Integer, ForeignKey("members.id", ondelete="CASCADE"), nullable=False, unique=True)
+    member_id = Column(Integer, nullable=False, unique=True)
     email = Column(String(255), nullable=False, unique=True, index=True)
     password_hash = Column(String(255), nullable=False)
     role = Column(String(20), nullable=False, default=ROLE_MEMBER, server_default=ROLE_MEMBER)
@@ -88,4 +91,7 @@ class User(Base):
 
     __table_args__ = (
         CheckConstraint("role IN ('owner', 'member')", name="ck_users_role"),
+        # The database itself refuses a user whose member belongs to another household.
+        ForeignKeyConstraint(["household_id", "member_id"], ["members.household_id", "members.id"],
+                             ondelete="CASCADE", name="fk_users_household_member"),
     )

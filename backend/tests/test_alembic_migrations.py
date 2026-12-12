@@ -51,7 +51,7 @@ def _create_legacy_tables(engine):
 
     The bootstrap's legacy fix-up still re-creates the missing tables from the current models before stamping
     0001, which is why revision 0002 must tolerate an already existing table (see its upgrade())."""
-    post_baseline = {"default_attendances"}  # S33
+    post_baseline = {"default_attendances", "users"}  # S33, S35
     tables = [t for t in Base.metadata.sorted_tables if t.name not in post_baseline]
     Base.metadata.create_all(bind=engine, tables=tables)
 
@@ -406,5 +406,66 @@ def test_revision_0003_keeps_children_of_households_when_foreign_keys_are_enforc
             assert conn.execute(text("SELECT COUNT(*) FROM households")).scalar_one() == 4
             assert conn.execute(text("SELECT COUNT(*) FROM members WHERE id IN (10, 30, 31, 40, 41)")).scalar_one() == 5
             assert conn.execute(text("SELECT COUNT(*) FROM users")).scalar_one() == 4
+    finally:
+        engine.dispose()
+
+
+def _engine_enforcing_foreign_keys(make_engine):
+    """SQLite does not enforce foreign keys by default (the app engine turns them on): do it for this one."""
+    from sqlalchemy import event
+    engine = make_engine()
+    if engine.dialect.name == "sqlite":
+        @event.listens_for(engine, "connect")
+        def _fk_on(dbapi_connection, _):
+            dbapi_connection.execute("PRAGMA foreign_keys=ON")
+    return engine
+
+
+def test_a_user_cannot_be_linked_to_a_member_of_another_household(make_engine):
+    """SEC-F24: the database itself refuses it (composite foreign key), not only the application."""
+    from sqlalchemy.exc import IntegrityError
+    engine = _engine_enforcing_foreign_keys(make_engine)
+    _at_0002_with_households(engine)
+    upgrade_database(engine)
+    ts = "'2026-01-01', '2026-01-01'"
+    with pytest.raises(IntegrityError):  # member 10 belongs to household 1
+        _exec(engine, "INSERT INTO users (household_id, member_id, email, password_hash, role, is_active, "
+                      "must_change_password, token_version, created_at, updated_at) "
+                      f"VALUES (2, 10, 'x@example.com', 'h', 'member', TRUE, FALSE, 0, {ts})")
+
+
+def test_revision_0003_refuses_household_emails_that_collide_once_normalized(make_engine):
+    """SEC-F25: stop before changing anything, naming the emails."""
+    engine = make_engine()
+    with engine.begin() as conn:
+        command.upgrade(alembic_config(conn), "0002")
+    ts = "'2026-01-01', '2026-01-01'"
+    _exec(engine, "INSERT INTO households (id, name, email, password_hash, created_at, updated_at) VALUES "
+                  f"(1, 'A', 'dup@example.com', 'h1', {ts}), (2, 'B', 'DUP@example.com ', 'h2', {ts})")
+
+    with pytest.raises(Exception, match="dup@example.com"):
+        upgrade_database(engine)
+
+    with engine.connect() as conn:
+        assert current_revision(conn) == "0002"
+        assert conn.execute(text("SELECT COUNT(*) FROM households WHERE email IS NOT NULL")).scalar_one() == 2
+    assert "users" not in inspect(engine).get_table_names()
+
+
+def test_sqlite_upgrade_fails_and_rolls_back_when_it_leaves_a_dangling_foreign_key(tmp_path):
+    """SEC-F24: with foreign keys off during the revisions, the bootstrap checks them afterwards."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'dangling.sqlite'}")
+    try:
+        with engine.begin() as conn:
+            command.upgrade(alembic_config(conn), "0002")
+        _exec(engine, "INSERT INTO members (id, household_id, name, is_child, created_at, updated_at) "
+                      "VALUES (1, 99, 'Orfano', FALSE, '2026-01-01', '2026-01-01')")  # household 99 does not exist
+
+        with pytest.raises(DatabaseBootstrapError, match="Foreign key check failed"):
+            upgrade_database(engine)
+
+        with engine.connect() as conn:
+            assert current_revision(conn) == "0002"
+        assert "users" not in inspect(engine).get_table_names()
     finally:
         engine.dispose()

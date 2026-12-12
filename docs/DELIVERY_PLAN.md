@@ -206,6 +206,7 @@ Parallelism: S24, S26, S29 can run in parallel (different files). S25 touches `b
   - Rules: last active owner cannot be demoted, deactivated or deleted; no role escalation by non-owners; every query scoped by household; email unique globally (409, coherent with ADR-0002); an owner cannot lock themselves out by mistake (confirmation in the UI).
   - UI: "Users" page visible to owners only, IT/EN, `UI_DESIGN.md` rules; the owner's own Member is marked in the members list.
   - Logging without secrets; no passwords in responses or logs.
+- **Security audit items (SEC-F22, SEC-F24, S35 addendum)**: one single owner-only dependency used by every user-management route; the S44 registry extended with the new routes and a member-role 403 matrix; the last-active-owner rule enforced under a row lock (concurrent demotions cannot leave zero owners); the Member chosen for a user is filtered by household in the application (the database already refuses a cross-household link); a reset or deactivation bumps `token_version`.
 - **Definition of Done**: AC of the issue; authorization matrix tests (member cannot manage users, cannot escalate, cannot touch other households, last owner, two owners can manage each other); S44 registry extended with the new routes; rate limits; audit-friendly logs checked for secrets; security review gate; docs synced.
 - **Not in scope**: password reset by email, email verification, invitations, per-role limits on dishes/preferences/attendance (the issue says everyone sees and edits the whole household).
 

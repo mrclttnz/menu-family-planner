@@ -119,7 +119,8 @@ def change_password(req: ChangePasswordRequest, user: User = Depends(get_current
     clear_failed_logins(throttle_key)
     user.password_hash = hash_password(req.new_password)
     user.must_change_password = False
-    user.token_version += 1
+    # Atomic in SQL: two concurrent changes cannot both read the same version and leave two valid tokens.
+    user.token_version = User.token_version + 1
     db.commit()
     db.refresh(user)
     return token_response(user)
