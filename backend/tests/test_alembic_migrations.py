@@ -300,6 +300,10 @@ def _at_0002_with_households(engine):
                   f"(10, 1, 'Anna', FALSE, {ts}), "                       # household 1: exactly one member
                   f"(30, 3, 'Luca', FALSE, {ts}), (31, 3, 'Sara', FALSE, {ts}), "  # household 3: several
                   f"(40, 4, 'Neri', FALSE, {ts}), (41, 4, 'Paolo', FALSE, {ts})")  # household 4: name taken
+    if engine.dialect.name == "postgresql":
+        # Explicit ids do not advance the sequences: do it, or the ids the backfill generates would collide.
+        for table in ("households", "members"):
+            _exec(engine, f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), (SELECT MAX(id) FROM {table}))")
 
 
 def test_revision_0003_backfills_one_owner_per_household(make_engine):
@@ -382,3 +386,25 @@ def test_revision_0003_empties_the_credential_of_a_household_that_already_has_a_
         assert conn.execute(text(
             "SELECT COUNT(*) FROM households WHERE email IS NOT NULL OR password_hash IS NOT NULL")).scalar_one() == 0
         assert conn.execute(text("SELECT COUNT(*) FROM users WHERE household_id = 1")).scalar_one() == 1
+
+
+def test_revision_0003_keeps_children_of_households_when_foreign_keys_are_enforced(tmp_path):
+    """SQLite recreates `households` (batch) to make two columns nullable: with `PRAGMA foreign_keys=ON` the
+    DROP of the old table would cascade-delete every member. The bootstrap engine has no such listener, which
+    is what keeps production safe; this pins that the data survives even if a connection did enforce them."""
+    from sqlalchemy import event
+    engine = create_engine(f"sqlite:///{tmp_path / 'fk.sqlite'}")
+
+    @event.listens_for(engine, "connect")
+    def _fk_on(dbapi_connection, _):
+        dbapi_connection.execute("PRAGMA foreign_keys=ON")
+
+    try:
+        _at_0002_with_households(engine)
+        upgrade_database(engine)
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT COUNT(*) FROM households")).scalar_one() == 4
+            assert conn.execute(text("SELECT COUNT(*) FROM members WHERE id IN (10, 30, 31, 40, 41)")).scalar_one() == 5
+            assert conn.execute(text("SELECT COUNT(*) FROM users")).scalar_one() == 4
+    finally:
+        engine.dispose()

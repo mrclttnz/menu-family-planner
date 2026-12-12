@@ -146,11 +146,30 @@ def upgrade_database(engine: Engine | None = None) -> None:
                 )
             with engine.begin() as conn:
                 command.stamp(alembic_config(conn), BASELINE_REVISION)
-        with engine.begin() as conn:
-            command.upgrade(alembic_config(conn), "head")
+        _upgrade_to_head(engine)
     finally:
         if own_engine:
             engine.dispose()
+
+
+def _upgrade_to_head(engine: Engine) -> None:
+    """`alembic upgrade head`. On SQLite, foreign keys are off while the revisions run (the Alembic-recommended
+    way): `batch_alter_table` recreates a table, and dropping the old one with `foreign_keys=ON` would cascade-delete
+    every child row (members, dishes, ...). The previous setting is restored afterwards."""
+    with engine.connect() as conn:
+        sqlite = conn.dialect.name == "sqlite"
+        if sqlite:
+            # PRAGMA foreign_keys is a no-op inside a transaction: set it before the migration begins.
+            fk_before = conn.exec_driver_sql("PRAGMA foreign_keys").scalar()
+            conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            conn.commit()
+        try:
+            with conn.begin():
+                command.upgrade(alembic_config(conn), "head")
+        finally:
+            if sqlite:
+                conn.exec_driver_sql(f"PRAGMA foreign_keys={'ON' if fk_before else 'OFF'}")
+                conn.commit()
 
 
 def assert_schema_current(engine: Engine) -> None:

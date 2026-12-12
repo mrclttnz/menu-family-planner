@@ -25,6 +25,13 @@ export const getToken = (): string | null => localStorage.getItem(TOKEN_KEY)
 export const setToken = (token: string): void => localStorage.setItem(TOKEN_KEY, token)
 export const clearToken = (): void => localStorage.removeItem(TOKEN_KEY)
 
+// The app registers what to do when the server rejects the stored token (revoked by a password change made
+// elsewhere, user deactivated, expired): without it the UI would stay "logged in" over data that no longer loads.
+let unauthorizedHandler: (() => void) | null = null
+export const setUnauthorizedHandler = (handler: (() => void) | null): void => {
+  unauthorizedHandler = handler
+}
+
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const token = getToken()
   const headers = new Headers(options.headers || {})
@@ -49,6 +56,8 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
   if (response.status === 401) {
     clearToken()
+    // Only a request that carried a token means a session ended (a wrong password at login has none).
+    if (token) unauthorizedHandler?.()
   }
 
   if (!response.ok) {

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, type SetStateAction } from 'react'
-import { api, getToken, clearToken } from './api'
+import { api, getToken, clearToken, setUnauthorizedHandler } from './api'
 import {
   Household,
   AuthUser,
@@ -184,6 +184,18 @@ export function App() {
       cancelled = true
     }
   }, [household, activeTab])
+
+  // The server ended the session (token revoked, user deactivated): back to the login screen.
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setHousehold(null)
+      setUser(null)
+      setChangePasswordOpen(false)
+      setCalendarSlots([])
+      setSignOuts((n) => n + 1)
+    })
+    return () => setUnauthorizedHandler(null)
+  }, [])
 
   const handleLogout = () => {
     clearToken()

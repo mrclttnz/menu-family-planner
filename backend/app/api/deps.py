@@ -1,6 +1,6 @@
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.core.security import decode_access_token
@@ -47,7 +47,8 @@ def get_current_user_allow_pending(
     if household_id is None or user_id is None or version is None:
         raise credentials_exception
 
-    user = db.query(User).filter(User.id == user_id, User.household_id == household_id).first()
+    user = (db.query(User).options(joinedload(User.household))  # one query: the household is needed on every request
+            .filter(User.id == user_id, User.household_id == household_id).first())
     if user is None or user.household is None or not user.is_active or user.token_version != version:
         raise credentials_exception
     return user

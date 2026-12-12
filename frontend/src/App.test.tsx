@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from './App'
-import { api } from './api'
+import { api, setUnauthorizedHandler } from './api'
 import type { AuthSession, Me } from './types'
 
 vi.mock('./api', () => {
@@ -10,6 +10,7 @@ vi.mock('./api', () => {
     getToken: () => 'stored-token',
     setToken: vi.fn(),
     clearToken: vi.fn(),
+    setUnauthorizedHandler: vi.fn(),
     api: {
       getMe: vi.fn(),
       changePassword: vi.fn(),
@@ -52,5 +53,19 @@ describe('App with a temporary password', () => {
     vi.mocked(api.getMe).mockResolvedValue(me(false))
     render(<App />)
     await waitFor(() => expect(api.getMembers).toHaveBeenCalled())
+  })
+})
+
+describe('App when the server ends the session', () => {
+  it('goes back to the login screen instead of staying logged in over empty data', async () => {
+    vi.mocked(api.getMe).mockResolvedValue(me(false))
+    render(<App />)
+    await waitFor(() => expect(api.getMembers).toHaveBeenCalled())
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    const registered = vi.mocked(setUnauthorizedHandler).mock.calls.map((c) => c[0]).filter(Boolean)
+    act(() => registered[registered.length - 1]!())
+
+    expect(await screen.findByRole('dialog', { name: 'Welcome to Menu Design' })).toBeInTheDocument()
   })
 })
