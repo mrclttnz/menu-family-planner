@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react'
+import { reportError } from '../notify'
 import { Trans, useTranslation } from 'react-i18next'
 import { Dish, DishStatus, CourseType, SourceType, SlotDishNote, DishImportResult } from '../types'
 import { api } from '../api'
@@ -231,7 +232,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
       const notesData = await api.getDishNotes(dish.id)
       setHistoryNotes(notesData)
     } catch (err) {
-      console.error('Failed to load dish notes:', err)
+      reportError('Failed to load dish notes:', err)
       setHistoryNotes([])
     } finally {
       setLoadingHistory(false)

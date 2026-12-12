@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
+import { reportError, clearReportedError } from './notify'
+import { ErrorToast } from './components/ErrorToast'
 import { api, getToken, clearToken, setUnauthorizedHandler } from './api'
 import {
   Household,
@@ -187,7 +189,7 @@ export function App() {
       .then((data) => {
         if (!cancelled) setDefaultAttendance(data)
       })
-      .catch((err) => console.error('Failed to load default attendance:', err))
+      .catch((err) => reportError('Failed to load default attendance:', err))
     return () => {
       cancelled = true
     }
@@ -214,6 +216,7 @@ export function App() {
     setCalendarSlots([])
     setLoadError(false)
     setDataReady(false)
+    clearReportedError()
     setSignOuts((n) => n + 1)
   }
 
@@ -228,7 +231,7 @@ export function App() {
       const updatedCalendar = await api.getCalendar(startDate, endDate)
       applyCalendarSlots(updatedCalendar)
     } catch (err) {
-      console.error('Failed to toggle attendance:', err)
+      reportError('Failed to toggle attendance:', err)
     }
   }
 
@@ -258,7 +261,7 @@ export function App() {
         applyCalendarSlots(updatedCalendar)
       }
     } catch (err) {
-      console.error('Failed to update slot attendance:', err)
+      reportError('Failed to update slot attendance:', err)
       throw err
     }
   }
@@ -283,7 +286,7 @@ export function App() {
       const updatedCalendar = await api.getCalendar(startDate, endDate)
       applyCalendarSlots(updatedCalendar)
     } catch (err) {
-      console.error('Failed to assign dish:', err)
+      reportError('Failed to assign dish:', err)
     }
   }
 
@@ -294,7 +297,7 @@ export function App() {
       const updatedCalendar = await api.getCalendar(startDate, endDate)
       applyCalendarSlots(updatedCalendar)
     } catch (err) {
-      console.error('Failed to update slot dish:', err)
+      reportError('Failed to update slot dish:', err)
       throw err
     }
   }
@@ -304,7 +307,7 @@ export function App() {
     try {
       applyCalendarSlots(await api.getCalendar(startDate, endDate))
     } catch (err) {
-      console.error('Failed to reload calendar:', err)
+      reportError('Failed to reload calendar:', err)
     }
   }
 
@@ -314,7 +317,7 @@ export function App() {
       await api.removeDishFromSlot(slotId, dishId)
     } catch (err) {
       // A 404 means it was already gone (double click, stale view): refresh anyway to realign (#86).
-      console.error('Failed to remove dish:', err)
+      reportError('Failed to remove dish:', err)
     }
     await refreshCalendarQuietly()
   }
@@ -326,7 +329,7 @@ export function App() {
       const updatedCalendar = await api.getCalendar(startDate, endDate)
       applyCalendarSlots(updatedCalendar)
     } catch (err) {
-      console.error('Failed to add note:', err)
+      reportError('Failed to add note:', err)
     }
   }
 
@@ -336,7 +339,7 @@ export function App() {
       await api.deleteSlotDishNote(slotId, dishId, noteId)
     } catch (err) {
       // A 404 means it was already gone (double click, stale view): refresh anyway to realign (#86).
-      console.error('Failed to delete note:', err)
+      reportError('Failed to delete note:', err)
     }
     await refreshCalendarQuietly()
   }
@@ -353,7 +356,7 @@ export function App() {
       const updatedCalendar = await api.getCalendar(startDate, endDate)
       applyCalendarSlots(updatedCalendar)
     } catch (err) {
-      console.error('Failed to set meal rating:', err)
+      reportError('Failed to set meal rating:', err)
     }
   }
 
@@ -363,7 +366,7 @@ export function App() {
       await api.deleteSlotDishRating(slotId, dishId, memberId)
     } catch (err) {
       // A 404 means it was already gone (double click, stale view): refresh anyway to realign (#86).
-      console.error('Failed to delete meal rating:', err)
+      reportError('Failed to delete meal rating:', err)
     }
     await refreshCalendarQuietly()
   }
@@ -375,7 +378,7 @@ export function App() {
       const updatedCalendar = await api.getCalendar(startDate, endDate)
       applyCalendarSlots(updatedCalendar)
     } catch (err) {
-      console.error('Failed to create custom slot:', err)
+      reportError('Failed to create custom slot:', err)
     }
   }
 
@@ -386,7 +389,7 @@ export function App() {
       const updatedCalendar = await api.getCalendar(startDate, endDate)
       applyCalendarSlots(updatedCalendar)
     } catch (err) {
-      console.error('Failed to delete slot:', err)
+      reportError('Failed to delete slot:', err)
     }
   }
 
@@ -411,7 +414,7 @@ export function App() {
       const updatedCalendar = await api.getCalendar(startDate, endDate)
       applyCalendarSlots(updatedCalendar)
     } catch (err) {
-      console.error('Failed to delete meal type slots:', err)
+      reportError('Failed to delete meal type slots:', err)
     }
   }
 
@@ -421,7 +424,7 @@ export function App() {
       const updatedSlot = await api.updateSlotNotes(slotId, notes)
       applyCalendarSlots((prev) => prev.map((s) => (s.id === slotId ? updatedSlot : s)))
     } catch (err) {
-      console.error('Failed to update slot notes:', err)
+      reportError('Failed to update slot notes:', err)
     }
   }
 
@@ -548,6 +551,8 @@ export function App() {
           onClose={() => setChangePasswordOpen(false)}
         />
       )}
+
+      <ErrorToast />
 
       {loadError && (
         <div role="alert" className="max-w-full xl:max-w-[1552px] w-full mx-auto px-2 sm:px-3 pt-2 print:hidden">

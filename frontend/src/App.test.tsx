@@ -86,3 +86,17 @@ describe('App when the data cannot be loaded (#156)', () => {
     expect(screen.getByRole('main')).toBeVisible()
   })
 })
+
+describe('App when an action fails (#156)', () => {
+  it('tells the user when the default attendance of the planner cannot be loaded', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.mocked(api.getMe).mockResolvedValue(me(false))
+    vi.mocked(api.getDefaultAttendance).mockRejectedValueOnce(new Error('Internal server error.'))
+    render(<App />)
+    await waitFor(() => expect(api.getMembers).toHaveBeenCalled())
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Meal Plan/ })[0])
+    expect(await screen.findByRole('alert')).toHaveTextContent('The action did not go through: Internal server error.')
+  })
+})

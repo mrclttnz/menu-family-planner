@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react'
+import { reportError } from '../notify'
 import { maxPrintLines } from '../printFit'
 import { PrintStyles } from './print/PrintStyles'
 import { PrintHeader } from './print/PrintHeader'
@@ -2338,7 +2339,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     await onSaveSlotAttendance(attendanceModalSlot.id, Array.from(draftAbsentIds))
                     setAttendanceModalSlot(null)
                   } catch (err) {
-                    console.error('Failed to save attendance:', err)
+                    reportError('Failed to save attendance:', err)
                   } finally {
                     setIsSavingAttendance(false)
                   }
