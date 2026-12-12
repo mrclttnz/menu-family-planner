@@ -15,6 +15,7 @@ from app.core.database import Base
 from app.core.db_bootstrap import (
     BASELINE_REVISION,
     DatabaseBootstrapError,
+    _ensure_members_household_unique,
     alembic_config,
     assert_schema_current,
     current_revision,
@@ -376,7 +377,9 @@ def test_revision_0003_empties_the_credential_of_a_household_that_already_has_a_
     with engine.begin() as conn:
         command.upgrade(alembic_config(conn), "0003")
         command.downgrade(alembic_config(conn), "0002")  # credentials back on the households, users dropped
-    Base.metadata.create_all(bind=engine)  # `users` back (empty), as create_all does on a legacy database
+    # `users` back (empty), as the legacy bootstrap path does: unique pair on members first (PostgreSQL), then create_all.
+    _ensure_members_household_unique(engine)
+    Base.metadata.create_all(bind=engine)
     _exec(engine, "INSERT INTO users (household_id, member_id, email, password_hash, role, is_active, "
                   "must_change_password, token_version, created_at, updated_at) "
                   "SELECT household_id, id, 'rossi@example.com', 'hash-1', 'owner', TRUE, FALSE, 0, "
