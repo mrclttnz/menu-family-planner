@@ -1,6 +1,7 @@
 """S71 (GH#152, SEC-F21): invite codes table, lazy generation and purge, login hook, CLI."""
 import logging
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from dialects import ON_BOTH_DIALECTS
@@ -192,7 +193,7 @@ def test_after_a_failure_the_maintenance_waits_before_trying_again(db_session, m
         raise RuntimeError("read-only database")
     monkeypatch.setattr(invites, "ensure_invite_codes", boom)
     clock = [1000.0]
-    monkeypatch.setattr(invites.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(invites, "time", SimpleNamespace(monotonic=lambda: clock[0]))
 
     with caplog.at_level(logging.ERROR, logger="app.invites"):
         for _ in range(5):  # five logins in a row
@@ -220,7 +221,7 @@ def test_a_success_clears_the_backoff(db_session, monkeypatch):
         return real(db, now)
     monkeypatch.setattr(invites, "ensure_invite_codes", flaky)
     clock = [1000.0]
-    monkeypatch.setattr(invites.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(invites, "time", SimpleNamespace(monotonic=lambda: clock[0]))
 
     invites.ensure_invite_codes_safely(db_session)  # fails, backoff starts
     clock[0] += invites.RETRY_AFTER_FAILURE_SECONDS

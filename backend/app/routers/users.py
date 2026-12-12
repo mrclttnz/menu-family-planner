@@ -7,8 +7,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import require_owner
+from app.core.config import settings
 from app.core.database import get_db
-from app.core.quotas import MAX_MEMBERS_PER_HOUSEHOLD, MEMBER_LIMIT, ensure_below
+from app.core.quotas import MEMBER_LIMIT, ensure_below
 from app.core.rate_limit import rate_limit_user_admin
 from app.core.security import hash_password
 from app.models.household import ROLE_OWNER, Household, Member, User
@@ -99,7 +100,7 @@ def create_user(req: UserCreate, owner: User = Depends(require_owner), db: Sessi
                                    Member.name.ilike(escape_like(req.new_member_name), escape=LIKE_ESCAPE)).first():
             raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                                 detail="A member with this name already exists in your household.")
-        ensure_below(db, Member, owner.household_id, MAX_MEMBERS_PER_HOUSEHOLD, MEMBER_LIMIT)
+        ensure_below(db, Member, owner.household_id, settings.MAX_MEMBERS_PER_HOUSEHOLD, MEMBER_LIMIT)
         member = Member(household_id=owner.household_id, name=req.new_member_name, is_child=req.new_member_is_child)
         db.add(member)
         db.flush()

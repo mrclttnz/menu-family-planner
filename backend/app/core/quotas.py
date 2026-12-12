@@ -1,7 +1,8 @@
 """Per-household quotas (GH#169, follow-up of SEC-F21): what one household can store.
 
 Registration needs an invite code since S72, but a registered household could still fill the database with members,
-dishes and tags. The limits are generous for a family and plain constants (no setting: nobody should tune them away).
+dishes and tags. The limits are settings (`MAX_MEMBERS_PER_HOUSEHOLD`, `MAX_DISHES_PER_HOUSEHOLD`,
+`MAX_TAGS_PER_HOUSEHOLD`, defaults 50, 5000 and 500, each >= 1) read at every check, so a change needs only a restart.
 Users have their own limit in `app/routers/users.py` (`MAX_USERS_PER_HOUSEHOLD`, S36). The check is a count before the
 insert, so two simultaneous requests can overshoot by a few rows: the aim is a bound, not an exact cap.
 """
@@ -9,20 +10,20 @@ from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-MAX_MEMBERS_PER_HOUSEHOLD = 50
-MAX_DISHES_PER_HOUSEHOLD = 5000  # same as the rows of one import file
-MAX_TAGS_PER_HOUSEHOLD = 500
+from app.core.config import settings
 
 MEMBER_LIMIT = "This household reached the maximum number of members."
 DISH_LIMIT = "This household reached the maximum number of dishes."
 TAG_LIMIT = "This household reached the maximum number of tags."
-# Import rows are reported in Italian like every other import message.
-DISH_LIMIT_IMPORT_MESSAGE = (
-    f"La famiglia ha raggiunto il numero massimo di piatti ({MAX_DISHES_PER_HOUSEHOLD}): riga non importata."
-)
-TAG_LIMIT_IMPORT_MESSAGE = (
-    f"La famiglia raggiungerebbe il numero massimo di tag ({MAX_TAGS_PER_HOUSEHOLD}): riga non importata."
-)
+
+
+def dish_limit_import_message() -> str:
+    """Import rows are reported in Italian like every other import message."""
+    return f"La famiglia ha raggiunto il numero massimo di piatti ({settings.MAX_DISHES_PER_HOUSEHOLD}): riga non importata."
+
+
+def tag_limit_import_message() -> str:
+    return f"La famiglia raggiungerebbe il numero massimo di tag ({settings.MAX_TAGS_PER_HOUSEHOLD}): riga non importata."
 
 
 def ensure_below(db: Session, model, household_id: int, limit: int, message: str) -> None:

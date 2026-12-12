@@ -262,8 +262,8 @@ Parallelism: S24, S26, S29 can run in parallel (different files). S25 touches `b
 - **Follow-up (new issue, not in these slices)**: per-household quotas on members and dishes (SEC-F21 recommendation, `MAX_USERS_PER_HOUSEHOLD` exists since S36).
 
 ### S74 - Follow-ups of the invite codes: quotas, SEC-F32, SEC-F35 (GH #169, #170, #171)
-- **Decisions taken by the assistant, to be corrected if wrong**: quotas of 50 members, 5000 dishes (the rows of one import file) and 500 tags per household as plain constants; custom course/source types, meal slots and ratings not limited; SEC-F32 solved with a PostgreSQL advisory lock (keeps the install flow), not by dropping the exemption; SEC-F35 backoff of 10 minutes in memory per process.
-- **Scope**: `app/core/quotas.py` (`ensure_below`), checks in `POST /members`, `POST /users` (new Member), `POST /dishes`, `POST /taxonomies/tags` and the dish import (row errors, updates allowed, no tag past the limit); frontend messages IT/EN; `_is_first_household` with `pg_advisory_xact_lock`; `ensure_invite_codes_safely` backoff.
+- **Decisions taken by the assistant, to be corrected if wrong**: quotas of 50 members, 5000 dishes (the rows of one import file) and 500 tags per household as settings (the user asked for settings, not constants; defaults mine); custom course/source types, meal slots and ratings not limited; SEC-F32 solved with a PostgreSQL advisory lock (keeps the install flow), not by dropping the exemption; SEC-F35 backoff of 10 minutes in memory per process.
+- **Scope**: `app/core/quotas.py` (`ensure_below`), checks in `POST /members`, `POST /users` (new Member), `POST /dishes`, `PUT /dishes/{id}` (new tags), `POST /taxonomies/tags` and the dish import (row errors, updates allowed, no tag past the limit); frontend messages IT/EN; `_is_first_household` with `pg_advisory_xact_lock`; `ensure_invite_codes_safely` backoff.
 - **Definition of Done**: tests with mutation checks for every check, PostgreSQL two-session test for SEC-F32, docs synced (ARCHITECTURE 6.1, SECURITY_AUDIT section 17, TEST_PLAN, runbook 5d), review gate.
 
 ### S37 - Guest attendance in planned meals (GH #3) - BLOCKED: needs spec

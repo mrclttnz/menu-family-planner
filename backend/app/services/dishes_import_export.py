@@ -20,12 +20,8 @@ from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.quotas import (
-    DISH_LIMIT_IMPORT_MESSAGE,
-    MAX_DISHES_PER_HOUSEHOLD,
-    MAX_TAGS_PER_HOUSEHOLD,
-    TAG_LIMIT_IMPORT_MESSAGE,
-)
+from app.core.config import settings
+from app.core.quotas import dish_limit_import_message, tag_limit_import_message
 from app.models.dish import Dish, DishCourse, DishTag, Tag
 from app.models.taxonomy import CourseType, DishStatus, SourceType
 from app.schemas.dish import DishImportResult, DishImportRowError
@@ -957,8 +953,8 @@ def _import_dishes(
             continue
 
         # Household quota (#169): a new dish past the limit is reported and not created; updates are always fine.
-        if not existing_dish and len(existing_dishes) + created_count >= MAX_DISHES_PER_HOUSEHOLD:
-            errors.append(DishImportRowError(row=row_num, dish_title=clean_title, error=DISH_LIMIT_IMPORT_MESSAGE))
+        if not existing_dish and len(existing_dishes) + created_count >= settings.MAX_DISHES_PER_HOUSEHOLD:
+            errors.append(DishImportRowError(row=row_num, dish_title=clean_title, error=dish_limit_import_message()))
             continue
 
         # Count what this row would create before creating anything, so a row over the budget leaves no trace.
@@ -975,8 +971,8 @@ def _import_dishes(
             if tag_exact.get(_exact_key(clean_t[:MAX_TAXONOMY_NAME_LENGTH])) is None and t_key not in tag_map:
                 new_tag_keys.add(t_key)
         new_here += len(new_tag_keys)
-        if len(tag_objs) + new_tags_count + len(new_tag_keys) > MAX_TAGS_PER_HOUSEHOLD:
-            errors.append(DishImportRowError(row=row_num, dish_title=clean_title, error=TAG_LIMIT_IMPORT_MESSAGE))
+        if len(tag_objs) + new_tags_count + len(new_tag_keys) > settings.MAX_TAGS_PER_HOUSEHOLD:
+            errors.append(DishImportRowError(row=row_num, dish_title=clean_title, error=tag_limit_import_message()))
             continue
         if new_taxonomy_count + new_here > MAX_NEW_TAXONOMY_PER_FILE:
             errors.append(DishImportRowError(row=row_num, dish_title=clean_title, error=TOO_MANY_NEW_TAXONOMY_MESSAGE))

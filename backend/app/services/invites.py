@@ -30,7 +30,7 @@ CODE_LENGTH = 16
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _ADVISORY_LOCK_KEY = 152_001  # PostgreSQL advisory lock shared by every process running the maintenance
 RETRY_AFTER_FAILURE_SECONDS = 600  # SEC-F35: after a failed maintenance, the next attempt waits this long
-_retry_not_before: Optional[float] = None  # time.monotonic() value, per process
+_retry_not_before: Optional[float] = None  # time.monotonic() value, per process; deliberately unlocked: a race at the window edge costs one extra attempt
 _process_lock = threading.Lock()  # SQLite (single process, dev only) and a cheap guard on PostgreSQL
 
 STATE_AVAILABLE, STATE_USED, STATE_EXPIRED = "available", "used", "expired"
