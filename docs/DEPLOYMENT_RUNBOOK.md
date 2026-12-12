@@ -167,7 +167,7 @@ What changes for the data: every household keeps its login, now as the first **o
    `docker exec menu-design-postgres psql -U menu_user -d menu_design -c "SELECT lower(trim(email)), count(*) FROM households GROUP BY 1 HAVING count(*) > 1;"`
 3. Note how many households and members there are, to compare afterwards:
    `docker exec menu-design-postgres psql -U menu_user -d menu_design -c "SELECT (SELECT count(*) FROM households) AS households, (SELECT count(*) FROM members) AS members;"`
-4. Build and push the images from the development PC: `./scripts/build_and_push_dockerhub.sh <user> <tag>`; use that `<tag>` as `APP_IMAGE` in `.env.production` (a new tag, so the previous image stays available for a rollback).
+4. Build and push the images from the development PC: `./scripts/build_and_push_dockerhub.sh <user> <tag>`; use that `<tag>` as `APP_IMAGE` in `.env.production` (a new tag, so the previous image stays available for a rollback). Any tag other than `latest` is also pushed as `latest`; add `--no-latest` to skip that. Pin `APP_IMAGE` to the tag, not to `latest`.
 
 **Deploy**: `docker compose -f docker-compose.prod.yml --env-file .env.production pull app && docker compose -f docker-compose.prod.yml --env-file .env.production up -d app` (a single app replica: concurrent bootstraps are not guarded).
 
