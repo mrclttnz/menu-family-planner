@@ -34,7 +34,7 @@ Order is the recommended execution order. "Sec" = security-sensitive.
 | 12 | `S35` | User management I: identity model split and auth refactor | #5 | GH#5 | S24, S34, S30 | M | Yes | READY |
 | 13 | `S36` | User management II: manage users in a household (UI and API) | #5 | GH#5 AC | S35 | M | Yes | DONE (PR #155) |
 | 14 | `S41` | DB utilities container: scheduled PostgreSQL backup that survives NAS reboots | #72 | OPS-1 (follow-up: #71 read-only backup role) | none | M | Partly (DB credentials, container hardening) | IN REVIEW |
-| 15 | `S70` | PostgreSQL two-session test of the household lock | #163 | SEC-F30 | S36 | S | No | IN REVIEW (PR #164) |
+| 15 | `S70` | PostgreSQL two-session test of the household lock | #163 | SEC-F30 | S36 | S | No | DONE |
 | 16 | `S71` | Invite codes I: table, generation, cleanup, CLI | #152 | SEC-F21 (part 1) | S34 | M | Yes | PLANNED |
 | 17 | `S72` | Invite codes II: registration requires a code | #152 | SEC-F21 (part 2) | S71 | M | Yes | PLANNED |
 | 18 | `S73` | Invite codes III: registration form, runbook | #152 | SEC-F21 (part 3) | S72 | S | No | PLANNED |
@@ -230,7 +230,7 @@ Parallelism: S24, S26, S29 can run in parallel (different files). S25 touches `b
 - **Gates still to run**: code review and security review (Gate 6).
 
 ### S70 - PostgreSQL two-session test of the household lock (GH #163)
-- **Status**: IN REVIEW (PR #164). Test only, no production change. Its two-session pattern (`backend/tests/test_user_lock_postgres.py`: `pg_stat_activity` wait detection, barrier, bounded waits) is reused by S71 and S72.
+- **Status**: DONE (merged via PR #164, squash b0b4871). Test only, no production change. Its two-session pattern (`backend/tests/test_user_lock_postgres.py`: `pg_stat_activity` wait detection, barrier, bounded waits) is reused by S71 and S72.
 
 ### S71 - Invite codes I: table, generation, cleanup, CLI (GH #152)
 - **Decisions confirmed by the user 2026-12-12**: single-use invite codes, stored in plaintext (so the operator can read them again; no endpoint or UI exposes them); a batch of 20 codes every 10 days, each valid 20 days, so up to 40 are valid at once; expired codes are deleted, used codes are kept until the same 20 days and then deleted too; generation and cleanup are lazy (no scheduler); codes are visible only through a CLI on the server; no admin role.
