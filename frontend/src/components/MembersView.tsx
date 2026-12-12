@@ -1,7 +1,8 @@
 import React, { useRef, useState } from 'react'
 import { useModalDialog } from '../useModalDialog'
 import { useTranslation } from 'react-i18next'
-import { Member } from '../types'
+import { AuthUser, Member } from '../types'
+import { UsersSection } from './UsersSection'
 import { Users, UserPlus, Trash2, Edit2, Baby, Smile, X } from 'lucide-react'
 
 interface MembersViewProps {
@@ -9,6 +10,9 @@ interface MembersViewProps {
   onAddMember: (payload: { name: string; avatar_color?: string; is_child?: boolean }) => Promise<void>
   onUpdateMember: (id: number, payload: { name?: string; avatar_color?: string; is_child?: boolean }) => Promise<void>
   onDeleteMember: (id: number) => Promise<void>
+  /** The logged-in user: owners also get the user management section. */
+  currentUser?: AuthUser | null
+  onMembersChanged?: () => Promise<void>
 }
 
 const COLOR_PALETTE = [
@@ -27,6 +31,8 @@ export const MembersView: React.FC<MembersViewProps> = ({
   onAddMember,
   onUpdateMember,
   onDeleteMember,
+  currentUser = null,
+  onMembersChanged = async () => {},
 }) => {
   const { t } = useTranslation()
 
@@ -221,7 +227,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
                   </div>
                   <div>
                     <h4 className="font-medium text-slate-900 text-xs sm:text-sm">{m.name}</h4>
-                    <div className="flex items-center space-x-2 mt-0.5">
+                    <div className="flex flex-wrap items-center gap-2 mt-0.5">
                       {m.is_child ? (
                         <span className="flex items-center space-x-1 text-xs text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md font-medium border border-amber-200">
                           <Baby className="w-3 h-3" />
@@ -232,6 +238,12 @@ export const MembersView: React.FC<MembersViewProps> = ({
                           <Smile className="w-3 h-3 text-slate-400" />
                           <span>{t('members.adult_badge')}</span>
                         </span>
+                      )}
+                      {m.has_user && (
+                        <span className="text-xs text-brand-700 bg-brand-50 px-2 py-0.5 rounded-md font-medium">{t('members.has_user_badge')}</span>
+                      )}
+                      {m.is_temporary && (
+                        <span className="text-xs text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md font-medium" title={t('members.temporary_hint')}>{t('members.temporary_badge')}</span>
                       )}
                     </div>
                   </div>
@@ -250,8 +262,9 @@ export const MembersView: React.FC<MembersViewProps> = ({
                   {/* Delete Member Button */}
                   <button
                     onClick={() => handleDeleteClick(m.id)}
-                    className="text-slate-300 hover:text-rose-500 p-2 rounded-lg transition-colors"
-                    title={t('members.delete_member_tooltip')}
+                    disabled={m.has_user}
+                    className="text-slate-300 hover:text-rose-500 p-2 rounded-lg transition-colors disabled:opacity-30 disabled:hover:text-slate-300"
+                    title={m.has_user ? t('members.delete_blocked_has_user') : t('members.delete_member_tooltip')}
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -261,6 +274,10 @@ export const MembersView: React.FC<MembersViewProps> = ({
           </div>
         )}
       </div>
+
+      {currentUser?.role === 'owner' && (
+        <UsersSection currentUser={currentUser} members={members} onMembersChanged={onMembersChanged} onDeleteMember={onDeleteMember} />
+      )}
 
       {/* Edit Member Modal (G001) */}
       {editingMember && (

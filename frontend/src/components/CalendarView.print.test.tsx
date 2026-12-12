@@ -11,7 +11,7 @@ const lunch: MealType = { id: 1, code: 'lunch', name: 'Pranzo', default_sort_ord
 const dinner: MealType = { id: 2, code: 'dinner', name: 'Cena', default_sort_order: 2, is_default_active: true }
 
 const member = (id: number, name: string): Member => ({
-  id, household_id: 1, name, is_child: false, created_at: '', updated_at: '',
+  id, household_id: 1, name, is_child: false, is_temporary: false, has_user: false, created_at: '', updated_at: '',
 })
 const members = [member(1, 'Anna'), member(2, 'Luca'), member(3, 'Sara')]
 

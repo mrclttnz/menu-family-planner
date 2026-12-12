@@ -29,8 +29,29 @@ export interface Member {
   name: string;
   avatar_color?: string;
   is_child: boolean;
+  /** Created by the migration for an owner whose household had zero or several members (S36). */
+  is_temporary: boolean;
+  /** A login is linked to this member. */
+  has_user: boolean;
   created_at: string;
   updated_at: string;
+}
+
+/** A user as the owner sees it in the household's user list. */
+export interface ManagedUser {
+  id: number;
+  email: string;
+  role: 'owner' | 'member';
+  is_active: boolean;
+  must_change_password: boolean;
+  member_id: number;
+  member_name: string;
+  created_at: string;
+}
+
+export interface ManagedUserUpdate extends ManagedUser {
+  /** Set when the user moved off a temporary member: the owner may be offered to delete it. */
+  freed_temporary_member: { id: number; name: string } | null;
 }
 
 export interface MealType {

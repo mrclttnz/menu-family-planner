@@ -491,6 +491,11 @@ export function App() {
     applyCalendarSlots(calendarData)
   }
 
+  // Members changed by the user management section (a member created, linked or freed).
+  const handleRefreshMembers = async () => {
+    setMembers(await api.getMembers())
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center">
@@ -624,6 +629,8 @@ export function App() {
             onAddMember={handleAddMember}
             onUpdateMember={handleUpdateMember}
             onDeleteMember={handleDeleteMember}
+            currentUser={user}
+            onMembersChanged={handleRefreshMembers}
           />
         )}
       </main>

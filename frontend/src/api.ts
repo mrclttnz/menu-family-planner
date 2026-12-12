@@ -1,6 +1,8 @@
 import {
   AuthSession,
   Me,
+  ManagedUser,
+  ManagedUserUpdate,
   Member,
   MealType,
   DishStatus,
@@ -99,6 +101,22 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  // Users of the household (owner only)
+  getUsers: () => request<ManagedUser[]>('/users'),
+  createUser: (payload: {
+    email: string
+    password: string
+    role: 'owner' | 'member'
+    member_id?: number
+    new_member_name?: string
+    new_member_is_child?: boolean
+  }) => request<ManagedUser>('/users', { method: 'POST', body: JSON.stringify(payload) }),
+  updateUser: (id: number, payload: { role?: 'owner' | 'member'; is_active?: boolean; member_id?: number }) =>
+    request<ManagedUserUpdate>(`/users/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  resetUserPassword: (id: number, password: string) =>
+    request<null>(`/users/${id}/reset-password`, { method: 'POST', body: JSON.stringify({ password }) }),
+  deleteUser: (id: number) => request<null>(`/users/${id}`, { method: 'DELETE' }),
 
   // Members
   getMembers: () => request<Member[]>('/members'),

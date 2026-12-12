@@ -185,7 +185,7 @@ All endpoints are prefixed with `/api/v1`. All protected endpoints require a val
 | `/auth/me` | `GET` | Required | Returns current household profile and member list |
 | `/auth/change-password` | `POST` | Required | `{ current_password, new_password }` -> new token; rate limited; bumps `token_version` |
 
-Users of a household (S36, owner only; not implemented yet): `GET/POST /users`, `PATCH/DELETE /users/{id}`, `POST /users/{id}/reset-password`. `/auth/register` creates the household, its first owner user and that owner's Member; `/auth/login` and `/auth/me` are user-based; `/auth/me` returns the household fields plus `user`. A user with `must_change_password` gets 403 on every route except `/auth/me` and `/auth/change-password`. Decisions and impact analysis in `docs/DELIVERY_PLAN.md` (S35/S36).
+Users of a household (S36, owner only, `require_owner`): `GET /users`, `POST /users` (email, temporary password, role, existing free Member or new Member), `PATCH /users/{id}` (role, `is_active`, `member_id`; answers `freed_temporary_member` when the user left a temporary Member), `POST /users/{id}/reset-password` (204), `DELETE /users/{id}` (204). The last active owner is protected under a household row lock; an owner cannot deactivate, delete or reset themselves. `/auth/register` creates the household, its first owner user and that owner's Member; `/auth/login` and `/auth/me` are user-based; `/auth/me` returns the household fields plus `user`. A user with `must_change_password` gets 403 on every route except `/auth/me` and `/auth/change-password`. Decisions and impact analysis in `docs/DELIVERY_PLAN.md` (S35/S36).
 
 ### 5.2 Family Members
 | Endpoint | Method | Auth | Description |
