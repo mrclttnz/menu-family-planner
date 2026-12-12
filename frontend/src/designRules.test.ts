@@ -197,6 +197,11 @@ describe('UI design rules', () => {
     expect(duplicated).toEqual([])
   })
 
+  it('no browser prompt: confirmations use the in-app dialog (`useConfirm`), never `window.confirm`', () => {
+    const browserPrompt = /\bwindow\.(?:confirm|alert|prompt)\(/
+    expect(Object.entries(sources).filter(([, src]) => browserPrompt.test(src)).map(([file]) => file)).toEqual([])
+  })
+
   it('no confirm or alert with a literal text (every message comes from the locale files, #129)', () => {
     const literal = /\b(?:confirm|alert)\(\s*['"`]/
     expect(Object.entries(sources).filter(([, src]) => literal.test(src)).map(([file]) => file)).toEqual([])

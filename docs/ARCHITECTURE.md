@@ -185,7 +185,7 @@ All endpoints are prefixed with `/api/v1`. All protected endpoints require a val
 | `/auth/me` | `GET` | Required | Returns current household profile and member list |
 | `/auth/change-password` | `POST` | Required | `{ current_password, new_password }` -> new token; rate limited; bumps `token_version` |
 
-Users of a household (S36, owner only; not implemented yet): `GET/POST /users`, `PATCH/DELETE /users/{id}`, `POST /users/{id}/reset-password`. `/auth/register` creates the household, its first owner user and that owner's Member; `/auth/login` and `/auth/me` are user-based; `/auth/me` returns the household fields plus `user`. A user with `must_change_password` gets 403 on every route except `/auth/me` and `/auth/change-password`. Decisions and impact analysis in `docs/DELIVERY_PLAN.md` (S35/S36).
+Family members: `POST`, `PUT` and `DELETE /members` are owner only (`require_owner`); every user can `GET` them. Users of a household (S36, owner only, `require_owner`): `GET /users`, `POST /users` (email, temporary password, role, existing free Member or new Member), `PATCH /users/{id}` (role, `is_active`, `member_id`; answers `freed_temporary_member` when the user left a temporary Member), `POST /users/{id}/reset-password` (204), `DELETE /users/{id}` (204). `POST /users` and reset-password are rate limited per client IP and a household holds at most 50 users. The last active owner is protected under a household row lock (the caller is re-read after it); an owner cannot deactivate, delete or reset themselves. `/auth/register` creates the household, its first owner user and that owner's Member; `/auth/login` and `/auth/me` are user-based; `/auth/me` returns the household fields plus `user`. A user with `must_change_password` gets 403 on every route except `/auth/me` and `/auth/change-password`. Decisions and impact analysis in `docs/DELIVERY_PLAN.md` (S35/S36).
 
 ### 5.2 Family Members
 | Endpoint | Method | Auth | Description |
@@ -267,7 +267,7 @@ Users of a household (S36, owner only; not implemented yet): `GET/POST /users`, 
 
 ### 6.2 Strict Multi-Tenant Authorization (Anti-IDOR)
 - **Rule**: No query or mutation is permitted without a `WHERE household_id = :current_household_id` clause.
-- A FastAPI dependency `get_current_household` injects the verified household context into all route handlers. From S35 it is derived from `get_current_user`; the routers keep using it unchanged. Role checks (`owner`) apply only to the user-management endpoints (S36): every user can read and edit the whole household's data.
+- A FastAPI dependency `get_current_household` injects the verified household context into all route handlers. From S35 it is derived from `get_current_user`; the routers keep using it unchanged. Role checks (`owner`, `require_owner`) apply to the user-management endpoints and to creating, editing and deleting family members (S36): every user can read and edit the rest of the household's data, and read the members.
 
 ### 6.3 Input Validation & Injection Prevention
 - All request payloads strictly parsed and validated using **Pydantic v2**. Extra fields rejected (`extra = "forbid"`).

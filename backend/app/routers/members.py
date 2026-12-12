@@ -1,11 +1,11 @@
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
-from app.api.deps import get_current_household
+from app.api.deps import get_current_household, require_owner
 from app.core.database import get_db
-from app.models.household import Household, Member
+from app.models.household import Household, Member, User
 from app.schemas.member import MemberCreate, MemberResponse, MemberUpdate
 from app.schemas.validators import LIKE_ESCAPE, escape_like
 
@@ -18,13 +18,15 @@ def list_members(
     db: Session = Depends(get_db)
 ):
     """List all family members in the authenticated household."""
-    members = db.query(Member).filter(Member.household_id == current_household.id).order_by(Member.name.asc()).all()
+    members = (db.query(Member).options(joinedload(Member.user))
+               .filter(Member.household_id == current_household.id).order_by(Member.name.asc()).all())
     return members
 
 
 @router.post("", response_model=MemberResponse, status_code=status.HTTP_201_CREATED)
 def create_member(
     req: MemberCreate,
+    owner: User = Depends(require_owner),
     current_household: Household = Depends(get_current_household),
     db: Session = Depends(get_db)
 ):
@@ -73,6 +75,7 @@ def get_member(
 def update_member(
     member_id: int,
     req: MemberUpdate,
+    owner: User = Depends(require_owner),
     current_household: Household = Depends(get_current_household),
     db: Session = Depends(get_db)
 ):
@@ -111,6 +114,7 @@ def update_member(
 @router.delete("/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_member(
     member_id: int,
+    owner: User = Depends(require_owner),
     current_household: Household = Depends(get_current_household),
     db: Session = Depends(get_db)
 ):

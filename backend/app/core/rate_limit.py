@@ -159,13 +159,13 @@ def resolve_client_ip(peer: str, headers: Mapping[str, str], trusted_proxies: st
     return str(peer_ip)
 
 
-def _enforce(scope: str, request: Request) -> None:
+def _enforce(scope: str, request: Request, limit: Optional[int] = None) -> None:
     if not settings.AUTH_RATE_LIMIT_ENABLED:
         return
     # No peer info (should not happen over TCP): all such requests share one bucket.
     peer = request.client.host if request.client else "unknown"
     ip = resolve_client_ip(peer, request.headers, settings.TRUSTED_PROXY_IPS)
-    retry_after = auth_limiter.hit(f"{scope}:{limiter_key(ip)}", settings.AUTH_RATE_LIMIT_PER_MINUTE)
+    retry_after = auth_limiter.hit(f"{scope}:{limiter_key(ip)}", limit or settings.AUTH_RATE_LIMIT_PER_MINUTE)
     if retry_after is not None:
         raise _too_many(retry_after)
 
@@ -176,3 +176,12 @@ def rate_limit_login(request: Request) -> None:
 
 def rate_limit_register(request: Request) -> None:
     _enforce("register", request)
+
+
+# Creating a user or setting a temporary password costs one bcrypt at production cost (SEC-F27): bounded per client IP,
+# with room for an owner who sets up a family in one go.
+USER_ADMIN_LIMIT_PER_MINUTE = 30
+
+
+def rate_limit_user_admin(request: Request) -> None:
+    _enforce("user-admin", request, USER_ADMIN_LIMIT_PER_MINUTE)

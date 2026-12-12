@@ -47,6 +47,7 @@ import { DishModal } from './DishModal'
 import { EditSlotDishModal } from './EditSlotDishModal'
 import { SourceType, Tag, DishPayload } from '../types'
 import { useModalDialog } from '../useModalDialog'
+import { useConfirm } from '../useConfirm'
 
 export type CalendarViewMode = 'compact_h' | 'compact_v' | 'detailed'
 
@@ -130,6 +131,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onSetPreference,
 }) => {
   const { t, i18n } = useTranslation()
+  const { confirm, dialog: confirmDialog } = useConfirm()
   const currentLocale = i18n.language && i18n.language.startsWith('en') ? 'en-US' : 'it-IT'
 
   // P004 / Issue #13: Switch 3 modalità (Compatta Orizzontale, Compatta Verticale, Dettagliata) - Default su Compatta Verticale
@@ -380,7 +382,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   }
 
   const handleDeleteSlotNote = async (slotId: number) => {
-    if (window.confirm(t('calendar.confirm_delete_slot_note'))) {
+    if (await confirm({ message: t('calendar.confirm_delete_slot_note'), confirmLabel: t('common.delete'), danger: true })) {
       if (onUpdateSlotNotes) {
         await onUpdateSlotNotes(slotId, null)
       }
@@ -532,7 +534,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   }
 
   const handleDeleteMealType = async (mealTypeId: number, mealTypeName: string) => {
-    if (window.confirm(t('calendar.remove_meal_type_confirm', { name: mealTypeName }))) {
+    if (await confirm({ message: t('calendar.remove_meal_type_confirm', { name: mealTypeName }), confirmLabel: t('common.delete'), danger: true })) {
       if (onDeleteMealTypeSlots) {
         await onDeleteMealTypeSlots(mealTypeId)
       }
@@ -2407,6 +2409,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           onSetPreference={onSetPreference}
         />
       )}
+      {confirmDialog}
     </div>
   )
 }

@@ -40,6 +40,16 @@ const BACKEND_MESSAGE_TO_KEY: Record<string, string> = {
   'The new password must differ from the current one.': 'errors.new_password_same',
   'Password change required.': 'errors.password_change_required',
   'A user with this email address is already registered.': 'errors.email_taken',
+  'Only an owner can do this.': 'errors.owner_only',
+  'A household needs at least one active owner.': 'errors.last_owner',
+  'You cannot deactivate your own account.': 'errors.cannot_deactivate_self',
+  'You cannot delete your own account.': 'errors.cannot_delete_self',
+  'Use the change password option for your own account.': 'errors.use_change_password',
+  'This member already has a user.': 'errors.member_has_user',
+  'This member has a user account. Remove the user first.': 'errors.member_has_user_delete',
+  'User not found.': 'errors.user_not_found',
+  'This household reached the maximum number of users.': 'errors.user_limit',
+  'The change conflicts with another one made at the same time. Reload and try again.': 'errors.concurrent_change',
 }
 
 /**

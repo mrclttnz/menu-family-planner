@@ -491,6 +491,17 @@ export function App() {
     applyCalendarSlots(calendarData)
   }
 
+  // Members changed by the user management section (a member created, linked or freed).
+  const handleRefreshMembers = async () => {
+    setMembers(await api.getMembers())
+  }
+
+  // The logged-in user's own role or state changed through the user management section.
+  const handleRefreshCurrentUser = async () => {
+    const { user: me } = await api.getMe()
+    setUser(me)
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center">
@@ -513,6 +524,8 @@ export function App() {
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans print:min-h-0 print:h-full print:max-h-full print:overflow-hidden print:bg-white">
       <Navbar
         household={household}
+        user={user}
+        userName={members.find((m) => m.id === user?.member_id)?.name ?? null}
         activeTab={activeTab}
         onSelectTab={(tab) => setActiveTab(tab)}
         onLogout={handleLogout}
@@ -624,6 +637,9 @@ export function App() {
             onAddMember={handleAddMember}
             onUpdateMember={handleUpdateMember}
             onDeleteMember={handleDeleteMember}
+            currentUser={user}
+            onMembersChanged={handleRefreshMembers}
+            onCurrentUserChanged={handleRefreshCurrentUser}
           />
         )}
       </main>

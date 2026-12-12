@@ -5,8 +5,9 @@ credential (same email and password hash, so existing logins keep working) and e
 `households.email` / `password_hash` so they are not a second login path. Dropping those two columns is
 left to a later revision.
 
-Owner's Member: the household's only Member when it has exactly one; otherwise a new Member named after
-the household (never a guess among several existing ones).
+Owner's Member: the household's only Member when it has exactly one; otherwise a new TEMPORARY Member named
+"<household> (TEMPORANEO)" and flagged `members.is_temporary` (never a guess among several existing ones): an
+owner relinks their user to the right Member from the user management page and then deletes the temporary one.
 
 Downgrade restores the household credential from its oldest owner user and drops `users`; Members created
 by the backfill stay.
@@ -29,19 +30,27 @@ depends_on: Union[str, Sequence[str], None] = None
 MAX_NAME = 100
 
 
-def _free_member_name(taken: set[str], base: str) -> str:
-    base = (base.strip() or "Owner")[:MAX_NAME]
-    candidate, n = base, 1
-    while candidate.lower() in taken:
+TEMPORARY_LABEL = "TEMPORANEO"
+
+
+def _temporary_member_name(taken: set[str], household_name: str) -> str:
+    """"<household> (TEMPORANEO)", or "(TEMPORANEO 2)", ... when taken; the household part is cut to fit 100."""
+    n = 1
+    while True:
+        label = f"({TEMPORARY_LABEL})" if n == 1 else f"({TEMPORARY_LABEL} {n})"
+        base = ((household_name or "").strip() or "Owner")[: MAX_NAME - len(label) - 1]
+        candidate = f"{base} {label}"
+        if candidate.lower() not in taken:
+            return candidate
         n += 1
-        suffix = f" {n}"
-        candidate = base[: MAX_NAME - len(suffix)] + suffix
-    return candidate
 
 
 def upgrade() -> None:
     bind = op.get_bind()
     _refuse_duplicate_emails(bind)
+    if 'is_temporary' not in {c['name'] for c in sa.inspect(bind).get_columns('members')}:
+        with op.batch_alter_table('members', schema=None) as batch_op:
+            batch_op.add_column(sa.Column('is_temporary', sa.Boolean(), server_default=sa.false(), nullable=False))
     # Target of the composite foreign key of `users` (a user's member must be in the user's household).
     if 'uq_members_household_id_id' not in {u['name'] for u in sa.inspect(bind).get_unique_constraints('members')}:
         with op.batch_alter_table('members', schema=None) as batch_op:
@@ -100,6 +109,7 @@ def _backfill(bind) -> None:
     members = sa.Table('members', meta, sa.Column('id', sa.Integer, primary_key=True),
                        sa.Column('household_id', sa.Integer), sa.Column('name', sa.String),
                        sa.Column('avatar_color', sa.String), sa.Column('is_child', sa.Boolean),
+                       sa.Column('is_temporary', sa.Boolean),
                        sa.Column('created_at', sa.DateTime(timezone=True)),
                        sa.Column('updated_at', sa.DateTime(timezone=True)))
     users = sa.Table('users', meta, sa.Column('id', sa.Integer, primary_key=True),
@@ -126,9 +136,9 @@ def _backfill(bind) -> None:
         if len(existing) == 1:
             member_id = existing[0][0]
         else:
-            name = _free_member_name({m[1].lower() for m in existing}, hname or "")
+            name = _temporary_member_name({m[1].lower() for m in existing}, hname or "")
             member_id = bind.execute(members.insert().values(
-                household_id=hid, name=name, avatar_color="#3B82F6", is_child=False,
+                household_id=hid, name=name, avatar_color="#3B82F6", is_child=False, is_temporary=True,
                 created_at=now, updated_at=now)).inserted_primary_key[0]
         bind.execute(users.insert().values(
             household_id=hid, member_id=member_id, email=email.strip().lower(), password_hash=pwd_hash,
@@ -159,3 +169,4 @@ def downgrade() -> None:
     op.drop_table('users')
     with op.batch_alter_table('members', schema=None) as batch_op:
         batch_op.drop_constraint('uq_members_household_id_id', type_='unique')
+        batch_op.drop_column('is_temporary')

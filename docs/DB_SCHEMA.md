@@ -249,7 +249,7 @@ erDiagram
 | `token_version` | `INTEGER` | `NO` | `0` | | `INTERNAL` | Copied in the JWT `ver` claim; bumped on password change or reset, invalidating older tokens |
 | `created_at` / `updated_at` | `TIMESTAMPTZ` | `NO` | `CURRENT_TIMESTAMP` | | `INTERNAL` | Timestamps (UTC) |
 
-Backfill in `0003`: one `owner` user per household, with the household's email and password hash, linked to the household's only Member, or to a new Member named after the household when it has none or several. `households.email` and `households.password_hash` become nullable and are emptied (no second login path); they are dropped in a later revision. `members` gets `UNIQUE (household_id, id)` (`uq_members_household_id_id`), the target of that foreign key. Indexes: `ix_users_email` (unique, login lookup), `ix_users_household_id`, `ix_users_id`; `member_id` is unique. The 3 new migration tests have not run on PostgreSQL locally (CI only).
+Backfill in `0003`: one `owner` user per household, with the household's email and password hash, linked to the household's only Member, or to a new temporary Member (`members.is_temporary = TRUE`) named "<household> (TEMPORANEO)" ("(TEMPORANEO 2)", ... if taken) when it has none or several; the owner relinks their user to the right Member and deletes the temporary one (S36). `households.email` and `households.password_hash` become nullable and are emptied (no second login path); they are dropped in a later revision. `members` gets `UNIQUE (household_id, id)` (`uq_members_household_id_id`), the target of that foreign key. Indexes: `ix_users_email` (unique, login lookup), `ix_users_household_id`, `ix_users_id`; `member_id` is unique. The 3 new migration tests have not run on PostgreSQL locally (CI only).
 
 ### 3.2 `members`
 | Column | Type | Nullable | Default | Constraints | Sensitivity | Description |
@@ -259,6 +259,7 @@ Backfill in `0003`: one `owner` user per household, with the household's email a
 | `name` | `VARCHAR(100)` | `NO` | - | `UNIQUE(household_id, name)` | `INTERNAL` | Member display name (e.g. Leo) |
 | `avatar_color` | `VARCHAR(20)` | `YES` | `'#3B82F6'` | | `INTERNAL` | Color tag for badges/avatars |
 | `is_child` | `BOOLEAN` | `NO` | `FALSE` | | `INTERNAL` | Helps highlight adult-oriented meals |
+| `is_temporary` | `BOOLEAN` | `NO` | `FALSE` | | `INTERNAL` | Created by migration `0003` for an owner (see 3.1b); the owner is expected to relink and delete it. Revision `0004` adds the column to databases that ran the earlier 0003 |
 | `created_at` | `TIMESTAMPTZ` | `NO` | `CURRENT_TIMESTAMP` | | `INTERNAL` | Record creation timestamp |
 | `updated_at` | `TIMESTAMPTZ` | `NO` | `CURRENT_TIMESTAMP` | | `INTERNAL` | Last profile update |
 
