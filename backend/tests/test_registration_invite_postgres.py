@@ -75,3 +75,49 @@ def test_two_registrations_with_one_code_only_one_succeeds(postgres_engine_facto
     with factory() as check:
         assert check.scalar(select(func.count()).select_from(Household)) == 2  # Esistente + A, nothing from B
         assert check.scalar(select(func.count()).select_from(User).where(User.email == "b@example.com")) == 0
+
+
+def test_two_first_registrations_on_an_empty_database_do_not_both_skip_the_code(postgres_engine_factory):
+    """SEC-F32 (#170): A is registering the first household (lock held, not yet committed); B, also without a code,
+    must wait for it and then be refused. Mutation check: without `pg_advisory_xact_lock` B does not wait."""
+    engine = postgres_engine_factory()
+    upgrade_database(engine)
+    factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    session_a, session_b = factory(), factory()
+    pid_b = session_b.execute(text("SELECT pg_backend_pid()")).scalar()
+    outcome = {}
+
+    from app.routers import auth as auth_router
+    assert auth_router._is_first_household(session_a) is True  # A takes the lock, empty database
+    session_a.add(Household(name="Prima"))
+    session_a.flush()
+
+    def b_registers():
+        try:
+            register_household(HouseholdRegisterRequest(name="Seconda", email="b@example.com", password="Password123!"),
+                               session_b)
+            outcome["b"] = 201
+        except HTTPException as exc:
+            outcome["b"] = exc.status_code
+
+    thread = threading.Thread(target=b_registers)
+    thread.start()
+    deadline = time.monotonic() + WAIT_SECONDS
+    while True:
+        with factory() as probe:
+            if probe.execute(text("SELECT wait_event_type = 'Lock' FROM pg_stat_activity WHERE pid = :p"),
+                             {"p": pid_b}).scalar():
+                break
+        assert thread.is_alive(), f"B did not wait for the first registration, it ended with {outcome.get('b')!r}"
+        assert time.monotonic() < deadline, "B never reached the lock wait"
+        time.sleep(0.05)
+
+    session_a.commit()  # the first household exists now
+    thread.join(WAIT_SECONDS)
+    assert not thread.is_alive()
+    session_a.close()
+    session_b.close()
+
+    assert outcome["b"] == 403
+    with factory() as check:
+        assert check.scalar(select(func.count()).select_from(Household)) == 1

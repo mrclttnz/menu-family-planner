@@ -105,6 +105,7 @@ Full details: `docs/DEPLOYMENT_RUNBOOK.md` and `docs/DEPLOYMENT_DOCKER_EXTERNAL.
 | `AUTH_RATE_LIMIT_PER_MINUTE` | Max login/register attempts per client IP per minute |
 | `AUTH_ACCOUNT_FAILED_LOGIN_LIMIT` | Max failed logins per account (email) in the window, then 429 (default 10, ADR-0002) |
 | `AUTH_ACCOUNT_WINDOW_SECONDS` | Window of the per-account login throttle in seconds (default 900) |
+| `MAX_MEMBERS_PER_HOUSEHOLD`, `MAX_DISHES_PER_HOUSEHOLD`, `MAX_TAGS_PER_HOUSEHOLD` | Per-household quotas (defaults 50, 5000, 500; each >= 1) |
 | `TRUSTED_PROXY_IPS` | Proxies whose forwarded client-IP headers are trusted |
 | `TUNNEL_TOKEN` | Optional Cloudflare Tunnel token |
 

@@ -65,6 +65,13 @@ describe('parseApiError', () => {
     )
   })
 
+  it('translates the household quota messages (#169)', () => {
+    expect(parseApiError(409, { detail: 'This household reached the maximum number of members.' })).toBe(t('errors.member_limit'))
+    expect(parseApiError(409, { detail: 'This household reached the maximum number of dishes.' })).toBe(t('errors.dish_limit'))
+    expect(parseApiError(409, { detail: 'This household reached the maximum number of tags.' })).toBe(t('errors.tag_limit'))
+    expect(t('errors.dish_limit')).toBe('This household reached the maximum number of dishes.')
+  })
+
   it('translates a known string detail and passes unknown ones through trimmed', () => {
     expect(parseApiError(401, { detail: 'Invalid household credentials.' })).toBe(t('errors.invalid_credentials'))
     expect(parseApiError(400, { detail: '  Custom problem  ' })).toBe('Custom problem')

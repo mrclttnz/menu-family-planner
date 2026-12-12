@@ -498,6 +498,9 @@
     "member_has_user_delete": "Questo componente ha un utente. Rimuovi prima l'utente.",
     "user_not_found": "Utente non trovato.",
     "user_limit": "La famiglia ha raggiunto il numero massimo di utenti.",
+    "member_limit": "La famiglia ha raggiunto il numero massimo di membri.",
+    "dish_limit": "La famiglia ha raggiunto il numero massimo di piatti.",
+    "tag_limit": "La famiglia ha raggiunto il numero massimo di tag.",
     "concurrent_change": "La modifica è in conflitto con un'altra fatta nello stesso momento. Ricarica e riprova."
   },
   "theme": {

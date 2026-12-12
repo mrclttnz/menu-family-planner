@@ -4,7 +4,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import get_current_household, require_owner
+from app.core.config import settings
 from app.core.database import get_db
+from app.core.quotas import MEMBER_LIMIT, ensure_below
 from app.models.household import Household, Member, User
 from app.schemas.member import MemberCreate, MemberResponse, MemberUpdate
 from app.schemas.validators import LIKE_ESCAPE, escape_like
@@ -31,6 +33,7 @@ def create_member(
     db: Session = Depends(get_db)
 ):
     """Add a new family member to the household."""
+    ensure_below(db, Member, current_household.id, settings.MAX_MEMBERS_PER_HOUSEHOLD, MEMBER_LIMIT)
     # Check duplicate name within this household
     name_clean = req.name.strip()
     existing = db.query(Member).filter(
