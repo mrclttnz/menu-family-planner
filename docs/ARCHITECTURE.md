@@ -183,6 +183,9 @@ All endpoints are prefixed with `/api/v1`. All protected endpoints require a val
 | `/auth/register` | `POST` | None | Registers household: `{ email, password, household_name }` -> `{ token, household }` |
 | `/auth/login` | `POST` | None | Authenticates: `{ email, password }` -> `{ token, household }` |
 | `/auth/me` | `GET` | Required | Returns current household profile and member list |
+| `/auth/change-password` | `POST` | Required | (S35) `{ current_password, new_password }` -> new token; rate limited; bumps `token_version` |
+
+Users of a household (S36, owner only; planned): `GET/POST /users`, `PATCH/DELETE /users/{id}`, `POST /users/{id}/reset-password`. `/auth/register` creates the household, its first owner user and that owner's Member; `/auth/login` and `/auth/me` become user-based (S35). Decisions and impact analysis in `docs/DELIVERY_PLAN.md` (S35/S36).
 
 ### 5.2 Family Members
 | Endpoint | Method | Auth | Description |
@@ -258,12 +261,13 @@ All endpoints are prefixed with `/api/v1`. All protected endpoints require a val
 - Passwords hashed using **Bcrypt** with salt rounds >= 12.
 - JWT tokens signed with `HS256` using a cryptographically random `SECRET_KEY` loaded from environment variables (minimum 32 bytes).
 - Standard expiration (e.g., 7 days for mobile household convenience) with token revocation support.
+- **Per-user identity (S35, planned)**: the JWT keeps `sub` = household id and adds `uid` (user id) and `ver` (`users.token_version`). Each request loads the user and rejects the token when the user is missing, inactive, from another household or has a different `ver`; password change, reset and deactivation therefore revoke older tokens immediately.
 
 - **Rate limiting (SEC-F02)**: `POST /auth/login` and `/auth/register` use an in-memory sliding-window limiter (`app/core/rate_limit.py`, `AUTH_RATE_LIMIT_PER_MINUTE`, default 10/min per client IP per endpoint) and return `429` + `Retry-After`. Client IP is the TCP peer unless the peer is in `TRUSTED_PROXY_IPS`, in which case `CF-Connecting-IP` / `X-Forwarded-For` are used (anti-spoofing: untrusted peers cannot choose their bucket). Trusted proxies must be exact container IPs (/32), not the docker subnet. IPv6 clients are bucketed per /64, IPv4-mapped addresses normalized; tracked keys are hard-capped (LRU eviction). All attempts count (including successful logins and 422s). State is per process (single worker). **Per-account throttle (#35, ADR-0002)**: on top of the per-IP limit, at most `AUTH_ACCOUNT_FAILED_LOGIN_LIMIT` (default 10) failed logins per normalized email in `AUTH_ACCOUNT_WINDOW_SECONDS` (default 900 s), counted for unknown emails too; above it the login answers `429` + `Retry-After` until the oldest failure leaves the window (no permanent lock, blocked attempts are not recorded and skip bcrypt, a successful login clears the counter). Register keeps the explicit `409` for an existing email (ADR-0002).
 
 ### 6.2 Strict Multi-Tenant Authorization (Anti-IDOR)
 - **Rule**: No query or mutation is permitted without a `WHERE household_id = :current_household_id` clause.
-- A FastAPI dependency `get_current_household` injects the verified household context into all route handlers.
+- A FastAPI dependency `get_current_household` injects the verified household context into all route handlers. From S35 it is derived from `get_current_user`; the routers keep using it unchanged. Role checks (`owner`) apply only to the user-management endpoints (S36): every user can read and edit the whole household's data.
 
 ### 6.3 Input Validation & Injection Prevention
 - All request payloads strictly parsed and validated using **Pydantic v2**. Extra fields rejected (`extra = "forbid"`).
