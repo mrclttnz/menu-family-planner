@@ -18,9 +18,9 @@ def test_default_calendar_and_exception_based_attendance(client, auth_headers):
     # 3 days * 2 default slots (Pranzo and Cena) = 6 slots
     assert len(slots) == 6
 
-    # Verify all members are PRESENT by default (attendee_count == 3, absent_member_ids == [])
+    # Everyone is PRESENT by default: 3 added above + the owner's own member created by register (S35) = 4
     for slot in slots:
-        assert slot["attendee_count"] == 3
+        assert slot["attendee_count"] == 4
         assert slot["absent_member_ids"] == []
 
     # 3. Get attendance matrix
@@ -29,7 +29,7 @@ def test_default_calendar_and_exception_based_attendance(client, auth_headers):
     att_matrix = res_att.json()
     assert len(att_matrix) == 6
     for meal in att_matrix:
-        assert meal["attendee_count"] == 3
+        assert meal["attendee_count"] == 4
         # All members marked is_attending: True by default
         assert all(m["is_attending"] is True for m in meal["members"])
 
@@ -107,6 +107,9 @@ def test_smart_compatibility_alert_and_absence_clearance(client, auth_headers):
     client.put(f"/api/v1/dishes/{dish_id}/preferences/{m_leo['id']}", headers=auth_headers, json={"rating": "dislike"})
     client.put(f"/api/v1/dishes/{dish_id}/preferences/{m_mamma['id']}", headers=auth_headers, json={"rating": "favorite"})
     client.put(f"/api/v1/dishes/{dish_id}/preferences/{m_papa['id']}", headers=auth_headers, json={"rating": "favorite"})
+    # The owner's own member (created by register, S35) is a diner too: it loves the dish as well.
+    owner_member_id = client.get("/api/v1/auth/me", headers=auth_headers).json()["user"]["member_id"]
+    client.put(f"/api/v1/dishes/{dish_id}/preferences/{owner_member_id}", headers=auth_headers, json={"rating": "favorite"})
 
     # 4. Get today's dinner slot
     today_str = date.today().isoformat()
@@ -127,7 +130,7 @@ def test_smart_compatibility_alert_and_absence_clearance(client, auth_headers):
     assert comp["status"] == "warning"
     assert comp["is_conflict"] is True
     assert "Leo" in comp["message"]
-    assert comp["attendee_count"] == 3
+    assert comp["attendee_count"] == 4
 
     # 6. Now record Leo as ABSENT for dinner (exception-based toggle)
     res_toggle = client.put(
@@ -136,7 +139,7 @@ def test_smart_compatibility_alert_and_absence_clearance(client, auth_headers):
         json={"is_attending": False}
     )
     assert res_toggle.status_code == 200
-    assert res_toggle.json()["attendee_count"] == 2
+    assert res_toggle.json()["attendee_count"] == 3
 
     # 7. Re-query calendar: now Leo is away, and both Papà & Mamma LOVE the dish!
     res_slots_after = client.get(f"/api/v1/calendar?start_date={today_str}&end_date={today_str}", headers=auth_headers)
@@ -146,7 +149,7 @@ def test_smart_compatibility_alert_and_absence_clearance(client, auth_headers):
     # The warning MUST BE GONE! It is now a HIT (loved by all 2 attending members)!
     assert comp_after["status"] == "hit"
     assert comp_after["is_conflict"] is False
-    assert comp_after["attendee_count"] == 2
+    assert comp_after["attendee_count"] == 3
     assert "amato da tutti" in comp_after["message"]
     assert "!" not in comp_after["message"] and "⭐" not in comp_after["message"]
 

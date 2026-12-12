@@ -34,6 +34,8 @@
     "members_short": "Family",
     "logout": "Log Out",
     "logout_title": "Log out of family account",
+    "change_password": "Password",
+    "change_password_title": "Change your password",
     "language": "Language",
     "select_language": "Select language",
     "lang_it": "Italiano",
@@ -47,8 +49,10 @@
     "login_subtitle": "Sign in to your family workspace",
     "family_name": "Family Name",
     "family_name_placeholder": "e.g. Miller Family",
-    "email": "Family Email",
-    "email_placeholder": "family@example.com",
+    "email": "Email",
+    "email_placeholder": "name@example.com",
+    "member_name": "Your name",
+    "member_name_placeholder": "e.g. Anna",
     "password": "Password",
     "password_placeholder": "Minimum 8 characters",
     "btn_processing": "Processing...",
@@ -59,6 +63,20 @@
     "link_login": "Sign In",
     "link_register": "Sign Up",
     "error_default": "An error occurred while signing in."
+  },
+  "password": {
+    "title": "Change password",
+    "forced_title": "Choose a new password",
+    "forced_subtitle": "Your password was set by someone else. Choose your own to continue.",
+    "current": "Current password",
+    "new": "New password",
+    "confirm": "Repeat the new password",
+    "new_placeholder": "Minimum 8 characters",
+    "mismatch": "The two passwords do not match.",
+    "btn_save": "Save password",
+    "btn_saving": "Saving...",
+    "btn_cancel": "Cancel",
+    "btn_logout": "Log out"
   },
   "today": {
     "pick_date": "Pick a date",
@@ -417,7 +435,11 @@
     "invalid_color": "The color must be a hex code such as #16a34a.",
     "invalid_url": "Web address must start with http:// or https://",
     "invalid_status": "Invalid status for this household.",
-    "invalid_courses": "One or more selected courses are invalid."
+    "invalid_courses": "One or more selected courses are invalid.",
+    "current_password_wrong": "The current password is not correct.",
+    "new_password_same": "The new password must be different from the current one.",
+    "password_change_required": "You must choose a new password before continuing.",
+    "email_taken": "A user with this email address already exists."
   },
   "theme": {
     "title": "UI Theme & Colors",

@@ -121,6 +121,11 @@ def delete_member(
     ).first()
     if not member:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found.")
+    if member.user is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This member has a user account. Remove the user first."
+        )
 
     db.delete(member)
     db.commit()

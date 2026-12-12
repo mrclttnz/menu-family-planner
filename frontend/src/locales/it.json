@@ -34,6 +34,8 @@
     "members_short": "Famiglia",
     "logout": "Esci",
     "logout_title": "Esci dall'account di casa",
+    "change_password": "Password",
+    "change_password_title": "Cambia la tua password",
     "language": "Lingua",
     "select_language": "Seleziona lingua",
     "lang_it": "Italiano",
@@ -47,8 +49,10 @@
     "login_subtitle": "Accedi allo spazio del tuo nucleo familiare",
     "family_name": "Nome Famiglia",
     "family_name_placeholder": "es. Famiglia Rossi",
-    "email": "Email Nucleo Familiare",
-    "email_placeholder": "famiglia@example.com",
+    "email": "Email",
+    "email_placeholder": "nome@example.com",
+    "member_name": "Il tuo nome",
+    "member_name_placeholder": "es. Anna",
     "password": "Password",
     "password_placeholder": "Minimo 8 caratteri",
     "btn_processing": "Elaborazione in corso...",
@@ -59,6 +63,20 @@
     "link_login": "Accedi",
     "link_register": "Registrati",
     "error_default": "Si è verificato un errore durante l'accesso."
+  },
+  "password": {
+    "title": "Cambia password",
+    "forced_title": "Scegli una nuova password",
+    "forced_subtitle": "La tua password è stata impostata da un'altra persona. Scegline una tua per continuare.",
+    "current": "Password attuale",
+    "new": "Nuova password",
+    "confirm": "Ripeti la nuova password",
+    "new_placeholder": "Minimo 8 caratteri",
+    "mismatch": "Le due password non coincidono.",
+    "btn_save": "Salva password",
+    "btn_saving": "Salvataggio...",
+    "btn_cancel": "Annulla",
+    "btn_logout": "Esci"
   },
   "today": {
     "pick_date": "Scegli una data",
@@ -417,7 +435,11 @@
     "invalid_color": "Il colore deve essere un codice esadecimale come #16a34a.",
     "invalid_url": "L'indirizzo web deve iniziare con http:// o https://",
     "invalid_status": "Stato non valido per questa famiglia.",
-    "invalid_courses": "Una o più portate selezionate non sono valide."
+    "invalid_courses": "Una o più portate selezionate non sono valide.",
+    "current_password_wrong": "La password attuale non è corretta.",
+    "new_password_same": "La nuova password deve essere diversa da quella attuale.",
+    "password_change_required": "Devi scegliere una nuova password prima di continuare.",
+    "email_taken": "Esiste già un utente con questo indirizzo email."
   },
   "theme": {
     "title": "Tema & Colori UI",

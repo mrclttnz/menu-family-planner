@@ -1,5 +1,6 @@
 import {
-  Household,
+  AuthSession,
+  Me,
   Member,
   MealType,
   DishStatus,
@@ -70,19 +71,25 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
 export const api = {
   // Auth
-  register: (payload: { name: string; email: string; password: string }) =>
-    request<{ access_token: string; household: Household }>('/auth/register', {
+  register: (payload: { name: string; email: string; password: string; member_name?: string }) =>
+    request<AuthSession>('/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
 
   login: (payload: { email: string; password: string }) =>
-    request<{ access_token: string; household: Household }>('/auth/login', {
+    request<AuthSession>('/auth/login', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
 
-  getMe: () => request<Household>('/auth/me'),
+  getMe: () => request<Me>('/auth/me'),
+
+  changePassword: (payload: { current_password: string; new_password: string }) =>
+    request<AuthSession>('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   // Members
   getMembers: () => request<Member[]>('/members'),

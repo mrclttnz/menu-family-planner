@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_household
+from app.api.deps import get_current_user_allow_pending
 from app.core import security
 from app.core.database import get_db
 from app.core.rate_limit import (
@@ -11,58 +12,79 @@ from app.core.rate_limit import (
     reserve_account_login_attempt,
 )
 from app.core.security import create_access_token, hash_password, verify_password
-from app.models.household import Household
-from app.schemas.auth import HouseholdLoginRequest, HouseholdRegisterRequest, HouseholdResponse, TokenResponse
+from app.models.household import ROLE_OWNER, Household, Member, User
+from app.schemas.auth import (
+    ChangePasswordRequest,
+    HouseholdLoginRequest,
+    HouseholdRegisterRequest,
+    HouseholdResponse,
+    MeResponse,
+    TokenResponse,
+    UserResponse,
+)
 from app.services.seed_defaults import seed_household_statuses
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+EMAIL_TAKEN = "A user with this email address is already registered."
+
+
+def issue_token(user: User) -> str:
+    """Session token of a user: household in `sub`, user and token version as extra claims (S35)."""
+    return create_access_token(subject=user.household_id, extra_claims={"uid": user.id, "ver": user.token_version})
+
+
+def token_response(user: User) -> TokenResponse:
+    return TokenResponse(
+        access_token=issue_token(user),
+        token_type="bearer",
+        household=HouseholdResponse.model_validate(user.household),
+        user=UserResponse.model_validate(user),
+    )
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED,
              dependencies=[Depends(rate_limit_register)])
 def register_household(req: HouseholdRegisterRequest, db: Session = Depends(get_db)):
-    # Check duplicate email
-    existing = db.query(Household).filter(Household.email == req.email.lower().strip()).first()
+    email = req.email.lower().strip()
     # Kept as an explicit 409 by decision (ADR-0002): the response cannot be made generic while
     # register returns a token immediately and there is no email channel; per-IP limit applies.
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="A household with this email address is already registered."
-        )
+    if db.query(User).filter(User.email == email).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EMAIL_TAKEN)
 
-    # Hash password & create household
-    pwd_hash = hash_password(req.password)
-    household = Household(
-        name=req.name.strip(),
-        email=req.email.lower().strip(),
-        password_hash=pwd_hash
-    )
+    # Household, its first owner and the owner's family member profile are created together.
+    household = Household(name=req.name.strip())
     db.add(household)
-    db.commit()
-    db.refresh(household)
+    db.flush()
+    member = Member(household_id=household.id, name=req.member_name or household.name)
+    db.add(member)
+    db.flush()
+    user = User(household_id=household.id, member_id=member.id, email=email,
+                password_hash=hash_password(req.password), role=ROLE_OWNER)
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()  # lost a race on the unique email
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EMAIL_TAKEN)
+    db.refresh(user)
 
     # Seed default statuses for this new household
     seed_household_statuses(db, household.id)
 
-    # Generate JWT
-    token = create_access_token(subject=household.id)
-    return TokenResponse(
-        access_token=token,
-        token_type="bearer",
-        household=HouseholdResponse.model_validate(household)
-    )
+    return token_response(user)
 
 
 @router.post("/login", response_model=TokenResponse, dependencies=[Depends(rate_limit_login)])
-def login_household(req: HouseholdLoginRequest, db: Session = Depends(get_db)):
+def login_user(req: HouseholdLoginRequest, db: Session = Depends(get_db)):
     # Per-account throttle (#35, ADR-0002): counted before any lookup, identical for known and
     # unknown emails; a successful login clears it, so only failures accumulate.
     reserve_account_login_attempt(req.email)
-    household = db.query(Household).filter(Household.email == req.email.lower().strip()).first()
+    user = db.query(User).filter(User.email == req.email.lower().strip()).first()
     # Always run one bcrypt verification, even for unknown emails (timing equalization).
-    password_ok = verify_password(req.password, household.password_hash if household else security._DUMMY_HASH)
-    if not household or not password_ok:
+    password_ok = verify_password(req.password, user.password_hash if user else security._DUMMY_HASH)
+    # A deactivated user gets the same answer as a wrong password.
+    if not user or not password_ok or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password.",
@@ -70,14 +92,32 @@ def login_household(req: HouseholdLoginRequest, db: Session = Depends(get_db)):
         )
 
     clear_failed_logins(req.email)
-    token = create_access_token(subject=household.id)
-    return TokenResponse(
-        access_token=token,
-        token_type="bearer",
-        household=HouseholdResponse.model_validate(household)
+    return token_response(user)
+
+
+@router.get("/me", response_model=MeResponse)
+def get_current_profile(user: User = Depends(get_current_user_allow_pending)):
+    return MeResponse(
+        id=user.household.id, name=user.household.name, created_at=user.household.created_at,
+        user=UserResponse.model_validate(user),
     )
 
 
-@router.get("/me", response_model=HouseholdResponse)
-def get_current_household_profile(current_household: Household = Depends(get_current_household)):
-    return HouseholdResponse.model_validate(current_household)
+@router.post("/change-password", response_model=TokenResponse, dependencies=[Depends(rate_limit_login)])
+def change_password(req: ChangePasswordRequest, user: User = Depends(get_current_user_allow_pending),
+                    db: Session = Depends(get_db)):
+    """Change the caller's own password. Older tokens stop working; the response carries a fresh one."""
+    # Same per-account throttle as login: a stolen token must not allow guessing the current password.
+    reserve_account_login_attempt(user.email)
+    if not verify_password(req.current_password, user.password_hash):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect.")
+    if req.new_password == req.current_password:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="The new password must differ from the current one.")
+    clear_failed_logins(user.email)
+    user.password_hash = hash_password(req.new_password)
+    user.must_change_password = False
+    user.token_version += 1
+    db.commit()
+    db.refresh(user)
+    return token_response(user)

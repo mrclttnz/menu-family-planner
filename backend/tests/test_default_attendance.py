@@ -205,7 +205,7 @@ def test_applied_absence_feeds_the_calendar_headcount(client, auth_headers):
     _apply(client, auth_headers)
     cal = client.get(f"{API}/calendar?start_date={MONDAY}&end_date={MONDAY}", headers=auth_headers).json()
     slot = next(s for s in cal if s["meal_type"]["id"] == lunch)
-    assert slot["attendee_count"] == 1
+    assert slot["attendee_count"] == 2  # + the owner's own member created by register (S35)
     assert slot["absent_member_ids"] == [ids["Leo"]]
 
 

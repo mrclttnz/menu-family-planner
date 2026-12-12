@@ -1,9 +1,27 @@
 export interface Household {
   id: number;
   name: string;
-  email: string;
   created_at: string;
 }
+
+/** A person who can log in, linked to exactly one family member (S35). */
+export interface AuthUser {
+  id: number;
+  email: string;
+  role: 'owner' | 'member';
+  member_id: number;
+  is_active: boolean;
+  must_change_password: boolean;
+}
+
+export interface AuthSession {
+  access_token: string;
+  household: Household;
+  user: AuthUser;
+}
+
+/** `/auth/me`: the household fields plus the logged-in user. */
+export type Me = Household & { user: AuthUser };
 
 export interface Member {
   id: number;

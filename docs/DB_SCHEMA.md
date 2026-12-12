@@ -235,7 +235,7 @@ erDiagram
 | `created_at` | `TIMESTAMPTZ` | `NO` | `CURRENT_TIMESTAMP` | | `INTERNAL` | Creation timestamp (UTC) |
 | `updated_at` | `TIMESTAMPTZ` | `NO` | `CURRENT_TIMESTAMP` | | `INTERNAL` | Last update timestamp (UTC) |
 
-### 3.1b `users` (planned, S35 / GH#5; migration `0003`)
+### 3.1b `users` (S35 / GH#5; migration `0003`)
 | Column | Type | Nullable | Default | Constraints | Sensitivity | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `id` | `INTEGER` | `NO` | Auto-Inc | `PRIMARY KEY` | `INTERNAL` | Unique user identifier |

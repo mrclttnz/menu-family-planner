@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, type SetStateAction } from 'react'
 import { api, getToken, clearToken } from './api'
 import {
   Household,
+  AuthUser,
   Member,
   MealType,
   DishStatus,
@@ -16,6 +17,7 @@ import {
 import { formatDate, getWeekRangeContaining } from './dateUtils'
 import { Navbar } from './components/Navbar'
 import { AuthModal } from './components/AuthModal'
+import { ChangePasswordModal } from './components/ChangePasswordModal'
 import { TodayView } from './components/TodayView'
 import { CalendarView } from './components/CalendarView'
 import { DishesView } from './components/DishesView'
@@ -26,6 +28,8 @@ import { useSelectedDaySlots } from './useSelectedDaySlots'
 
 export function App() {
   const [household, setHousehold] = useState<Household | null>(null)
+  const [user, setUser] = useState<AuthUser | null>(null)
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<'today' | 'calendar' | 'dishes' | 'members' | 'defaults'>('today')
 
@@ -102,12 +106,14 @@ export function App() {
 
     api
       .getMe()
-      .then((data) => {
+      .then(({ user: me, ...data }) => {
         setHousehold(data)
+        setUser(me)
       })
       .catch(() => {
         clearToken()
         setHousehold(null)
+        setUser(null)
       })
       .finally(() => {
         setLoading(false)
@@ -180,6 +186,8 @@ export function App() {
   const handleLogout = () => {
     clearToken()
     setHousehold(null)
+    setUser(null)
+    setChangePasswordOpen(false)
     // Never show this household's week to the next one while its data loads (#76 review)
     setCalendarSlots([])
     setSignOuts((n) => n + 1)
@@ -479,7 +487,12 @@ export function App() {
 
   // Unauthenticated: Show Auth Modal
   if (!household) {
-    return <AuthModal onSuccess={(h) => setHousehold(h)} />
+    return <AuthModal onSuccess={(h, u) => { setHousehold(h); setUser(u) }} />
+  }
+
+  // Temporary password (set by an owner): nothing else is usable until the user chooses their own.
+  if (user?.must_change_password) {
+    return <ChangePasswordModal forced onSuccess={setUser} onLogout={handleLogout} />
   }
 
   return (
@@ -489,7 +502,15 @@ export function App() {
         activeTab={activeTab}
         onSelectTab={(tab) => setActiveTab(tab)}
         onLogout={handleLogout}
+        onChangePassword={() => setChangePasswordOpen(true)}
       />
+
+      {changePasswordOpen && (
+        <ChangePasswordModal
+          onSuccess={(u) => { setUser(u); setChangePasswordOpen(false) }}
+          onClose={() => setChangePasswordOpen(false)}
+        />
+      )}
 
       <main className="flex-1 max-w-full xl:max-w-[1552px] w-full min-w-0 mx-auto px-2 sm:px-3 pt-2 pb-6 sm:pb-4 print:p-0 print:m-0 print:max-w-none print:w-full print:h-full print:overflow-hidden">
         {activeTab === 'today' && (
