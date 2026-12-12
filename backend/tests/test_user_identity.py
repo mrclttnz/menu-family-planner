@@ -202,13 +202,23 @@ def test_change_password_current_password_guessing_is_throttled(client, monkeypa
     assert _change(client, token).status_code == 200
 
 
-def test_login_and_change_password_share_the_account_throttle(client, monkeypatch):
+def test_login_and_change_password_failures_do_not_lock_each_other(client, monkeypatch):
+    """Someone holding a stale token must not be able to lock the owner out of login (and vice versa)."""
     from app.core.config import settings
     monkeypatch.setattr(settings, "AUTH_ACCOUNT_FAILED_LOGIN_LIMIT", 2)
     token = _register(client)["access_token"]
     assert _login(client, "anna@example.com", "wrong-one-1").status_code == 401
     assert _login(client, "anna@example.com", "wrong-one-2").status_code == 401
-    assert _change(client, token).status_code == 429
+    assert _login(client, "anna@example.com", "wrong-one-3").status_code == 429
+    assert _change(client, token).status_code == 200  # login bucket full, change-password has its own
+    token = _login(client, "anna@example.com", "NewPassword456!")  # still throttled
+    assert token.status_code == 429
+    account_limiter.reset()
+    fresh = _login(client, "anna@example.com", "NewPassword456!").json()["access_token"]
+    assert _change(client, fresh, current="x-wrong-1", new="Another789!").status_code == 400
+    assert _change(client, fresh, current="x-wrong-2", new="Another789!").status_code == 400
+    assert _change(client, fresh, current="x-wrong-3", new="Another789!").status_code == 429
+    assert _login(client, "anna@example.com", "NewPassword456!").status_code == 200
 
 
 # --- forced password change -------------------------------------------------------------------------------

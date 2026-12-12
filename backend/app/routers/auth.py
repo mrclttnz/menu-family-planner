@@ -107,14 +107,16 @@ def get_current_profile(user: User = Depends(get_current_user_allow_pending)):
 def change_password(req: ChangePasswordRequest, user: User = Depends(get_current_user_allow_pending),
                     db: Session = Depends(get_db)):
     """Change the caller's own password. Older tokens stop working; the response carries a fresh one."""
-    # Same per-account throttle as login: a stolen token must not allow guessing the current password.
-    reserve_account_login_attempt(user.email)
+    # Own per-account bucket (same limit and window as login): a stolen token must not allow guessing the
+    # current password, and failures here must not lock the owner out of login (or the other way round).
+    throttle_key = f"change-password:{user.email}"
+    reserve_account_login_attempt(throttle_key)
     if not verify_password(req.current_password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect.")
     if req.new_password == req.current_password:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
                             detail="The new password must differ from the current one.")
-    clear_failed_logins(user.email)
+    clear_failed_logins(throttle_key)
     user.password_hash = hash_password(req.new_password)
     user.must_change_password = False
     user.token_version += 1

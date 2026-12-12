@@ -363,3 +363,22 @@ def test_revision_0003_downgrade_restores_the_household_credential(make_engine):
         assert rows == [(1, "rossi@example.com", "hash-1"), (2, "bianchi@example.com", "hash-2"),
                         (3, "verdi@example.com", "hash-3"), (4, "neri@example.com", "hash-4")]
         assert conn.execute(text("SELECT COUNT(*) FROM members")).scalar_one() == 8  # backfilled members stay
+
+
+def test_revision_0003_empties_the_credential_of_a_household_that_already_has_a_user(make_engine):
+    """Legacy path where `users` already holds the owner: the old household credential is still emptied."""
+    engine = make_engine()
+    _at_0002_with_households(engine)
+    with engine.begin() as conn:
+        command.upgrade(alembic_config(conn), "0003")
+        command.downgrade(alembic_config(conn), "0002")  # credentials back on the households, users dropped
+    Base.metadata.create_all(bind=engine)  # `users` back (empty), as create_all does on a legacy database
+    _exec(engine, "INSERT INTO users (household_id, member_id, email, password_hash, role, is_active, "
+                  "must_change_password, token_version, created_at, updated_at) "
+                  "SELECT household_id, id, 'rossi@example.com', 'hash-1', 'owner', TRUE, FALSE, 0, "
+                  "'2026-01-01', '2026-01-01' FROM members WHERE id = 10")
+    upgrade_database(engine)
+    with engine.connect() as conn:
+        assert conn.execute(text(
+            "SELECT COUNT(*) FROM households WHERE email IS NOT NULL OR password_hash IS NOT NULL")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) FROM users WHERE household_id = 1")).scalar_one() == 1

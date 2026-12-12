@@ -121,8 +121,10 @@ export function App() {
   }, [])
 
   // Load domain data when household authenticated
+  const mustChangePassword = user?.must_change_password ?? false
   const loadDomainData = useCallback(async () => {
-    if (!household) return
+    // With a temporary password every data route answers 403: load once the user has chosen their own.
+    if (!household || mustChangePassword) return
 
     try {
       const [membersData, mealTypesData, statusesData, coursesData, sourcesData, tagsData, dishesData, calendarData] =
@@ -148,7 +150,7 @@ export function App() {
     } catch (err) {
       console.error('Failed to load application data:', err)
     }
-  }, [household, startDate, endDate])
+  }, [household, mustChangePassword, startDate, endDate])
 
   // Calendar refresh after a change to meal data: also invalidates the days cached outside the week (#76).
   const applyCalendarSlots = (action: SetStateAction<MealSlot[]>) => {

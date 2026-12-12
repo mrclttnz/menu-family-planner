@@ -240,7 +240,7 @@ erDiagram
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `id` | `INTEGER` | `NO` | Auto-Inc | `PRIMARY KEY` | `INTERNAL` | Unique user identifier |
 | `household_id` | `INTEGER` | `NO` | - | `FOREIGN KEY -> households(id) ON DELETE CASCADE` | `INTERNAL` | Tenant scoping |
-| `member_id` | `INTEGER` | `NO` | - | `FOREIGN KEY -> members(id)`, `UNIQUE` | `INTERNAL` | The one Member this user is; the Member must belong to the same household (checked in the application). A Member without a user is allowed. A Member with a user cannot be deleted (409) |
+| `member_id` | `INTEGER` | `NO` | - | `FOREIGN KEY -> members(id) ON DELETE CASCADE`, `UNIQUE` | `INTERNAL` | The one Member this user is; the Member must belong to the same household (checked in the application). A Member without a user is allowed. A Member with a user cannot be deleted (409) |
 | `email` | `VARCHAR(255)` | `NO` | - | `UNIQUE` (stored lowercase, trimmed) | `CONFIDENTIAL_PII` | Login email, unique across all households |
 | `password_hash` | `VARCHAR(255)` | `NO` | - | | `SECRET` | Salted Bcrypt hash |
 | `role` | `VARCHAR(20)` | `NO` | `'member'` | `CHECK role IN ('owner','member')` | `INTERNAL` | Several owners per household are allowed; the last active owner is protected by the application |
@@ -249,7 +249,7 @@ erDiagram
 | `token_version` | `INTEGER` | `NO` | `0` | | `INTERNAL` | Copied in the JWT `ver` claim; bumped on password change or reset, invalidating older tokens |
 | `created_at` / `updated_at` | `TIMESTAMPTZ` | `NO` | `CURRENT_TIMESTAMP` | | `INTERNAL` | Timestamps (UTC) |
 
-Backfill in `0003`: one `owner` user per household, with the household's email and password hash, linked to the household's only Member, or to a new Member named after the household when it has none or several. `households.email` and `households.password_hash` become nullable and are emptied (no second login path); they are dropped in a later revision. Indexes: `UNIQUE(email)` (login lookup), `idx_users_household(household_id)`.
+Backfill in `0003`: one `owner` user per household, with the household's email and password hash, linked to the household's only Member, or to a new Member named after the household when it has none or several. `households.email` and `households.password_hash` become nullable and are emptied (no second login path); they are dropped in a later revision. Indexes: `ix_users_email` (unique, login lookup), `ix_users_household_id`, `ix_users_id`; `member_id` is unique. The 3 new migration tests have not run on PostgreSQL locally (CI only).
 
 ### 3.2 `members`
 | Column | Type | Nullable | Default | Constraints | Sensitivity | Description |

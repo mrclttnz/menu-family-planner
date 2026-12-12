@@ -98,8 +98,12 @@ def _backfill(bind) -> None:
         .where(households.c.email.is_not(None)).order_by(households.c.id)
     ).all()
     for hid, hname, email, pwd_hash in rows:
-        if pwd_hash is None or bind.execute(sa.select(users.c.id).where(users.c.household_id == hid)).first():
-            continue  # already migrated (legacy path that ran create_all): nothing to copy
+        if pwd_hash is None:
+            continue
+        if bind.execute(sa.select(users.c.id).where(users.c.household_id == hid)).first():
+            # Already has a user: nothing to copy, but the old credential must not stay a login path.
+            bind.execute(households.update().where(households.c.id == hid).values(email=None, password_hash=None))
+            continue
         existing = bind.execute(sa.select(members.c.id, members.c.name).where(members.c.household_id == hid)
                                 .order_by(members.c.id)).all()
         if len(existing) == 1:
