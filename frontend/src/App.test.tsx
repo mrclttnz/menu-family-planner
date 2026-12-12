@@ -69,3 +69,20 @@ describe('App when the server ends the session', () => {
     expect(await screen.findByRole('dialog', { name: 'Welcome to Menu Design' })).toBeInTheDocument()
   })
 })
+
+describe('App when the data cannot be loaded (#156)', () => {
+  it('shows an alert instead of empty pages, and Try again loads the data', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.mocked(api.getMe).mockResolvedValue(me(false))
+    vi.mocked(api.getMembers).mockRejectedValueOnce(new Error('Internal Server Error'))
+    render(<App />)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Could not load your data')
+    expect(screen.getByRole('main', { hidden: true })).not.toBeVisible() // no "no data" pages behind it
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(screen.getByRole('main')).toBeVisible()
+  })
+})
