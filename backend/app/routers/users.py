@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.api.deps import require_owner
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.quotas import MEMBER_LIMIT, ensure_below
+from app.core.quotas import MEMBER_LIMIT, USER_LIMIT, ensure_below
 from app.core.rate_limit import rate_limit_user_admin
 from app.core.security import hash_password
 from app.models.household import ROLE_OWNER, Household, Member, User
@@ -87,8 +87,7 @@ def create_user(req: UserCreate, owner: User = Depends(require_owner), db: Sessi
     email = req.email.lower().strip()
     if db.query(User).filter(User.email == email).first():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EMAIL_TAKEN)
-    if db.query(User).filter(User.household_id == owner.household_id).count() >= settings.MAX_USERS_PER_HOUSEHOLD:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This household reached the maximum number of users.")
+    ensure_below(db, User, owner.household_id, settings.MAX_USERS_PER_HOUSEHOLD, USER_LIMIT)
 
     if req.member_id is not None:
         member = _household_member(db, owner, req.member_id)

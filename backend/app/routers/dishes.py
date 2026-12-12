@@ -10,7 +10,7 @@ from starlette.concurrency import run_in_threadpool
 from app.api.deps import get_current_household
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.quotas import DISH_LIMIT, TAG_LIMIT, ensure_below
+from app.core.quotas import DISH_LIMIT, TAG_LIMIT, count_rows, ensure_below, ensure_count_below
 from app.models.dish import Dish, DishCourse, DishMemberPreference, DishTag, Tag
 from app.models.household import Household, Member
 from app.models.meal_plan import MealSlot, MealSlotDish, MealSlotDishNote
@@ -127,6 +127,7 @@ def sync_dish_tags(dish: Dish, tags_input: Optional[List[DishTagInput]], househo
     db.flush()
 
     seen_names = set()
+    tag_count = None
     for t_in in tags_input:
         name_clean = t_in.name.strip()
         if not name_clean:
@@ -148,7 +149,10 @@ def sync_dish_tags(dish: Dish, tags_input: Optional[List[DishTagInput]], househo
 
         if not tag:
             # A tag created together with a dish counts too (#169); attaching an existing one is always fine.
-            ensure_below(db, Tag, household_id, settings.MAX_TAGS_PER_HOUSEHOLD, TAG_LIMIT)
+            if tag_count is None:
+                tag_count = count_rows(db, Tag, household_id)  # once per dish, then counted as the new tags are added
+            ensure_count_below(tag_count, settings.MAX_TAGS_PER_HOUSEHOLD, TAG_LIMIT)
+            tag_count += 1
             tag = Tag(
                 household_id=household_id,
                 name=name_clean,
