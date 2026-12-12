@@ -35,7 +35,7 @@ const users = [user(1, 'anna@example.com', 1, 'Casa (TEMPORANEO)', { role: 'owne
 const renderView = (role: 'owner' | 'member' | null, over: Partial<Parameters<typeof MembersView>[0]> = {}) => {
   const props = {
     members, onAddMember: vi.fn(), onUpdateMember: vi.fn(), onDeleteMember: vi.fn().mockResolvedValue(undefined),
-    onMembersChanged: vi.fn().mockResolvedValue(undefined), currentUser: role ? me(role) : null, ...over,
+    onMembersChanged: vi.fn().mockResolvedValue(undefined), onCurrentUserChanged: vi.fn().mockResolvedValue(undefined), currentUser: role ? me(role) : null, ...over,
   }
   render(<MembersView {...props} />)
   return props
@@ -201,5 +201,18 @@ describe('users section of the family page', () => {
     fireEvent.click(within(other).getByRole('button', { name: 'Remove user' }))
     await waitFor(() => expect(api.deleteUser).toHaveBeenCalledWith(2))
     expect(confirm).toHaveBeenCalledTimes(2)
+  })
+
+  it('reloads who is logged in after the owner edits their own user', async () => {
+    vi.mocked(api.getUsers).mockResolvedValue(users)
+    vi.mocked(api.updateUser).mockResolvedValue({ ...users[0], role: 'member', freed_temporary_member: null })
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const props = renderView('owner')
+    const own = (await screen.findAllByRole('listitem')).find((r) => within(r).queryByText('anna@example.com'))!
+    fireEvent.click(within(own).getByRole('button', { name: 'Edit user' }))
+    const dialog = screen.getByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Role'), { target: { value: 'member' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
+    await waitFor(() => expect(props.onCurrentUserChanged).toHaveBeenCalled())
   })
 })

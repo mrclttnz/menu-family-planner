@@ -487,7 +487,9 @@
     "use_change_password": "Use the change password option for your own account.",
     "member_has_user": "This family member already has a user.",
     "member_has_user_delete": "This family member has a user. Remove the user first.",
-    "user_not_found": "User not found."
+    "user_not_found": "User not found.",
+    "user_limit": "This household reached the maximum number of users.",
+    "concurrent_change": "The change conflicts with another one made at the same time. Reload and try again."
   },
   "theme": {
     "title": "UI Theme & Colors",

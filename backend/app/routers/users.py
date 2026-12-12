@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import require_owner
 from app.core.database import get_db
+from app.core.rate_limit import rate_limit_user_admin
 from app.core.security import hash_password
 from app.models.household import ROLE_OWNER, Household, Member, User
 from app.schemas.users import (
@@ -24,7 +25,9 @@ router = APIRouter(prefix="/users", tags=["Users"])
 logger = logging.getLogger("app.users")  # ids only: never emails, passwords or tokens
 
 EMAIL_TAKEN = "A user with this email address is already registered."
+MAX_USERS_PER_HOUSEHOLD = 50  # SEC-F27: bounds what one household can store; registration quotas are #152
 LAST_OWNER = "A household needs at least one active owner."
+CONCURRENT = "The change conflicts with another one made at the same time. Reload and try again."
 
 
 def _item(user: User) -> dict:
@@ -35,10 +38,14 @@ def _item(user: User) -> dict:
     }
 
 
-def _lock_household(db: Session, household_id: int) -> None:
+def _lock_household(db: Session, owner: User) -> None:
     """Serializes the changes of one household's users (PostgreSQL row lock; SQLite is single-writer), so two
-    owners cannot demote or deactivate each other at the same time and leave no active owner."""
-    db.query(Household).filter(Household.id == household_id).with_for_update().one()
+    owners cannot demote or deactivate each other at the same time and leave no active owner. The caller is
+    re-read after the lock: an owner demoted or deactivated while this request waited does nothing more."""
+    db.query(Household).filter(Household.id == owner.household_id).with_for_update().one()
+    db.refresh(owner)
+    if owner.role != ROLE_OWNER or not owner.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only an owner can manage users.")
 
 
 def _target(db: Session, owner: User, user_id: int) -> User:
@@ -72,12 +79,15 @@ def list_users(owner: User = Depends(require_owner), db: Session = Depends(get_d
     return [_item(u) for u in users]
 
 
-@router.post("", response_model=UserListItem, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=UserListItem, status_code=status.HTTP_201_CREATED,
+             dependencies=[Depends(rate_limit_user_admin)])
 def create_user(req: UserCreate, owner: User = Depends(require_owner), db: Session = Depends(get_db)):
-    _lock_household(db, owner.household_id)
+    _lock_household(db, owner)
     email = req.email.lower().strip()
     if db.query(User).filter(User.email == email).first():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EMAIL_TAKEN)
+    if db.query(User).filter(User.household_id == owner.household_id).count() >= MAX_USERS_PER_HOUSEHOLD:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This household reached the maximum number of users.")
 
     if req.member_id is not None:
         member = _household_member(db, owner, req.member_id)
@@ -98,8 +108,9 @@ def create_user(req: UserCreate, owner: User = Depends(require_owner), db: Sessi
     try:
         db.commit()
     except IntegrityError:
-        db.rollback()  # lost a race on the unique email or member
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EMAIL_TAKEN)
+        db.rollback()  # lost a race on the unique email, the Member link or the Member name
+        taken = db.query(User).filter(User.email == email).first() is not None
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EMAIL_TAKEN if taken else CONCURRENT)
     db.refresh(user)
     logger.info("user created: id=%s household=%s by=%s role=%s", user.id, user.household_id, owner.id, user.role)
     return _item(user)
@@ -107,7 +118,7 @@ def create_user(req: UserCreate, owner: User = Depends(require_owner), db: Sessi
 
 @router.patch("/{user_id}", response_model=UserUpdateResponse)
 def update_user(user_id: int, req: UserUpdate, owner: User = Depends(require_owner), db: Session = Depends(get_db)):
-    _lock_household(db, owner.household_id)
+    _lock_household(db, owner)
     user = _target(db, owner, user_id)
 
     if req.role is not None and req.role != user.role:
@@ -122,6 +133,8 @@ def update_user(user_id: int, req: UserUpdate, owner: User = Depends(require_own
                                     detail="You cannot deactivate your own account.")
             if _is_last_active_owner(db, user):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=LAST_OWNER)
+            # Deactivation ends every session of the user for good: reactivating them must not revive a token.
+            user.token_version = User.token_version + 1
         user.is_active = req.is_active
 
     freed = None
@@ -133,14 +146,19 @@ def update_user(user_id: int, req: UserUpdate, owner: User = Depends(require_own
             freed = MemberRef(id=user.member.id, name=user.member.name)
         user.member_id = member.id
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()  # lost a race on the Member link
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CONCURRENT)
     db.expire(user)
     user = _target(db, owner, user_id)
     logger.info("user updated: id=%s household=%s by=%s", user.id, user.household_id, owner.id)
     return UserUpdateResponse(**_item(user), freed_temporary_member=freed)
 
 
-@router.post("/{user_id}/reset-password", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/{user_id}/reset-password", status_code=status.HTTP_204_NO_CONTENT,
+             dependencies=[Depends(rate_limit_user_admin)])
 def reset_password(user_id: int, req: ResetPasswordRequest, owner: User = Depends(require_owner),
                    db: Session = Depends(get_db)):
     """Sets a temporary password: the user must change it at the next login and every older token stops working."""
@@ -159,7 +177,7 @@ def reset_password(user_id: int, req: ResetPasswordRequest, owner: User = Depend
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_user(user_id: int, owner: User = Depends(require_owner), db: Session = Depends(get_db)):
     """Removes the login; the family member stays (and can be linked to another user)."""
-    _lock_household(db, owner.household_id)
+    _lock_household(db, owner)
     user = _target(db, owner, user_id)
     if user.id == owner.id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You cannot delete your own account.")

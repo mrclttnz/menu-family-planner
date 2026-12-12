@@ -192,6 +192,8 @@ def test_deactivated_user_cannot_log_in_and_the_token_dies_at_once_then_can_be_r
     assert _login(client, marta["email"], PASSWORD).status_code == 401
     assert client.patch(f"{API}/users/{marta['id']}", headers=owner["h"], json={"is_active": True}).status_code == 200
     assert _login(client, marta["email"], PASSWORD).status_code == 200
+    # Reactivation does not revive the session that was ended by the deactivation.
+    assert client.get(f"{API}/members", headers=marta["h"]).status_code == 401
     # The member (and so its data) was never touched.
     assert marta["member_id"] in {m["id"] for m in client.get(f"{API}/members", headers=owner["h"]).json()}
 
@@ -320,3 +322,40 @@ def test_user_management_logs_ids_never_secrets(client, owner, caplog):
     assert "user created" in text and "password reset" in text and "user deleted" in text
     for secret in ("secretmail", TEMP, "ResetSecret1!", "Bearer"):
         assert secret not in text
+
+
+def test_an_owner_demoted_while_a_request_was_waiting_does_nothing_more(client, owner, db_session):
+    """The caller's role is re-read after the household lock: a stale `owner` object must not act."""
+    from fastapi import HTTPException
+    from sqlalchemy import text
+
+    from app.routers.users import _lock_household
+    second = _member_user(client, owner, "second@example.com", role="owner")
+    stale = db_session.get(User, second["id"])  # what a request authenticated earlier still holds
+    assert stale.role == "owner"
+    db_session.execute(text("UPDATE users SET role = 'member' WHERE id = :i"), {"i": second["id"]})  # demoted meanwhile
+
+    with pytest.raises(HTTPException) as err:
+        _lock_household(db_session, stale)
+    assert err.value.status_code == 403
+
+
+def test_user_creation_and_password_reset_are_rate_limited_per_client(client, owner):
+    """SEC-F27: each call costs a bcrypt at production cost."""
+    from app.core.rate_limit import USER_ADMIN_LIMIT_PER_MINUTE
+    target = _member_user(client, owner)["id"]
+    codes = [client.post(f"{API}/users/{target}/reset-password", headers=owner["h"], json={"password": TEMP}).status_code
+             for _ in range(USER_ADMIN_LIMIT_PER_MINUTE + 3)]
+    assert codes[:USER_ADMIN_LIMIT_PER_MINUTE - 1] == [204] * (USER_ADMIN_LIMIT_PER_MINUTE - 1)  # one used by setup
+    assert codes[-1] == 429
+    res = _create(client, owner["h"], "late@example.com")
+    assert res.status_code == 429 and "Retry-After" in res.headers
+
+
+def test_a_household_cannot_grow_past_the_user_cap(client, owner, monkeypatch):
+    monkeypatch.setattr("app.routers.users.MAX_USERS_PER_HOUSEHOLD", 3)
+    assert _create(client, owner["h"], "a@example.com").status_code == 201
+    assert _create(client, owner["h"], "b@example.com").status_code == 201
+    res = _create(client, owner["h"], "c@example.com")
+    assert res.status_code == 409 and "maximum number of users" in res.json()["detail"]
+    assert len(client.get(f"{API}/users", headers=owner["h"]).json()) == 3

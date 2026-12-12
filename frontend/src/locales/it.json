@@ -487,7 +487,9 @@
     "use_change_password": "Per il tuo account usa il cambio password.",
     "member_has_user": "Questo componente ha già un utente.",
     "member_has_user_delete": "Questo componente ha un utente. Rimuovi prima l'utente.",
-    "user_not_found": "Utente non trovato."
+    "user_not_found": "Utente non trovato.",
+    "user_limit": "La famiglia ha raggiunto il numero massimo di utenti.",
+    "concurrent_change": "La modifica è in conflitto con un'altra fatta nello stesso momento. Ricarica e riprova."
   },
   "theme": {
     "title": "Tema & Colori UI",

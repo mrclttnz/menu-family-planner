@@ -94,7 +94,8 @@ class User(Base):
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
 
     household = relationship("Household", back_populates="users")
-    member = relationship("Member", back_populates="user")
+    # `household_id` is shared by the two composite/simple foreign keys: tell SQLAlchemy the overlap is intended.
+    member = relationship("Member", back_populates="user", overlaps="household,users")
 
     __table_args__ = (
         CheckConstraint("role IN ('owner', 'member')", name="ck_users_role"),

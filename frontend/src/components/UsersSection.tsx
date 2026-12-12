@@ -11,6 +11,8 @@ interface UsersSectionProps {
   /** Reload the members of the household (a user can create or free a member). */
   onMembersChanged: () => Promise<void>
   onDeleteMember: (id: number) => Promise<void>
+  /** The owner edited their own user (role): reload who is logged in, so the section hides if they lost the role. */
+  onCurrentUserChanged: () => Promise<void>
 }
 
 const inputClass =
@@ -281,7 +283,7 @@ const ResetPasswordDialog: React.FC<{ user: ManagedUser; onClose: () => void; on
 
 // --- section --------------------------------------------------------------------------------------------
 
-export const UsersSection: React.FC<UsersSectionProps> = ({ currentUser, members, onMembersChanged, onDeleteMember }) => {
+export const UsersSection: React.FC<UsersSectionProps> = ({ currentUser, members, onMembersChanged, onDeleteMember, onCurrentUserChanged }) => {
   const { t } = useTranslation()
   const [users, setUsers] = useState<ManagedUser[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -407,7 +409,10 @@ export const UsersSection: React.FC<UsersSectionProps> = ({ currentUser, members
           isSelf={editing.id === currentUser.id}
           freeMembers={freeMembers}
           onClose={() => setEditing(null)}
-          onDone={refreshAll}
+          onDone={async () => {
+            await refreshAll()
+            if (editing.id === currentUser.id) await onCurrentUserChanged()
+          }}
           onFreedTemporary={handleFreedTemporary}
         />
       )}

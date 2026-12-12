@@ -496,6 +496,12 @@ export function App() {
     setMembers(await api.getMembers())
   }
 
+  // The logged-in user's own role or state changed through the user management section.
+  const handleRefreshCurrentUser = async () => {
+    const { user: me } = await api.getMe()
+    setUser(me)
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center">
@@ -631,6 +637,7 @@ export function App() {
             onDeleteMember={handleDeleteMember}
             currentUser={user}
             onMembersChanged={handleRefreshMembers}
+            onCurrentUserChanged={handleRefreshCurrentUser}
           />
         )}
       </main>

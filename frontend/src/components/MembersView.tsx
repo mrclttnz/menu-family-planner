@@ -13,6 +13,7 @@ interface MembersViewProps {
   /** The logged-in user: owners also get the user management section. */
   currentUser?: AuthUser | null
   onMembersChanged?: () => Promise<void>
+  onCurrentUserChanged?: () => Promise<void>
 }
 
 const COLOR_PALETTE = [
@@ -33,6 +34,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
   onDeleteMember,
   currentUser = null,
   onMembersChanged = async () => {},
+  onCurrentUserChanged = async () => {},
 }) => {
   const { t } = useTranslation()
 
@@ -276,7 +278,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
       </div>
 
       {currentUser?.role === 'owner' && (
-        <UsersSection currentUser={currentUser} members={members} onMembersChanged={onMembersChanged} onDeleteMember={onDeleteMember} />
+        <UsersSection currentUser={currentUser} members={members} onMembersChanged={onMembersChanged} onDeleteMember={onDeleteMember} onCurrentUserChanged={onCurrentUserChanged} />
       )}
 
       {/* Edit Member Modal (G001) */}
