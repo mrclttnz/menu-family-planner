@@ -914,3 +914,15 @@ Evidence:
 **PASS_WITH_WARNINGS.** No CRITICAL or HIGH finding and no must-fix before merge. The control does what the plan promised: an 80 bit CSPRNG code, an atomic single-use consumption in the registration transaction, one indistinguishable 403, the check before bcrypt and before the email oracle, no code in logs, responses or browser storage, a login hook that cannot be triggered anonymously and cannot fail a login, a reversible migration.
 
 **SEC-F21 can be closed** (status Fixed, MEDIUM resolved): anonymous registration is no longer possible once the first household exists, and the number of new households is bounded by the codes the operator hands out (about 20 per 10 days plus CLI). Residual risks to carry as accepted or optional hardening: SEC-F32 (LOW, first-household window and race), SEC-F33 (LOW, 409 oracle for invitees), SEC-F34 to SEC-F36 (INFO). Operational reminder for the release: register the owner before exposing a fresh instance, and treat database dumps as holding live codes. Carried from earlier slices: SEC-F23(b,c), SEC-F26.
+
+## 17. Slice S74 Follow-up (2026-12-12): SEC-F32, SEC-F35 and household quotas (#170, #171, #169)
+
+Closes the actionable items left by section 16 and the quota recommendation of SEC-F21. Reviewed by reading the diff of branch `fix/quotas-sec-f32-f35`; tests run on SQLite and PostgreSQL 16.
+
+| ID | Status | Resolution |
+| :--- | :--- | :--- |
+| SEC-F32 | Fixed (#170) | `_is_first_household` (`auth.py`) takes `pg_advisory_xact_lock` when the database looks empty and re-reads under it: the lock is held until the registration commits or rolls back, so a second simultaneous first registration waits, finds the household and needs a code. PostgreSQL two-session test; mutation check without the lock fails. Residual by design: a database that is empty (fresh install or restored empty) is open until its owner registers, covered by the runbook step. |
+| SEC-F35 | Fixed (#171) | After a failed maintenance `ensure_invite_codes_safely` does nothing for 600 s (per process): one attempt and one stack trace per window, the login always succeeds, a success clears the backoff. |
+| SEC-F21 (quotas) | Fixed (#169) | `app/core/quotas.py`: 50 members, 5000 dishes, 500 tags per household (users 50, S36) on `POST /members`, `POST /users` with a new Member, `POST /dishes`, `POST /taxonomies/tags` and the dish import (row errors; updates allowed; no tag created past the limit). 409 with a message naming the resource, nothing created. Count-before-insert: concurrent requests may overshoot by a few rows (accepted, the goal is a bound). Mutation checks: removing each check fails at least one test. Not limited (bounded by other means): custom course and source types, meal slots and ratings. |
+
+Verdict: no new finding; PASS.

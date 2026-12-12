@@ -37,7 +37,8 @@ Order is the recommended execution order. "Sec" = security-sensitive.
 | 15 | `S70` | PostgreSQL two-session test of the household lock | #163 | SEC-F30 | S36 | S | No | DONE |
 | 16 | `S71` | Invite codes I: table, generation, cleanup, CLI | #152 | SEC-F21 (part 1) | S34 | M | Yes | PLANNED |
 | 17 | `S72` | Invite codes II: registration requires a code | #152 | SEC-F21 (part 2) | S71 | M | Yes | PLANNED |
-| 18 | `S73` | Invite codes III: registration form, runbook | #152 | SEC-F21 (part 3) | S72 | S | No | PLANNED |
+| 18 | `S73` | Invite codes III: registration form, runbook | #152 | SEC-F21 (part 3) | S72 | S | No | DONE |
+| 19 | `S74` | Follow-ups: household quotas, SEC-F32, SEC-F35 | #169, #170, #171 | SEC-F21 (quotas), SEC-F32, SEC-F35 | S73 | M | Yes | IN REVIEW |
 | - | `S37` | Guest attendance in planned meals | #3 | not defined | - | - | - | BLOCKED: needs spec |
 | - | `S38` | Automatic weekly menu suggestion | #4 | not defined | - | - | - | BLOCKED: needs spec |
 | - | `S39` | Recipe scraping from source URL | #6 | not defined | - | - | Yes (SSRF) | BLOCKED: needs spec |
@@ -259,6 +260,11 @@ Parallelism: S24, S26, S29 can run in parallel (different files). S25 touches `b
 - **Depends on** S72 deployed together: the order of release is S71, S72, S73 in one deploy (a register form without the field would fail against S72).
 - **Definition of Done**: Gate 4 and 5, docs synced; manual browser check by the user (register with a valid, a used and a wrong code).
 - **Follow-up (new issue, not in these slices)**: per-household quotas on members and dishes (SEC-F21 recommendation, `MAX_USERS_PER_HOUSEHOLD` exists since S36).
+
+### S74 - Follow-ups of the invite codes: quotas, SEC-F32, SEC-F35 (GH #169, #170, #171)
+- **Decisions taken by the assistant, to be corrected if wrong**: quotas of 50 members, 5000 dishes (the rows of one import file) and 500 tags per household as plain constants; custom course/source types, meal slots and ratings not limited; SEC-F32 solved with a PostgreSQL advisory lock (keeps the install flow), not by dropping the exemption; SEC-F35 backoff of 10 minutes in memory per process.
+- **Scope**: `app/core/quotas.py` (`ensure_below`), checks in `POST /members`, `POST /users` (new Member), `POST /dishes`, `POST /taxonomies/tags` and the dish import (row errors, updates allowed, no tag past the limit); frontend messages IT/EN; `_is_first_household` with `pg_advisory_xact_lock`; `ensure_invite_codes_safely` backoff.
+- **Definition of Done**: tests with mutation checks for every check, PostgreSQL two-session test for SEC-F32, docs synced (ARCHITECTURE 6.1, SECURITY_AUDIT section 17, TEST_PLAN, runbook 5d), review gate.
 
 ### S37 - Guest attendance in planned meals (GH #3) - BLOCKED: needs spec
 Do not slice further until a spec exists. Questions:

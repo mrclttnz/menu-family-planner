@@ -9,6 +9,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import get_current_household
 from app.core.database import get_db
+from app.core.quotas import DISH_LIMIT, MAX_DISHES_PER_HOUSEHOLD, ensure_below
 from app.models.dish import Dish, DishCourse, DishMemberPreference, DishTag, Tag
 from app.models.household import Household, Member
 from app.models.meal_plan import MealSlot, MealSlotDish, MealSlotDishNote
@@ -206,6 +207,7 @@ def create_dish(
     db: Session = Depends(get_db)
 ):
     """Create a new dish with courses, tags, and recipe source."""
+    ensure_below(db, Dish, current_household.id, MAX_DISHES_PER_HOUSEHOLD, DISH_LIMIT)
     # Verify status belongs to household
     status_obj = db.query(DishStatus).filter(
         DishStatus.id == req.status_id,

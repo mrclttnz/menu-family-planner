@@ -194,7 +194,9 @@ From this release `POST /auth/register` (the "Sign Up" form) needs a single-use 
 
 **Check**: in the browser (or a private window) open Sign Up: the "Invite code" field is there. Register with an `available` code (works, the code becomes `used`), then try the same code again and a made-up one (both: "The invite code is missing, wrong, expired or already used.").
 
-**Fresh install on an empty database**: the very first household needs no code, so **register the owner before exposing the app through the tunnel**; from then on a code is always required.
+**Fresh install on an empty database**: the very first household needs no code (simultaneous first registrations are serialized, so only one gets in), so **register the owner before exposing the app through the tunnel**; from then on a code is always required. The same holds for a database restored empty.
+
+**Limits per household** (S74): 50 members, 5000 dishes, 500 tags and 50 users; past them the app answers with a clear message and creates nothing, an import reports the rows over the limit.
 
 **If nobody can register** (all codes expired or used, or nobody logged in for a long time): run `list` (it creates a new batch if none is younger than 10 days) or `generate`.
 

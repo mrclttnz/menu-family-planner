@@ -498,6 +498,9 @@
     "member_has_user_delete": "This family member has a user. Remove the user first.",
     "user_not_found": "User not found.",
     "user_limit": "This household reached the maximum number of users.",
+    "member_limit": "This household reached the maximum number of family members.",
+    "dish_limit": "This household reached the maximum number of dishes.",
+    "tag_limit": "This household reached the maximum number of tags.",
     "concurrent_change": "The change conflicts with another one made at the same time. Reload and try again."
   },
   "theme": {

@@ -50,6 +50,9 @@ const BACKEND_MESSAGE_TO_KEY: Record<string, string> = {
   'This member has a user account. Remove the user first.': 'errors.member_has_user_delete',
   'User not found.': 'errors.user_not_found',
   'This household reached the maximum number of users.': 'errors.user_limit',
+  'This household reached the maximum number of members.': 'errors.member_limit',
+  'This household reached the maximum number of dishes.': 'errors.dish_limit',
+  'This household reached the maximum number of tags.': 'errors.tag_limit',
   'The change conflicts with another one made at the same time. Reload and try again.': 'errors.concurrent_change',
 }
 
