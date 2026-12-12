@@ -200,7 +200,7 @@ Parallelism: S24, S26, S29 can run in parallel (different files). S25 touches `b
 - **Characterization tests**: S30 (auth/JWT edges) and S44 (anti-IDOR over every route) already exist; run them first as the baseline.
 
 ### S36 - User management II: manage users in a household (GH #5)
-- **Status**: READY after S35.
+- **Status**: READY (S35 merged 2026-12-12, PR #153).
 - **Scope**:
   - API `/api/v1/users`, owner only: list, create (email, temporary password, role, and either an existing Member without user or a new Member created in the same call), update (role, active flag, Member link only while safe), reset password (temporary, forces change, bumps `token_version`), delete (frees the Member; deactivation does not). Member users get 403 on all of them.
   - Rules: last active owner cannot be demoted, deactivated or deleted; no role escalation by non-owners; every query scoped by household; email unique globally (409, coherent with ADR-0002); an owner cannot lock themselves out by mistake (confirmation in the UI).
