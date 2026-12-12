@@ -38,6 +38,8 @@ class MemberResponse(BaseModel):
     name: str
     avatar_color: Optional[str]
     is_child: bool
+    is_temporary: bool = False
+    has_user: bool = False
     created_at: datetime
     updated_at: datetime
 

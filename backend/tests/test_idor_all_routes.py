@@ -43,6 +43,9 @@ ROUTE_BODIES = {
     ("POST", "/calendar/slots/{slot_id}/dishes/{dish_id}/ratings"): lambda i: {"member_id": i["member_id"], "rating": "thumbs_up"},
     ("DELETE", "/calendar/slots/{slot_id}/dishes/{dish_id}/ratings/{member_id}"): None,
     ("PUT", "/attendance/{meal_slot_id}/members/{member_id}"): lambda i: {"is_attending": False},
+    ("PATCH", "/users/{user_id}"): lambda i: {"role": "member"},
+    ("POST", "/users/{user_id}/reset-password"): lambda i: {"password": "TempPass123!"},
+    ("DELETE", "/users/{user_id}"): None,
 }
 
 # Path-parameter routes that are legitimately not tenant-scoped. (METHOD, path template) -> reason.
@@ -52,7 +55,7 @@ EXEMPT: dict[tuple[str, str], str] = {}
 # Path parameter name -> key in the ids dict built from household A's data.
 PARAM_IDS = {
     "member_id": "member_id", "status_id": "status_id", "tag_id": "tag_id", "dish_id": "dish_id",
-    "slot_id": "slot_id", "meal_slot_id": "slot_id", "note_id": "note_id",
+    "slot_id": "slot_id", "meal_slot_id": "slot_id", "note_id": "note_id", "user_id": "user_id",
 }
 
 
@@ -104,7 +107,11 @@ def _world(client, h):
     rating = client.post(f"{API}/calendar/slots/{slot_id}/dishes/{dish.json()['id']}/ratings", headers=h,
                          json={"member_id": member["id"], "rating": "thumbs_up"})
     assert rating.status_code == 200, rating.text
-    return {"member_id": member["id"], "status_id": status_id, "tag_id": tag.json()["id"], "dish_id": dish.json()["id"],
+    # A second login in the household (S36): the owner behind `h` manages it.
+    other = client.post(f"{API}/users", headers=h, json={"email": f"other-{member['id']}@example.com",
+                                                          "password": "TempPass123!", "member_id": member["id"]})
+    assert other.status_code == 201, other.text
+    return {"user_id": other.json()["id"], "member_id": member["id"], "status_id": status_id, "tag_id": tag.json()["id"], "dish_id": dish.json()["id"],
             "slot_id": slot_id, "note_id": notes[-1]["id"]}
 
 
@@ -121,7 +128,7 @@ def ids_b(client, household_b):
 def _snapshot(client, h, ids):
     """Everything household A can read, to prove B's calls left it untouched."""
     today = date.today().isoformat()
-    urls = [f"{API}/members", f"{API}/dishes", f"{API}/dishes/{ids['dish_id']}", f"{API}/dishes/{ids['dish_id']}/notes",
+    urls = [f"{API}/members", f"{API}/users", f"{API}/dishes", f"{API}/dishes/{ids['dish_id']}", f"{API}/dishes/{ids['dish_id']}/notes",
             f"{API}/taxonomies/tags", f"{API}/taxonomies/statuses",
             f"{API}/calendar?start_date={today}&end_date={today}", f"{API}/attendance?start_date={today}&end_date={today}"]
     out = {}

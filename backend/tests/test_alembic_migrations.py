@@ -300,7 +300,7 @@ def _at_0002_with_households(engine):
     _exec(engine, "INSERT INTO members (id, household_id, name, is_child, created_at, updated_at) VALUES "
                   f"(10, 1, 'Anna', FALSE, {ts}), "                       # household 1: exactly one member
                   f"(30, 3, 'Luca', FALSE, {ts}), (31, 3, 'Sara', FALSE, {ts}), "  # household 3: several
-                  f"(40, 4, 'Neri', FALSE, {ts}), (41, 4, 'Paolo', FALSE, {ts})")  # household 4: name taken
+                  f"(40, 4, 'Neri (TEMPORANEO)', FALSE, {ts}), (41, 4, 'Paolo', FALSE, {ts})")  # household 4: name taken
     if engine.dialect.name == "postgresql":
         # Explicit ids do not advance the sequences: do it, or the ids the backfill generates would collide.
         for table in ("households", "members"):
@@ -328,9 +328,11 @@ def test_revision_0003_backfills_one_owner_per_household(make_engine):
         assert [users[h].password_hash for h in (1, 2, 3, 4)] == ["hash-1", "hash-2", "hash-3", "hash-4"]
         # Exactly one member: linked. None or several: a new member named after the household, never a guess.
         assert users[1].member_id == 10
-        assert member_name[users[2].member_id] == "Bianchi"
-        assert users[3].member_id not in (30, 31) and member_name[users[3].member_id] == "Verdi"
-        assert member_name[users[4].member_id] == "Neri 2"  # "Neri" was already taken by another member
+        assert member_name[users[2].member_id] == "Bianchi (TEMPORANEO)"
+        assert users[3].member_id not in (30, 31) and member_name[users[3].member_id] == "Verdi (TEMPORANEO)"
+        assert member_name[users[4].member_id] == "Neri (TEMPORANEO 2)"  # the first label was already taken
+        temporary = {r.id for r in conn.execute(text("SELECT id FROM members WHERE is_temporary"))}
+        assert temporary == {users[h].member_id for h in (2, 3, 4)}  # only the ones the migration created
         assert len({u.member_id for u in users.values()}) == 4
         # Existing members are untouched; the old credential is empty (no second login path).
         assert conn.execute(text("SELECT COUNT(*) FROM members")).scalar_one() == 8

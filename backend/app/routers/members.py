@@ -1,7 +1,7 @@
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import get_current_household
 from app.core.database import get_db
@@ -18,7 +18,8 @@ def list_members(
     db: Session = Depends(get_db)
 ):
     """List all family members in the authenticated household."""
-    members = db.query(Member).filter(Member.household_id == current_household.id).order_by(Member.name.asc()).all()
+    members = (db.query(Member).options(joinedload(Member.user))
+               .filter(Member.household_id == current_household.id).order_by(Member.name.asc()).all())
     return members
 
 

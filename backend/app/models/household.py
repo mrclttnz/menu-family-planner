@@ -48,6 +48,9 @@ class Member(Base):
     name = Column(String(100), nullable=False)
     avatar_color = Column(String(20), nullable=True, default="#3B82F6")
     is_child = Column(Boolean, nullable=False, default=False)
+    # Created by migration 0003 for an owner whose household had zero or several members; the owner relinks
+    # their user to the right member and deletes this one (S36).
+    is_temporary = Column(Boolean, nullable=False, default=False, server_default=false())
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
 
@@ -57,6 +60,10 @@ class Member(Base):
     attendances = relationship("Attendance", back_populates="member", cascade="all, delete-orphan")
     default_attendances = relationship("DefaultAttendance", back_populates="member", cascade="all, delete-orphan")
     user = relationship("User", back_populates="member", uselist=False)
+
+    @property
+    def has_user(self) -> bool:
+        return self.user is not None
 
     __table_args__ = (
         UniqueConstraint("household_id", "name", name="uq_household_member_name"),
