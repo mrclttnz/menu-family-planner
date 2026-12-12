@@ -24,7 +24,7 @@ describe('401 handling', () => {
     const handler = vi.fn()
     setUnauthorizedHandler(handler)
     respond(401)
-    await expect(api.login({ email: 'a@example.com', password: 'wrong-password' })).rejects.toThrow()
+    await expect(api.login({ email: 'a@example.com', password: 'not-the-one' })).rejects.toThrow()
     expect(handler).not.toHaveBeenCalled()
   })
 
