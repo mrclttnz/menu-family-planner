@@ -1,5 +1,6 @@
 {
   "common": {
+    "retry": "Try again",
     "save": "Save",
     "cancel": "Cancel",
     "delete": "Delete",
@@ -447,6 +448,9 @@
     "reset_to_default": "Reset to default UI color"
   },
   "errors": {
+    "action_failed": "The action did not go through. Try again.",
+    "action_failed_detail": "The action did not go through: {{detail}}",
+    "load_failed": "Could not load your data. Check your connection and try again.",
     "default": "An unexpected error occurred.",
     "network_error": "Unable to connect to the server. Please check your connection.",
     "unauthorized": "Session expired or invalid. Please sign in again.",

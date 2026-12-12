@@ -1,5 +1,6 @@
 {
   "common": {
+    "retry": "Riprova",
     "save": "Salva",
     "cancel": "Annulla",
     "delete": "Elimina",
@@ -447,6 +448,9 @@
     "reset_to_default": "Reimposta colore predefinito UI"
   },
   "errors": {
+    "action_failed": "L'operazione non è andata a buon fine. Riprova.",
+    "action_failed_detail": "L'operazione non è andata a buon fine: {{detail}}",
+    "load_failed": "Impossibile caricare i dati. Controlla la connessione e riprova.",
     "default": "Si è verificato un errore imprevisto.",
     "network_error": "Impossibile comunicare con il server. Verifica la connessione.",
     "unauthorized": "Sessione scaduta o non valida. Effettua nuovamente l'accesso.",

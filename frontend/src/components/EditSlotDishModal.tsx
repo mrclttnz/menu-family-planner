@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { reportError } from '../notify'
 import { useModalDialog } from '../useModalDialog'
 import { useTranslation } from 'react-i18next'
 import { Member } from '../types'
@@ -66,7 +67,7 @@ export const EditSlotDishModal: React.FC<EditSlotDishModalProps> = ({
       await onSave(slotId, dishId, targetMemberIds)
       onClose()
     } catch (err) {
-      console.error('Failed to update dish assignment:', err)
+      reportError('Failed to update dish assignment:', err)
     } finally {
       setIsSaving(false)
     }
