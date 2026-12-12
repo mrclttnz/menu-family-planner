@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -13,6 +14,7 @@ from app.core.rate_limit import (
 )
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.household import ROLE_OWNER, Household, Member, User
+from app.models.invite import InviteCode
 from app.schemas.auth import (
     ChangePasswordRequest,
     HouseholdLoginRequest,
@@ -22,12 +24,14 @@ from app.schemas.auth import (
     TokenResponse,
     UserResponse,
 )
-from app.services.invites import ensure_invite_codes_safely
+from app.services.invites import consume_code, ensure_invite_codes_safely
 from app.services.seed_defaults import seed_household_statuses
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 EMAIL_TAKEN = "A user with this email address is already registered."
+# One answer for a missing, unknown, expired or used code (S72): nothing tells which of them it was.
+INVITE_REFUSED = "A valid invite code is required."
 
 
 def issue_token(user: User) -> str:
@@ -47,16 +51,29 @@ def token_response(user: User) -> TokenResponse:
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED,
              dependencies=[Depends(rate_limit_register)])
 def register_household(req: HouseholdRegisterRequest, db: Session = Depends(get_db)):
+    # S72 (SEC-F21): the invite code is checked first, before any other lookup and before the bcrypt hash, and
+    # consumed in this very transaction. Only the first household of an empty database needs no code.
+    code_id = None
+    if db.query(Household.id).first() is not None:
+        code_id = consume_code(db, req.invite_code or "")
+        if code_id is None:
+            db.rollback()
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=INVITE_REFUSED)
+
     email = req.email.lower().strip()
-    # Kept as an explicit 409 by decision (ADR-0002): the response cannot be made generic while
-    # register returns a token immediately and there is no email channel; per-IP limit applies.
+    # Kept as an explicit 409 by decision (ADR-0002, revised in S72: now only answered to a caller holding a valid
+    # code): the response cannot be made generic while register returns a token immediately and there is no
+    # email channel; per-IP limit applies.
     if db.query(User).filter(User.email == email).first():
+        db.rollback()  # the code was not spent: the registration did not happen
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EMAIL_TAKEN)
 
     # Household, its first owner and the owner's family member profile are created together.
     household = Household(name=req.name.strip())
     db.add(household)
     db.flush()
+    if code_id is not None:
+        db.execute(update(InviteCode).where(InviteCode.id == code_id).values(used_by_household_id=household.id))
     member = Member(household_id=household.id, name=req.member_name or household.name)
     db.add(member)
     db.flush()

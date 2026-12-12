@@ -13,6 +13,9 @@ class HouseholdRegisterRequest(BaseModel):
     member_name: Optional[str] = Field(
         default=None, min_length=1, max_length=100,
         description="Name of the owner's family member profile (defaults to the household name)")
+    invite_code: Optional[str] = Field(
+        default=None, max_length=64,
+        description="Single-use invite code (S72); not needed only for the very first household of an empty database")
 
     model_config = ConfigDict(extra="forbid")
 

@@ -67,6 +67,39 @@ def _reset_auth_rate_limiter():
     account_limiter.reset()
 
 
+@pytest.fixture(autouse=True)
+def _auto_invite_code(request, monkeypatch):
+    """S72: registration needs an invite code from the second household on. Most tests only need "a household":
+    this shim adds a fresh, valid code to every `POST /auth/register` body that has none, through the same
+    database session the `client` fixture uses. Tests of the invite flow itself carry the marker
+    `own_invite_codes` and send exactly what they mean to send."""
+    if request.node.get_closest_marker("own_invite_codes"):
+        return
+    from datetime import datetime, timezone
+
+    from app.models.invite import InviteCode
+    from app.services import invites
+
+    real_post = TestClient.post
+
+    def post(self, url, *args, **kwargs):
+        body = kwargs.get("json")
+        if str(url).endswith("/auth/register") and isinstance(body, dict) and "invite_code" not in body:
+            gen = app.dependency_overrides.get(get_db, get_db)()
+            db = next(gen)
+            try:
+                now = datetime.now(timezone.utc)
+                code = invites.new_code()
+                db.add(InviteCode(code=code, created_at=now, expires_at=now + invites.VALIDITY))
+                db.commit()
+            finally:
+                gen.close()
+            kwargs["json"] = {**body, "invite_code": code}
+        return real_post(self, url, *args, **kwargs)
+
+    monkeypatch.setattr(TestClient, "post", post)
+
+
 @pytest.fixture
 def postgres_engine_factory():
     """Makes engines on fresh, empty PostgreSQL databases created on the `TEST_POSTGRES_URL` server.

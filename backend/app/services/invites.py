@@ -14,7 +14,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import delete, exists, select, text
+from sqlalchemy import delete, exists, select, text, update
 from sqlalchemy.orm import Session
 
 from app.models.invite import InviteCode
@@ -100,6 +100,26 @@ def ensure_invite_codes_safely(db: Session) -> None:
     except Exception:  # noqa: BLE001 - a login must never fail because of the invite codes
         db.rollback()
         logger.exception("invite code maintenance failed")
+
+
+def consume_code(db: Session, raw: str, now: Optional[datetime] = None) -> Optional[int]:
+    """Marks a code used and returns its id, or None when it is unknown, expired or already used (S72).
+
+    One conditional UPDATE, not a read followed by a write: of two requests racing on the same code exactly one
+    updates the row (on PostgreSQL the second waits for the first transaction, then re-evaluates `used_at IS NULL`
+    and updates nothing). Not committed: the caller commits it together with the registration, or rolls back and
+    the code stays usable."""
+    now = now or _utcnow()
+    code = normalize_code(raw)
+    if not code:
+        return None
+    result = db.execute(
+        update(InviteCode)
+        .where(InviteCode.code == code, InviteCode.used_at.is_(None), InviteCode.expires_at > now)
+        .values(used_at=now))
+    if result.rowcount != 1:
+        return None
+    return db.scalar(select(InviteCode.id).where(InviteCode.code == code))
 
 
 def state_of(code: InviteCode, now: Optional[datetime] = None) -> str:
