@@ -63,7 +63,8 @@ class Settings(BaseSettings):
     # window; above it the email gets 429 until the oldest failure leaves the window (never a permanent lock).
     AUTH_ACCOUNT_FAILED_LOGIN_LIMIT: int = 10
     AUTH_ACCOUNT_WINDOW_SECONDS: int = 900
-    # Per-household quotas (#169, app/core/quotas.py): the most members, dishes and tags one household can store.
+    # Per-household quotas (#169, app/core/quotas.py): the most users, members, dishes and tags one household can store.
+    MAX_USERS_PER_HOUSEHOLD: int = 50
     MAX_MEMBERS_PER_HOUSEHOLD: int = 50
     MAX_DISHES_PER_HOUSEHOLD: int = 5000
     MAX_TAGS_PER_HOUSEHOLD: int = 500
@@ -87,7 +88,7 @@ class Settings(BaseSettings):
             raise ValueError(f"{info.field_name} must be >= 1 (use AUTH_RATE_LIMIT_ENABLED=false to disable).")
         return v
 
-    @field_validator("MAX_MEMBERS_PER_HOUSEHOLD", "MAX_DISHES_PER_HOUSEHOLD", "MAX_TAGS_PER_HOUSEHOLD")
+    @field_validator("MAX_USERS_PER_HOUSEHOLD", "MAX_MEMBERS_PER_HOUSEHOLD", "MAX_DISHES_PER_HOUSEHOLD", "MAX_TAGS_PER_HOUSEHOLD")
     @classmethod
     def validate_quota(cls, v: int, info: ValidationInfo) -> int:
         if v < 1:

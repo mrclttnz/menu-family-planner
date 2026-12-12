@@ -1,9 +1,9 @@
 """Per-household quotas (GH#169, follow-up of SEC-F21): what one household can store.
 
 Registration needs an invite code since S72, but a registered household could still fill the database with members,
-dishes and tags. The limits are settings (`MAX_MEMBERS_PER_HOUSEHOLD`, `MAX_DISHES_PER_HOUSEHOLD`,
-`MAX_TAGS_PER_HOUSEHOLD`, defaults 50, 5000 and 500, each >= 1) read at every check, so a change needs only a restart.
-Users have their own limit in `app/routers/users.py` (`MAX_USERS_PER_HOUSEHOLD`, S36). The check is a count before the
+dishes and tags. The limits are settings (`MAX_USERS_PER_HOUSEHOLD`, `MAX_MEMBERS_PER_HOUSEHOLD`,
+`MAX_DISHES_PER_HOUSEHOLD`, `MAX_TAGS_PER_HOUSEHOLD`, defaults 50, 50, 5000 and 500, each >= 1) read at every check, so
+a change needs only a restart. The users limit is applied in `app/routers/users.py` (S36, SEC-F27). The check is a count before the
 insert, so two simultaneous requests can overshoot by a few rows: the aim is a bound, not an exact cap.
 """
 from fastapi import HTTPException, status

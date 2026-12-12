@@ -27,7 +27,6 @@ router = APIRouter(prefix="/users", tags=["Users"])
 logger = logging.getLogger("app.users")  # ids only: never emails, passwords or tokens
 
 EMAIL_TAKEN = "A user with this email address is already registered."
-MAX_USERS_PER_HOUSEHOLD = 50  # SEC-F27: bounds what one household can store; the other quotas are in app/core/quotas.py (#169)
 LAST_OWNER = "A household needs at least one active owner."
 CONCURRENT = "The change conflicts with another one made at the same time. Reload and try again."
 
@@ -88,7 +87,7 @@ def create_user(req: UserCreate, owner: User = Depends(require_owner), db: Sessi
     email = req.email.lower().strip()
     if db.query(User).filter(User.email == email).first():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EMAIL_TAKEN)
-    if db.query(User).filter(User.household_id == owner.household_id).count() >= MAX_USERS_PER_HOUSEHOLD:
+    if db.query(User).filter(User.household_id == owner.household_id).count() >= settings.MAX_USERS_PER_HOUSEHOLD:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This household reached the maximum number of users.")
 
     if req.member_id is not None:

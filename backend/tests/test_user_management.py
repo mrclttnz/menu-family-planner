@@ -3,6 +3,7 @@ import logging
 
 import pytest
 
+from app.core.config import settings
 from app.models.household import Member, User
 
 API = "/api/v1"
@@ -353,7 +354,7 @@ def test_user_creation_and_password_reset_are_rate_limited_per_client(client, ow
 
 
 def test_a_household_cannot_grow_past_the_user_cap(client, owner, monkeypatch):
-    monkeypatch.setattr("app.routers.users.MAX_USERS_PER_HOUSEHOLD", 3)
+    monkeypatch.setattr(settings, "MAX_USERS_PER_HOUSEHOLD", 3)
     assert _create(client, owner["h"], "a@example.com").status_code == 201
     assert _create(client, owner["h"], "b@example.com").status_code == 201
     res = _create(client, owner["h"], "c@example.com")

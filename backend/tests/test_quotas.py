@@ -30,20 +30,21 @@ def _import(client, headers, csv_text, mode="skip"):
 
 
 def test_the_default_limits_are_generous_for_a_family_and_the_messages_name_the_resource():
-    assert (Settings().MAX_MEMBERS_PER_HOUSEHOLD, Settings().MAX_DISHES_PER_HOUSEHOLD,
-            Settings().MAX_TAGS_PER_HOUSEHOLD) == (50, 5000, 500)
+    assert (Settings().MAX_USERS_PER_HOUSEHOLD, Settings().MAX_MEMBERS_PER_HOUSEHOLD, Settings().MAX_DISHES_PER_HOUSEHOLD,
+            Settings().MAX_TAGS_PER_HOUSEHOLD) == (50, 50, 5000, 500)
     assert Settings().MAX_DISHES_PER_HOUSEHOLD >= importer.MAX_IMPORT_ROWS
     assert "members" in quotas.MEMBER_LIMIT and "dishes" in quotas.DISH_LIMIT and "tags" in quotas.TAG_LIMIT
 
 
 def test_the_limits_come_from_the_environment_and_must_be_at_least_one(monkeypatch):
+    monkeypatch.setenv("MAX_USERS_PER_HOUSEHOLD", "7")
     monkeypatch.setenv("MAX_MEMBERS_PER_HOUSEHOLD", "12")
     monkeypatch.setenv("MAX_DISHES_PER_HOUSEHOLD", "300")
     monkeypatch.setenv("MAX_TAGS_PER_HOUSEHOLD", "40")
     configured = Settings()
-    assert (configured.MAX_MEMBERS_PER_HOUSEHOLD, configured.MAX_DISHES_PER_HOUSEHOLD,
-            configured.MAX_TAGS_PER_HOUSEHOLD) == (12, 300, 40)
-    for name in ("MAX_MEMBERS_PER_HOUSEHOLD", "MAX_DISHES_PER_HOUSEHOLD", "MAX_TAGS_PER_HOUSEHOLD"):
+    assert (configured.MAX_USERS_PER_HOUSEHOLD, configured.MAX_MEMBERS_PER_HOUSEHOLD, configured.MAX_DISHES_PER_HOUSEHOLD,
+            configured.MAX_TAGS_PER_HOUSEHOLD) == (7, 12, 300, 40)
+    for name in ("MAX_USERS_PER_HOUSEHOLD", "MAX_MEMBERS_PER_HOUSEHOLD", "MAX_DISHES_PER_HOUSEHOLD", "MAX_TAGS_PER_HOUSEHOLD"):
         monkeypatch.setenv(name, "0")
         with pytest.raises(ValueError, match=f"{name} must be >= 1"):
             Settings()

@@ -45,6 +45,7 @@ AUTH_RATE_LIMIT_PER_MINUTE=10
 # Per-account login throttle (ADR-0002): failed logins per email allowed in the window (seconds)
 AUTH_ACCOUNT_FAILED_LOGIN_LIMIT=10
 AUTH_ACCOUNT_WINDOW_SECONDS=900
+MAX_USERS_PER_HOUSEHOLD=50
 MAX_MEMBERS_PER_HOUSEHOLD=50
 MAX_DISHES_PER_HOUSEHOLD=5000
 MAX_TAGS_PER_HOUSEHOLD=500
@@ -199,7 +200,7 @@ From this release `POST /auth/register` (the "Sign Up" form) needs a single-use 
 
 **Fresh install on an empty database**: the very first household needs no code (simultaneous first registrations are serialized, so only one gets in), so **register the owner before exposing the app through the tunnel**; from then on a code is always required. The same holds for a database restored empty.
 
-**Limits per household** (S74): `MAX_MEMBERS_PER_HOUSEHOLD` (default 50), `MAX_DISHES_PER_HOUSEHOLD` (5000) and `MAX_TAGS_PER_HOUSEHOLD` (500), settings in `.env.production` (each >= 1, a restart applies a change; the compose files pass them through) and, fixed at 50, the users; past a limit the app answers with a clear message and creates nothing, an import reports the rows over the limit.
+**Limits per household** (S74): `MAX_USERS_PER_HOUSEHOLD` (default 50), `MAX_MEMBERS_PER_HOUSEHOLD` (50), `MAX_DISHES_PER_HOUSEHOLD` (5000) and `MAX_TAGS_PER_HOUSEHOLD` (500), settings in `.env.production` (each >= 1, a restart applies a change; the compose files pass them through); past a limit the app answers with a clear message and creates nothing, an import reports the rows over the limit.
 
 **If nobody can register** (all codes expired or used, or nobody logged in for a long time): run `list` (it creates a new batch if none is younger than 10 days) or `generate`.
 
