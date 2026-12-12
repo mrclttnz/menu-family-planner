@@ -490,3 +490,48 @@ def test_revision_0004_adds_is_temporary_to_a_database_that_ran_the_earlier_0003
         assert conn.execute(text("SELECT COUNT(*) FROM members WHERE is_temporary")).scalar_one() == 0
     assert "is_temporary" in {c["name"] for c in inspect(engine).get_columns("members")}
     upgrade_database(engine)  # and it is idempotent
+
+
+# --- Revision 0005 (S71, GH#152): invite_codes ------------------------------------------------------------
+
+def test_revision_0005_creates_invite_codes_and_downgrades_without_touching_other_tables(make_engine):
+    engine = make_engine()
+    upgrade_database(engine)
+    cols = {c["name"] for c in inspect(engine).get_columns("invite_codes")}
+    assert cols == {"id", "code", "created_at", "expires_at", "used_at", "used_by_household_id"}
+    assert any(ix["unique"] and ix["column_names"] == ["code"] for ix in inspect(engine).get_indexes("invite_codes"))
+
+    with engine.connect() as conn:
+        command.downgrade(alembic_config(conn), "0004")
+        conn.commit()
+    names = set(inspect(engine).get_table_names())
+    assert "invite_codes" not in names and {"users", "households", "members"} <= names
+    upgrade_database(engine)
+    assert "invite_codes" in inspect(engine).get_table_names()
+
+
+def test_revision_0005_keeps_the_rows_of_a_populated_database_and_is_idempotent(make_engine):
+    engine = make_engine()
+    with engine.connect() as conn:
+        command.upgrade(alembic_config(conn), "0004")
+        conn.commit()
+    _exec(engine, "INSERT INTO households (id, name, created_at, updated_at) VALUES (1, 'Rossi', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+    upgrade_database(engine)
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM households")).scalar_one() == 1
+        assert conn.execute(text("SELECT COUNT(*) FROM invite_codes")).scalar_one() == 0
+    upgrade_database(engine)  # a second run is a no-op
+
+
+def test_deleting_the_household_of_a_used_code_keeps_the_code_row(make_engine):
+    """`used_by_household_id` is ON DELETE SET NULL: no household deletion is ever blocked by a code."""
+    engine = make_engine()
+    if engine.dialect.name == "sqlite":
+        pytest.skip("foreign keys are enforced per connection by the application engine only; checked on PostgreSQL")
+    upgrade_database(engine)
+    _exec(engine, "INSERT INTO households (id, name, created_at, updated_at) VALUES (1, 'Rossi', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+    _exec(engine, "INSERT INTO invite_codes (id, code, created_at, expires_at, used_at, used_by_household_id) "
+                  "VALUES (1, 'AAAABBBBCCCCDDDD', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1)")
+    _exec(engine, "DELETE FROM households WHERE id = 1")
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT used_by_household_id FROM invite_codes WHERE id = 1")).scalar_one() is None

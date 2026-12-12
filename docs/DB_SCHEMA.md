@@ -235,6 +235,20 @@ erDiagram
 | `created_at` | `TIMESTAMPTZ` | `NO` | `CURRENT_TIMESTAMP` | | `INTERNAL` | Creation timestamp (UTC) |
 | `updated_at` | `TIMESTAMPTZ` | `NO` | `CURRENT_TIMESTAMP` | | `INTERNAL` | Last update timestamp (UTC) |
 
+### 3.1a `invite_codes` (S71 / GH#152, SEC-F21; migration `0005`)
+Single-use registration codes. Stored in **plaintext** by decision (the operator reads them with `python -m app.core.invites list`; no endpoint or screen shows them) and never logged.
+
+| Column | Type | Null | Default | Constraints | Class | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `id` | `INTEGER` | `NO` | autoincrement | `PRIMARY KEY` | `INTERNAL` | |
+| `code` | `VARCHAR(32)` | `NO` | - | unique index `ix_invite_codes_code` | `SECRET` | 16 characters from a 32 symbol alphabet (80 bits), drawn with `secrets` |
+| `created_at` | `TIMESTAMPTZ` | `NO` | UTC now | | `INTERNAL` | A batch of 20 is created when no code is younger than 10 days |
+| `expires_at` | `TIMESTAMPTZ` | `NO` | - | | `INTERNAL` | `created_at` + 20 days; the row is deleted once passed, used or not |
+| `used_at` | `TIMESTAMPTZ` | `YES` | `NULL` | | `INTERNAL` | Set by the registration (S72) |
+| `used_by_household_id` | `INTEGER` | `YES` | `NULL` | `FOREIGN KEY -> households(id) ON DELETE SET NULL` | `INTERNAL` | Deleting a household never needs the code row |
+
+Created and purged lazily by `ensure_invite_codes` (startup, successful login, CLI); concurrent runs are serialized by `pg_advisory_xact_lock` on PostgreSQL. Revision `0005` is idempotent (skipped when the table exists, as on the legacy `create_all` path) and its downgrade drops the table.
+
 ### 3.1b `users` (S35 / GH#5; migration `0003`)
 | Column | Type | Nullable | Default | Constraints | Sensitivity | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |

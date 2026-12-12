@@ -22,6 +22,7 @@ from app.schemas.auth import (
     TokenResponse,
     UserResponse,
 )
+from app.services.invites import ensure_invite_codes_safely
 from app.services.seed_defaults import seed_household_statuses
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -92,6 +93,7 @@ def login_user(req: HouseholdLoginRequest, db: Session = Depends(get_db)):
         )
 
     clear_failed_logins(req.email)
+    ensure_invite_codes_safely(db)  # S71: lazy batch of invite codes, never fails the login
     return token_response(user)
 
 

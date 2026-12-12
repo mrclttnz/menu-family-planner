@@ -808,7 +808,7 @@ Files read in full: `backend/app/api/deps.py`, `routers/auth.py`, `routers/membe
 
 | ID | Status | What was done |
 | :--- | :--- | :--- |
-| SEC-F21 | Tracked | Issue #152 (registration invitation, approval or quotas). Not part of S35, as agreed in the plan. |
+| SEC-F21 | In progress (#152) | Invite codes, user decision 2026-12-12. S71 delivered the code table, lazy generation and the CLI; registration still open until S72 enforces the code, S73 adds the form field. Closed with the S72 audit addendum. |
 | SEC-F22 | Scheduled in S36 | Added to the S36 Definition of Done in `docs/DELIVERY_PLAN.md`: one owner-only dependency, the S44 registry with a member-role 403 matrix, the last-owner rule under a lock. |
 | SEC-F23 | Fixed (a); documented (b), (c) | (a) `token_version` is incremented in the UPDATE (`users.token_version + 1`), covered by a test that fails with the Python read-modify-write. (b) After any downgrade of 0003, rotate `SECRET_KEY` (written in `RP-07`). (c) Logout everywhere: S36 password reset bumps the version; a dedicated action stays a follow-up. |
 | SEC-F24 | Fixed | The database refuses a user whose member is in another household: composite foreign key `fk_users_household_member` on `(household_id, member_id)` to `members(household_id, id)` (new unique constraint `uq_members_household_id_id`), tested with foreign keys enforced. `_upgrade_to_head` runs `PRAGMA foreign_key_check` on SQLite and rolls back on a dangling row (tested). |
