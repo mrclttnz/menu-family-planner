@@ -157,6 +157,29 @@ The container entrypoint runs `python -m app.core.db_bootstrap` (= `alembic upgr
 
 **Status / manual commands** (run inside the app container, `cd /app/backend`): `alembic current`, `alembic history`, `alembic check`. Never run Alembic against a database you have not backed up.
 
+## 5c. Release with user management (S35 + S36, issue #5): revisions 0003 and 0004
+
+What changes for the data: every household keeps its login, now as the first **owner** user (same email and password). `households.email` and `password_hash` are emptied. Every user is linked to one family member: a household with exactly one member links it; a household with none or several gets a new member named `<household> (TEMPORANEO)`. No new environment variable, no new container. Tokens issued before the deploy are rejected once: everybody logs in again.
+
+**Before** (on the QNAP, in `/share/Container/menu-design`):
+1. Backup: `docker exec menu-design-postgres pg_dump -U menu_user menu_design | gzip > backup_pre_users_$(date +%Y%m%d_%H%M%S).sql.gz` (section 5), and check the file is not empty (`gzip -t` and `ls -l`). The daily backup of `db-utilities` is not enough: this one is taken right before the change.
+2. Emails that collide once lowercased and trimmed must not exist (the migration refuses to start otherwise, changing nothing). It must return no rows:
+   `docker exec menu-design-postgres psql -U menu_user -d menu_design -c "SELECT lower(trim(email)), count(*) FROM households GROUP BY 1 HAVING count(*) > 1;"`
+3. Note how many households and members there are, to compare afterwards:
+   `docker exec menu-design-postgres psql -U menu_user -d menu_design -c "SELECT (SELECT count(*) FROM households) AS households, (SELECT count(*) FROM members) AS members;"`
+4. Build and push the images from the development PC: `./scripts/build_and_push_dockerhub.sh <user> <tag>`; use that `<tag>` as `APP_IMAGE` in `.env.production` (a new tag, so the previous image stays available for a rollback).
+
+**Deploy**: `docker compose -f docker-compose.prod.yml --env-file .env.production pull app && docker compose -f docker-compose.prod.yml --env-file .env.production up -d app` (a single app replica: concurrent bootstraps are not guarded).
+
+**Check** (`docker compose ... logs app`):
+- a line for the migration to `0003` and `0004`, then `Database is at Alembic head`; the container is `healthy` (`docker compose ps`);
+- the same count query as before: households unchanged, members equal to the previous count plus one per household that got a temporary member;
+- `docker exec menu-design-postgres psql -U menu_user -d menu_design -c "SELECT count(*) FROM users;"` equals the number of households;
+- log in from the phone with an existing account: the family page lists the members, the **Users** section is there (owners only) and the header shows the household and your member name;
+- if the household had a temporary member: in **Family > Users** edit your own user, link the right member and accept the deletion of the temporary one (its preferences and attendance go with it).
+
+**Rollback**: the previous image cannot log in after `0003` (the household credential is emptied). Either restore the backup taken above (stop the app, drop and recreate the database, restore, start the previous image: section 5), or, without losing what was written since, `alembic downgrade 0002` from `/app/backend` in the new image (it copies the first owner's email and password back to the household and drops `users`; it refuses if a household has no owner) and then start the previous image. After any downgrade rotate `SECRET_KEY` (token versions restart at 0). Users created in the meantime are lost with a downgrade.
+
 ## 6. Health Checks & Monitoring
 
 - **App healthcheck**: `GET /health` (returns `{"status": "ok", "app": "Menu Design API", "version": "1.0.0"}`)
