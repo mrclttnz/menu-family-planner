@@ -865,7 +865,7 @@ Evidence:
 | SEC-F27 | Fixed | `POST /users` and `POST /users/{id}/reset-password` are limited per client IP (30 per minute, `rate_limit_user_admin`) and a household cannot hold more than 50 users (409). Both tested, with mutation checks. Registration quotas stay in #152. |
 | SEC-F28 | Fixed | Deactivation bumps `token_version` atomically; the test replays the old token after reactivation (401). The TEST_PLAN sentence that described the old behaviour was corrected. |
 | SEC-F29 | Fixed | `_lock_household` re-reads the caller after the lock and answers 403 if they are no longer an active owner (tested, mutation checked). |
-| SEC-F30 | Open (INFO) | No two-session PostgreSQL test of the concurrent demotion. The lock is a row lock on `households`; to be exercised when a PostgreSQL concurrency harness exists. |
+| SEC-F30 | Closed (#163) | `backend/tests/test_user_lock_postgres.py` (marker `postgres`, two real sessions): the second owner waits on the household row lock, re-reads after it and is refused (403), for demotion and deactivation; two owners demoting each other at once (5 rounds) leave exactly one active owner. Mutation check: without `.with_for_update()` all 7 tests fail. |
 | SEC-F31 | Partly fixed | The SQLAlchemy overlap warning is silenced (`overlaps`). Owners being able to reset, demote or deactivate each other without notification, and the 8-character temporary password minimum, are by design and documented here. |
 
 ### 15.4 Verdict
