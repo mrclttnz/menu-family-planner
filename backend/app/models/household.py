@@ -59,7 +59,7 @@ class Member(Base):
     preferences = relationship("DishMemberPreference", back_populates="member", cascade="all, delete-orphan")
     attendances = relationship("Attendance", back_populates="member", cascade="all, delete-orphan")
     default_attendances = relationship("DefaultAttendance", back_populates="member", cascade="all, delete-orphan")
-    user = relationship("User", back_populates="member", uselist=False)
+    user = relationship("User", back_populates="member", uselist=False, overlaps="household,users")
 
     @property
     def has_user(self) -> bool:
@@ -93,7 +93,7 @@ class User(Base):
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
 
-    household = relationship("Household", back_populates="users")
+    household = relationship("Household", back_populates="users", overlaps="member,user")
     # `household_id` is shared by the two composite/simple foreign keys: tell SQLAlchemy the overlap is intended.
     member = relationship("Member", back_populates="user", overlaps="household,users")
 

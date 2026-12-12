@@ -474,3 +474,19 @@ def test_sqlite_upgrade_fails_and_rolls_back_when_it_leaves_a_dangling_foreign_k
         assert "users" not in inspect(engine).get_table_names()
     finally:
         engine.dispose()
+
+
+def test_revision_0004_adds_is_temporary_to_a_database_that_ran_the_earlier_0003(make_engine):
+    """S36 edited 0003 after it was merged: a database already stamped 0003 without the column must heal."""
+    engine = make_engine()
+    upgrade_database(engine)
+    _exec(engine, "ALTER TABLE members DROP COLUMN is_temporary")
+    _exec(engine, "UPDATE alembic_version SET version_num = '0003'")  # what the earlier 0003 left behind
+
+    upgrade_database(engine)
+
+    with engine.connect() as conn:
+        assert current_revision(conn) == head_revision()
+        assert conn.execute(text("SELECT COUNT(*) FROM members WHERE is_temporary")).scalar_one() == 0
+    assert "is_temporary" in {c["name"] for c in inspect(engine).get_columns("members")}
+    upgrade_database(engine)  # and it is idempotent

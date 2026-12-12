@@ -259,7 +259,7 @@ Backfill in `0003`: one `owner` user per household, with the household's email a
 | `name` | `VARCHAR(100)` | `NO` | - | `UNIQUE(household_id, name)` | `INTERNAL` | Member display name (e.g. Leo) |
 | `avatar_color` | `VARCHAR(20)` | `YES` | `'#3B82F6'` | | `INTERNAL` | Color tag for badges/avatars |
 | `is_child` | `BOOLEAN` | `NO` | `FALSE` | | `INTERNAL` | Helps highlight adult-oriented meals |
-| `is_temporary` | `BOOLEAN` | `NO` | `FALSE` | | `INTERNAL` | Created by migration `0003` for an owner (see 3.1b); the owner is expected to relink and delete it |
+| `is_temporary` | `BOOLEAN` | `NO` | `FALSE` | | `INTERNAL` | Created by migration `0003` for an owner (see 3.1b); the owner is expected to relink and delete it. Revision `0004` adds the column to databases that ran the earlier 0003 |
 | `created_at` | `TIMESTAMPTZ` | `NO` | `CURRENT_TIMESTAMP` | | `INTERNAL` | Record creation timestamp |
 | `updated_at` | `TIMESTAMPTZ` | `NO` | `CURRENT_TIMESTAMP` | | `INTERNAL` | Last profile update |
 
