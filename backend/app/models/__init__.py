@@ -1,5 +1,5 @@
 from app.models.dish import Dish, DishCourse, DishMemberPreference, DishTag, Tag
-from app.models.household import Household, Member
+from app.models.household import Household, Member, User
 from app.models.meal_plan import (
     Attendance,
     DefaultAttendance,
@@ -14,6 +14,7 @@ from app.models.taxonomy import CourseType, DishStatus, DishStatusLookup, MealTy
 __all__ = [
     "Household",
     "Member",
+    "User",
     "DishStatusLookup",
     "DishStatus",
     "MealType",

@@ -31,8 +31,8 @@ Order is the recommended execution order. "Sec" = security-sensitive.
 | 9 | `S32` | Print layout tech debt | #23 | GH#23 | S31 | M | No | READY after S31 |
 | 10 | `S33` | Weekly default attendance | #11 | GH#11 (AC confirmed 2026-12-06) | S29, S30, S34 | M | No | READY |
 | 11 | `S34` | Migrations tooling implementation (Alembic) | N/A | DOC-1 follow-up | S29, S30 | M | Yes (schema) | DONE |
-| 12 | `S35` | User management I: identity model split and auth refactor | #5 | GH#5 | S24, S34, S30 | M | Yes | BLOCKED: questions to ask just before coding |
-| 13 | `S36` | User management II: manage users in a household (UI and API) | #5 | GH#5 AC | S35 | M | Yes | BLOCKED: questions before coding |
+| 12 | `S35` | User management I: identity model split and auth refactor | #5 | GH#5 | S24, S34, S30 | M | Yes | READY |
+| 13 | `S36` | User management II: manage users in a household (UI and API) | #5 | GH#5 AC | S35 | M | Yes | READY after S35 |
 | 14 | `S41` | DB utilities container: scheduled PostgreSQL backup that survives NAS reboots | #72 | OPS-1 (follow-up: #71 read-only backup role) | none | M | Partly (DB credentials, container hardening) | IN REVIEW |
 | - | `S37` | Guest attendance in planned meals | #3 | not defined | - | - | - | BLOCKED: needs spec |
 | - | `S38` | Automatic weekly menu suggestion | #4 | not defined | - | - | - | BLOCKED: needs spec |
@@ -173,24 +173,42 @@ Parallelism: S24, S26, S29 can run in parallel (different files). S25 touches `b
 - **Not in scope**: shared Button/Badge/Card components, dark theme, accessibility audit.
 
 ### S35 - User management I: identity model split and auth refactor (GH #5)
-- **Status**: BLOCKED: the questions below will be asked to the user just before coding starts (user decision 2026-11-21: too early now).
+- **Status**: READY (decisions confirmed by the user 2026-12-12, see below).
 - **AC from issue #5**: (1) an email and password can be entered for each family member; (2) a user can change their own password; (3) each family member authenticates with their own email/password and all users of the same household access the whole household's data.
-- **Why it is sensitive**: today the household IS the login identity (`Household.email`, `password_hash`; JWT `sub` = household id; `Member` is a non-login profile). Multi-user per household means a new user/credential entity, an authorization model, and a data migration of every existing household. Touches IDOR scoping used by every router (`get_current_household` in `backend/app/api/deps.py`).
-- **Questions for the user (options and recommendation)**:
-  1. Roles: single role (everyone equal) or owner/admin + regular user? Recommendation: owner + member roles minimal (owner manages users), keep everything else shared.
-  2. Onboarding: owner creates users with a temporary password, or email invite link, or shared join code? Recommendation: owner creates user and sets a temporary password (no email infrastructure exists).
-  3. Is a login user linked 1:1 to a `Member` profile (the existing "member switcher")? Recommendation: optional link.
-  4. Existing households: convert the household credential into its first owner user (backward compatible logins)? Recommendation: yes.
-  5. Password reset / email verification: in scope?
-  6. Token: keep `sub` = household id plus add user id claim; revocation/deactivation of a user (token lifetime today).
-- **Draft scope (pending answers)**: new `users` table, migration of existing credentials, login by user, token carries `user_id` and `household_id`, `get_current_household` derives from user, no behavior change for existing single-user households.
-- **Definition of Done (draft)**: existing 7 auth tests and all tenant-isolation tests green without modification (or with documented changes); migration tested on a copy of production-shaped data; S24 rate limiting covers the new login path; threat model updated; security review gate.
-- **Characterization tests needed**: yes: S30 (auth/JWT edges) first. Also add cross-tenant tests for every router before changing the dependency.
+- **Why it is sensitive**: today the household IS the login identity (`Household.email`, `password_hash`; JWT `sub` = household id; `Member` is a non-login profile). Multi-user per household means a new credential entity, an authorization model and a data migration of every existing household. Touches the tenant scoping used by every router (`get_current_household` in `backend/app/api/deps.py`, 51 references).
+- **Decisions (user, 2026-12-12)**:
+  1. **Roles**: `owner` and `member`. A household can have several owners. Everything except user management stays shared by every user (issue AC 3). The last *active* owner cannot be demoted, deactivated or removed.
+  2. **Onboarding**: the owner creates the user and sets a temporary password; the user must change it at first login (`must_change_password`). No email infrastructure.
+  3. **User and Member**: every user is linked to **exactly one** Member (`users.member_id NOT NULL UNIQUE`, same household). A Member may have no user (small children). A Member with a linked user cannot be deleted (409).
+  4. **Existing households**: the household credential becomes its first owner user, so current logins keep working. Member for that owner: if the household has exactly one Member, link it; otherwise create a new Member named after the household (the owner can rename it). No guessing among several existing Members.
+  5. **Password reset and email verification**: out of scope. Reset is manual, done by an owner (S36). Email reset needs SMTP: separate issue if wanted.
+  6. **Token**: `sub` stays the household id, new claim `uid` (user id) and `ver` (copy of `users.token_version`). Every request loads the user, checks `is_active`, household match and `ver`, so deactivation and password change revoke old tokens at once (SECURITY_AUDIT section 10, point 3).
+- **Scope**:
+  - Migration `0003`: table `users` (`id`, `household_id` FK CASCADE, `member_id` FK to `members` NOT NULL UNIQUE, `email` UNIQUE globally and lowercase, `password_hash`, `role`, `is_active`, `must_change_password`, `token_version`, timestamps); backfill one owner per household with the rule above; `households.email` and `password_hash` become nullable and are set to NULL after the copy, so the old credential is not a second login path (audit point 10); no new write to them. Dropping both columns goes to a later revision, one release after. Downgrade restores them from the oldest owner. Must handle the legacy-DB path (`create_all` then stamp) like `0002`.
+  - Auth: `register` creates household + owner user + the owner's Member (new optional `member_name`, default = household name) + default statuses, in one transaction. `login` looks up `users`; per-account throttle (ADR-0002) and dummy-hash timing stay; the register 409 now checks `users.email`. New `get_current_user`; `get_current_household` derives from it, so the routers do not change. New `POST /auth/change-password` (current password required, rate limited, bumps `token_version`, returns a fresh token, clears `must_change_password`). `/auth/me` also returns user, role and `member_id`.
+  - `members` router: DELETE answers 409 when a user is linked.
+  - Frontend (minimal): login and register keep working; types and `api.ts` extended; change-password modal reachable from the navbar; forced change when `must_change_password`; IT/EN strings; no member switcher exists today, so there is nothing to preselect.
+  - Docs: DB_SCHEMA (new table, ERD, indexes), ARCHITECTURE 5.1/6.1/6.2, PRD (roles table, D-02), TEST_PLAN, SECURITY_AUDIT addendum, CLAUDE.md test counts.
+- **Definition of Done**: the existing auth tests and the S44 anti-IDOR suite green without weakening (documented changes only); migration tested on SQLite and PostgreSQL with a populated DB (0, 1 and many Members per household, two households, email case); old credential not usable after migration; deactivated user and old-`ver` token get 401; S24 limits cover change-password; mutation checks on the new rules; threat model updated; security review gate and `code-reviewer`; release prerequisite `RP-07` (backup, then deploy; first start migrates).
+- **Impact analysis (code)**:
+  - Backend, changed: `models/household.py` (+`User`), `schemas/auth.py`, `routers/auth.py`, `api/deps.py`, `core/security.py` (claims), `routers/members.py`, `main.py` only if a router is added, new revision `0003`.
+  - Backend, unchanged on purpose: the other 5 routers and all `household_id` filters.
+  - Tests to touch: `test_auth*`, `test_migrations.py` and `test_alembic_migrations.py` (they insert `households.password_hash` directly), the register/login helper in `conftest.py`, the JWT tests (new claims), `test_members*` (409 case). The S44 registry gets the new routes in S36.
+  - Frontend: `types.ts`, `api.ts`, `AuthModal.tsx`, `App.tsx`, `Navbar.tsx`, one new modal, `locales/{it,en}.json` (parity test), `designRules.test.ts` applies.
+  - Data: every household gains one user and possibly one Member. Irreversible without the downgrade path, hence the backup.
+- **Risks**: (1) tenant isolation regression: mitigated by keeping `get_current_household` as the single entry point and by S44; (2) lost access after migration: backfill tests with realistic data and a backup; (3) the migration invents a Member when the household has several: documented, renamable; (4) in-memory limiters stay single-process (audit point 9); (5) registration stays open (audit point 6): unchanged here, listed as a follow-up.
+- **Characterization tests**: S30 (auth/JWT edges) and S44 (anti-IDOR over every route) already exist; run them first as the baseline.
 
 ### S36 - User management II: manage users in a household (GH #5)
-- **Status**: BLOCKED until S35 questions answered.
-- **Draft scope**: API and UI to list/add/deactivate users, change own password, role enforcement on user-management endpoints only; IT/EN strings.
-- **Definition of Done (draft)**: AC from issue; authorization tests (non-owner cannot manage users, cannot escalate role, cannot touch other households); last owner cannot be removed; rate limit and audit-friendly logging without secrets.
+- **Status**: READY after S35.
+- **Scope**:
+  - API `/api/v1/users`, owner only: list, create (email, temporary password, role, and either an existing Member without user or a new Member created in the same call), update (role, active flag, Member link only while safe), reset password (temporary, forces change, bumps `token_version`), delete (frees the Member; deactivation does not). Member users get 403 on all of them.
+  - Rules: last active owner cannot be demoted, deactivated or deleted; no role escalation by non-owners; every query scoped by household; email unique globally (409, coherent with ADR-0002); an owner cannot lock themselves out by mistake (confirmation in the UI).
+  - UI: "Users" page visible to owners only, IT/EN, `UI_DESIGN.md` rules; the owner's own Member is marked in the members list.
+  - Logging without secrets; no passwords in responses or logs.
+- **Security audit items (SEC-F22, SEC-F24, S35 addendum)**: one single owner-only dependency used by every user-management route; the S44 registry extended with the new routes and a member-role 403 matrix; the last-active-owner rule enforced under a row lock (concurrent demotions cannot leave zero owners); the Member chosen for a user is filtered by household in the application (the database already refuses a cross-household link); a reset or deactivation bumps `token_version`.
+- **Definition of Done**: AC of the issue; authorization matrix tests (member cannot manage users, cannot escalate, cannot touch other households, last owner, two owners can manage each other); S44 registry extended with the new routes; rate limits; audit-friendly logs checked for secrets; security review gate; docs synced.
+- **Not in scope**: password reset by email, email verification, invitations, per-role limits on dishes/preferences/attendance (the issue says everyone sees and edits the whole household).
 
 ### S41 - DB utilities container: scheduled PostgreSQL backup (GH #72)
 - **Goal**: the daily database backup on the QNAP must survive NAS reboots. A cron line does not (the QNAP crontab is in RAM and `/etc/config/crontab` persistence is firmware dependent), so the backup moves into the compose stack, which Container Station restarts with the rest.
@@ -260,7 +278,7 @@ Epics only; do not slice. The responsive SPA from S15 is the current mobile answ
 | TG-5 i18n parity and print engine tests | S31 | |
 | #23 print tech debt | S32 | |
 | #11 weekly default attendance | S33 | AC confirmed with the user 2026-12-06 |
-| #5 user management | S35, S36 | Blocked pending decisions |
+| #5 user management | S35, S36 | Decisions confirmed by the user 2026-12-12 |
 | #3 guest attendance | S37 | Blocked: needs spec |
 | #4 weekly menu suggestion | S38 | Blocked: needs spec |
 | #6 recipe scraping | S39 | Blocked: needs spec |

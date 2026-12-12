@@ -752,3 +752,69 @@ Accepted and recorded:
 - **S69-V6, the worker's reach**: the child is the same uid, so it can still read files the app can (the SQLite file in development, `.env` if present in the container, the application code) and open network connections (including `postgres:5432` on the internal network). Closing that needs a seccomp or landlock profile or `unshare(CLONE_NEWNET)` in the worker; not done, the parser remains bounded by the memory, CPU, file-size and process limits and cannot see the server's environment. The `PR_SET_DUMPABLE` and `RLIMIT_NPROC` controls assume a non-root user (the image runs as uid 10001); as root they give no protection.
 - **S69-V7, per-process state**: the registry and the slots are per process, so `--workers N` multiplies them (the entrypoint uses one worker). In-limit unauthenticated bodies (up to about 5.06 MB) are still spooled before the 401, because FastAPI parses the body before the dependencies: bounded and not new.
 - The app service of the compose example has no `cap_drop`, `no-new-privileges` or `read_only` (only the backup service has them): a hardening item, not part of this slice.
+
+---
+
+## 14. Slice S35 Addendum (2026-12-12): per-person users (#5)
+
+Gate 6 AppSec audit of branch `feat/s35-user-identity`, commits a7c7c32..a92d483. The audit-driven findings of this slice continue the numbering after SEC-F20.
+
+### 14.1 Scope and method
+
+Files read in full: `backend/app/api/deps.py`, `routers/auth.py`, `routers/members.py` (diff), `core/security.py`, `core/rate_limit.py`, `models/household.py`, `schemas/auth.py`, `alembic/versions/20261212_0003_users.py`, `core/db_bootstrap.py` (`_upgrade_to_head`), frontend `App.tsx`, `api.ts`, `ChangePasswordModal.tsx`, `AuthModal.tsx` (diffs). Evidence:
+- `bash scripts/security-scan.sh . forge`: PASS, zero secrets or anti-patterns.
+- `pytest -q tests/test_user_identity.py tests/test_idor_all_routes.py tests/test_auth.py`: 74 passed. PostgreSQL variants not run locally (no Docker); the migration was reviewed by reading for dialect issues (see SEC-F24).
+- Route gate check: the dependency tree of every `APIRoute` of the app was walked. Every route depends on `get_current_user` (hence on the forced-change gate) except `GET /health` and the SPA catch-all (no tenant data), and `/auth/register`, `/auth/login` (public by design). The only routes on `get_current_user_allow_pending` are `GET /auth/me` and `POST /auth/change-password`. No router bypasses the gate: all of them use `get_current_household`, which depends on `get_current_user`.
+
+### 14.2 Verification of the points of section 10.6
+
+| Point | Result |
+| :--- | :--- |
+| 1 key rotation | N/A to this slice (SEC-F05 closed in S67). Tokens without `uid`/`ver` are rejected (`deps.py:44-48`), so every pre-S35 token dies at deploy. |
+| 2 `sub` and membership | OK. `sub` stays the household id, but the user row is loaded with `User.id == uid AND User.household_id == sub` (`deps.py:50-51`) and the household is taken from `user.household`, never from the client. A token cannot name another tenant: the pair must match a row. The old household-id-as-user-id confusion cannot happen (a missing `uid` is a 401). |
+| 3 revocation | OK for the implemented triggers: `token_version` mismatch, `is_active` false, missing user or household are 401 on the next request, because the user is reloaded on every request (`deps.py:50-53`). Triggers today: password change only; deactivation and owner reset arrive with S36. No server-side logout (token lifetime 7 days, unchanged), see SEC-F23. |
+| 4 CORS/CSRF | Unchanged (Bearer header, no cookies, same CORS lists). |
+| 5 localStorage | Unchanged (`api.ts:22-25`), CSP unchanged. The new 401 handler clears the token and returns to login (`api.ts:57-60`). |
+| 6 registration | Still open, no quotas, no invitation: SEC-F21 (accepted in the plan, carried). |
+| 7 bcrypt 72 bytes | OK. `validate_password_bytes` on register and `new_password` (`schemas/auth.py:19-23, 49-52`); `login` and `current_password` have no byte check but `verify_password` catches the bcrypt 5.0 `ValueError` and returns False (same path and same timing for known and unknown emails, both raise before hashing). Cost 12 in production (`security.py:11`), dummy hash at the same cost (`security.py:23`). |
+| 8 roles | Stored and constrained (`ck_users_role`), not enforced anywhere yet: SEC-F22. |
+| 9 single-process limiters | Unchanged and documented (`rate_limit.py` header): SEC-F26, INFO. |
+| 10 legacy credential | OK. Login queries only `users` (`auth.py:83`); no other module reads `Household.email` or `Household.password_hash` (grep); the migration NULLs both after copying (`20261212_0003_users.py:105, 120`), also for households that already had a user; new registrations never write them. |
+
+### 14.3 Checks without findings
+
+- IDOR/tenant isolation: the pair check above; `UserResponse` exposes `id, email, role, member_id, is_active, must_change_password` only, never `password_hash` or `token_version` (`schemas/auth.py:63-71`); `MeResponse`/`TokenResponse` add nothing else. The S44 test (`test_idor_all_routes.py`) still passes and its enumeration test covers every route.
+- Forced password change: gate complete (see 14.1). `change-password` returns 400 (not 401) on a wrong current password, so the frontend 401 handler does not log the user out on a typo.
+- Mass assignment: `HouseholdRegisterRequest`, `HouseholdLoginRequest`, `ChangePasswordRequest` are `extra="forbid"`; `role` is set server side to `owner` and cannot be supplied.
+- Brute force: login keeps the per-IP limit plus the per-account bucket reserved before the lookup and before bcrypt (`auth.py:82`); `change-password` has its own bucket keyed `change-password:<email>` (`auth.py:112`), so a stolen token cannot guess the current password beyond the cap and does not lock the owner out of login. The key cannot be forged through the login form: `EmailStr` rejects `change-password:a@b.com` (checked). The same-password rule runs only after the current password verified, so it is no oracle. The limit is also IP-limited through `rate_limit_login`.
+- Enumeration and timing: unknown email, wrong password and inactive user give one identical 401 after one bcrypt verification (`auth.py:85-92`). Register keeps the explicit 409 (ADR-0002, accepted); it also answers faster than a real registration (no bcrypt), an extra signal of the same already-accepted oracle.
+- Logs: nothing logs emails, passwords or tokens.
+- Frontend: the temporary-password dialog is not dismissible and loads no domain data until changed (`App.tsx`); the server is the real gate (403), the UI only follows. `autoComplete`, `type=password` set; no secrets in state beyond the form fields.
+- Supply chain: no new dependency (`git diff` of requirements and package files is empty).
+- SQLite migration path: `PRAGMA foreign_keys=OFF` around the revisions and restore in `finally` (`db_bootstrap.py:155-172`) closes the cascade-delete risk of `batch_alter_table` (members, dishes, etc. would otherwise be deleted when `households` is recreated). Verified by the new migration tests.
+
+### 14.4 Findings
+
+| ID | Severity | Finding |
+| :--- | :--- | :--- |
+| SEC-F21 | MEDIUM | **Registration is still open and unlimited.** `POST /auth/register` (`auth.py:46-75`) only has the per-IP limit; each call now creates a household, a member and a user and runs one bcrypt at cost 12. Anonymous callers can still reach the authenticated-only DoS surfaces (SEC-F16/F20, S69-V1/V3) and fill the database. Plan decision: unchanged in S35, follow-up. Recommendation: open the follow-up issue now (invite code or admin approval, global registration cap, per-household quotas) and link it from #144. Not a blocker for this slice. |
+| SEC-F22 | LOW | **Roles are not enforced.** `User.role` exists but no dependency checks it (`deps.py` has no `require_owner`), so a `member` can still do everything an owner can (by decision, issue AC 3: everything except user management is shared). Risk: S36 adds user-management routes; if one ships without an owner check it is a privilege escalation. Recommendation for S36: a single `get_current_owner` dependency, extend the S44 registry with the `/users` routes plus a member-role 403 matrix, "last active owner" rule under a row lock or a serializable check, and deactivation must also bump `token_version` (the `is_active` check already rejects the token, the bump keeps it dead after reactivation). |
+| SEC-F23 | LOW | **Revocation edges.** (a) `user.token_version += 1` (`auth.py:122`) is a Python read-modify-write: two concurrent change-password calls with the same token both read N and both write N+1, so the tokens of both responses stay valid and the later password wins. Impact is small (the caller proved the current password), fix with `UPDATE ... SET token_version = token_version + 1` or `with_for_update()` on the user load. (b) Downgrade to 0002 and upgrade again recreates users with `token_version=0`, so a token issued before a password change and already revoked becomes valid again (user ids are reused); only on a rollback cycle, mitigated by rotating `SECRET_KEY` after any downgrade, to be written in the runbook. (c) There is no "log out everywhere" besides changing the password; the session lasts 7 days. Accepted. |
+| SEC-F24 | LOW | **Cross-tenant link is not enforced by the database.** `users.household_id` and `users.member_id` are independent FKs (`models/household.py:75-76`), nothing guarantees the member belongs to the same household. Today the only writers (`register`, migration) are correct, and `delete_member` blocks members with a user (`members.py:124-128`). S36 will accept a client-supplied member id ("an existing Member without user"): it must load the member filtered by the caller's household, and a composite FK `(member_id, household_id) -> members(id, household_id)` or a test per path is advised. Also, `_upgrade_to_head` on SQLite disables foreign keys for the whole run and never calls `PRAGMA foreign_key_check` afterwards; add it and fail on violations (cheap, makes the "no data lost" claim verifiable on the QNAP/dev DB). PostgreSQL variants were not run in this audit; the revision uses only portable ops and runs in one transaction. |
+| SEC-F25 | INFO | **Migration 0003 edge cases (safe failures).** The backfill lowercases the legacy email (`:117`); two legacy households whose emails differ only by case would violate `ix_users_email` and abort the whole upgrade (transactional, nothing half-applied, but deployment blocked); a household with an email and a NULL hash is skipped without clearing the email (harmless, no login path). Pre-flight query for the QNAP before deploying: `SELECT lower(email), count(*) FROM households GROUP BY 1 HAVING count(*) > 1;`. Downgrade restores the credential of the oldest owner only and refuses (exception) if a household has no owner; users created after the upgrade other than that owner lose access on downgrade (documented in the revision). The pre-deploy backup in the runbook is mandatory. |
+| SEC-F26 | INFO | **Limiters remain per process** (audit point 9): the new `change-password` bucket lives in the same in-memory `account_limiter`, evicted at 50,000 keys and reset at restart; the entrypoint runs one worker. Re-check if `--workers` changes. |
+
+### 14.4b Resolution (2026-12-12)
+
+| ID | Status | What was done |
+| :--- | :--- | :--- |
+| SEC-F21 | Tracked | Issue #152 (registration invitation, approval or quotas). Not part of S35, as agreed in the plan. |
+| SEC-F22 | Scheduled in S36 | Added to the S36 Definition of Done in `docs/DELIVERY_PLAN.md`: one owner-only dependency, the S44 registry with a member-role 403 matrix, the last-owner rule under a lock. |
+| SEC-F23 | Fixed (a); documented (b), (c) | (a) `token_version` is incremented in the UPDATE (`users.token_version + 1`), covered by a test that fails with the Python read-modify-write. (b) After any downgrade of 0003, rotate `SECRET_KEY` (written in `RP-07`). (c) Logout everywhere: S36 password reset bumps the version; a dedicated action stays a follow-up. |
+| SEC-F24 | Fixed | The database refuses a user whose member is in another household: composite foreign key `fk_users_household_member` on `(household_id, member_id)` to `members(household_id, id)` (new unique constraint `uq_members_household_id_id`), tested with foreign keys enforced. `_upgrade_to_head` runs `PRAGMA foreign_key_check` on SQLite and rolls back on a dangling row (tested). |
+| SEC-F25 | Fixed | Migration 0003 stops before changing anything when two household emails collide once lowercased and trimmed, naming them (tested). Backup before deploy stays mandatory (`RP-07`). |
+| SEC-F26 | Accepted | Unchanged, in-memory limiters (audit point 9). |
+
+### 14.5 Verdict
+
+**PASS_WITH_WARNINGS.** No CRITICAL or HIGH finding. The authentication rewrite does what the plan promised on every checked point: tenant derived from a verified user row, per-request revocation, complete forced-change gate, the legacy household credential neutralized, bcrypt and throttling handled. Open: SEC-F21 (MEDIUM, carried, follow-up issue recommended), SEC-F22 to SEC-F24 (LOW, the first and the "same household" part of the third are S36 requirements), SEC-F25 and SEC-F26 (INFO). No must-fix before merge; recommended before merge and cheap: SEC-F23(a) (atomic increment) and the `foreign_key_check` of SEC-F24.

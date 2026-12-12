@@ -36,6 +36,10 @@ const BACKEND_MESSAGE_TO_KEY: Record<string, string> = {
   'Tag color must be a valid hex color (e.g. #16a34a or #fff)': 'errors.invalid_color',
   'Status color must be a valid hex color (e.g. #16a34a or #fff)': 'errors.invalid_color',
   'Too many requests. Please try again later.': 'errors.too_many_requests',
+  'Current password is incorrect.': 'errors.current_password_wrong',
+  'The new password must differ from the current one.': 'errors.new_password_same',
+  'Password change required.': 'errors.password_change_required',
+  'A user with this email address is already registered.': 'errors.email_taken',
 }
 
 /**

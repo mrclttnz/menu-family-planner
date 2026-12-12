@@ -2,17 +2,18 @@ import React, { useRef, useState } from 'react'
 import { useModalDialog } from '../useModalDialog'
 import { useTranslation } from 'react-i18next'
 import { api, setToken } from '../api'
-import { Household } from '../types'
+import { AuthUser, Household } from '../types'
 import { Utensils, AlertCircle } from 'lucide-react'
 
 interface AuthModalProps {
-  onSuccess: (household: Household) => void
+  onSuccess: (household: Household, user: AuthUser) => void
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
   const { t } = useTranslation()
   const [isRegister, setIsRegister] = useState(false)
   const [name, setName] = useState('')
+  const [memberName, setMemberName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -28,13 +29,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
 
     try {
       if (isRegister) {
-        const res = await api.register({ name, email, password })
+        const res = await api.register({ name, email, password, member_name: memberName.trim() || undefined })
         setToken(res.access_token)
-        onSuccess(res.household)
+        onSuccess(res.household, res.user)
       } else {
         const res = await api.login({ email, password })
         setToken(res.access_token)
-        onSuccess(res.household)
+        onSuccess(res.household, res.user)
       }
     } catch (err: unknown) {
       if (err instanceof Error) {
@@ -81,6 +82,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={t('auth.family_name_placeholder')}
+                className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm"
+              />
+            </div>
+          )}
+
+          {isRegister && (
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                {t('auth.member_name')}
+              </label>
+              <input
+                type="text"
+                maxLength={100}
+                value={memberName}
+                onChange={(e) => setMemberName(e.target.value)}
+                placeholder={t('auth.member_name_placeholder')}
                 className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm"
               />
             </div>

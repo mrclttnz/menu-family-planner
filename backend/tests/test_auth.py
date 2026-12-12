@@ -9,7 +9,9 @@ def test_register_success(client):
     assert "access_token" in data
     assert data["token_type"] == "bearer"
     assert data["household"]["name"] == "Famiglia Bianchi"
-    assert data["household"]["email"] == "bianchi@example.com"
+    assert data["user"]["email"] == "bianchi@example.com"
+    assert data["user"]["role"] == "owner"
+    assert "email" not in data["household"]  # the household has no credential any more (S35)
 
 
 def test_register_duplicate_email(client):
@@ -68,7 +70,7 @@ def test_get_me(client, auth_headers):
     res = client.get("/api/v1/auth/me", headers=auth_headers)
     assert res.status_code == 200
     assert res.json()["name"] == "Famiglia Rossi"
-    assert res.json()["email"] == "rossi@example.com"
+    assert res.json()["user"]["email"] == "rossi@example.com"
 
 
 def test_get_me_unauthorized(client):

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { Utensils, Calendar, BookOpen, Users, UserCheck, LogOut, Globe, ChevronDown, Check, Palette } from 'lucide-react'
+import { Utensils, Calendar, BookOpen, Users, UserCheck, LogOut, Globe, ChevronDown, Check, Palette, KeyRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Household } from '../types'
 import { ThemeSelector } from './ThemeSelector'
@@ -20,6 +20,7 @@ interface NavbarProps {
   activeTab: 'today' | 'calendar' | 'dishes' | 'members' | 'defaults'
   onSelectTab: (tab: 'today' | 'calendar' | 'dishes' | 'members' | 'defaults') => void
   onLogout: () => void
+  onChangePassword: () => void
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -27,6 +28,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   activeTab,
   onSelectTab,
   onLogout,
+  onChangePassword,
 }) => {
   const { t, i18n } = useTranslation()
   const [isLangMenuOpen, setIsLangMenuOpen] = useState(false)
@@ -186,6 +188,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </div>
               )}
             </div>
+
+            <button
+              onClick={onChangePassword}
+              className="flex items-center space-x-1 text-slate-500 hover:text-slate-900 px-2 py-1 rounded-md text-xs font-medium hover:bg-slate-100 transition-colors cursor-pointer"
+              title={t('nav.change_password_title')}
+            >
+              <KeyRound className="w-4 h-4" />
+              <span className="hidden sm:inline">{t('nav.change_password')}</span>
+            </button>
 
             <button
               onClick={onLogout}

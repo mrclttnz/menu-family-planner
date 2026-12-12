@@ -32,7 +32,8 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         return False
 
 
-def create_access_token(subject: Union[str, Any], expires_delta: Optional[timedelta] = None) -> str:
+def create_access_token(subject: Union[str, Any], expires_delta: Optional[timedelta] = None,
+                        extra_claims: Optional[dict] = None) -> str:
     if expires_delta:
         expire = datetime.now(timezone.utc) + expires_delta
     else:
@@ -43,6 +44,8 @@ def create_access_token(subject: Union[str, Any], expires_delta: Optional[timede
         "sub": str(subject),
         "iat": datetime.now(timezone.utc)
     }
+    if extra_claims:
+        to_encode.update({k: v for k, v in extra_claims.items() if k not in to_encode})
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 

@@ -23,6 +23,8 @@
 ```mermaid
 erDiagram
     HOUSEHOLDS ||--o{ MEMBERS : "has"
+    HOUSEHOLDS ||--o{ USERS : "has_logins"
+    MEMBERS ||--o| USERS : "logs_in_as"
     HOUSEHOLDS ||--o{ DISHES : "owns"
     HOUSEHOLDS ||--o{ MEAL_SLOTS : "schedules_day_meals"
     HOUSEHOLDS ||--o{ ATTENDANCES : "records"
@@ -232,6 +234,22 @@ erDiagram
 | `password_hash` | `VARCHAR(255)` | `NO` | - | | `SECRET` | Salted Bcrypt password hash |
 | `created_at` | `TIMESTAMPTZ` | `NO` | `CURRENT_TIMESTAMP` | | `INTERNAL` | Creation timestamp (UTC) |
 | `updated_at` | `TIMESTAMPTZ` | `NO` | `CURRENT_TIMESTAMP` | | `INTERNAL` | Last update timestamp (UTC) |
+
+### 3.1b `users` (S35 / GH#5; migration `0003`)
+| Column | Type | Nullable | Default | Constraints | Sensitivity | Description |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `id` | `INTEGER` | `NO` | Auto-Inc | `PRIMARY KEY` | `INTERNAL` | Unique user identifier |
+| `household_id` | `INTEGER` | `NO` | - | `FOREIGN KEY -> households(id) ON DELETE CASCADE` | `INTERNAL` | Tenant scoping |
+| `member_id` | `INTEGER` | `NO` | - | `UNIQUE`; composite `FOREIGN KEY (household_id, member_id) -> members(household_id, id) ON DELETE CASCADE` (`fk_users_household_member`) | `INTERNAL` | The one Member this user is; the database refuses a Member of another household. A Member without a user is allowed. A Member with a user cannot be deleted (409) |
+| `email` | `VARCHAR(255)` | `NO` | - | `UNIQUE` (stored lowercase, trimmed) | `CONFIDENTIAL_PII` | Login email, unique across all households |
+| `password_hash` | `VARCHAR(255)` | `NO` | - | | `SECRET` | Salted Bcrypt hash |
+| `role` | `VARCHAR(20)` | `NO` | `'member'` | `CHECK role IN ('owner','member')` | `INTERNAL` | Several owners per household are allowed; the last active owner is protected by the application |
+| `is_active` | `BOOLEAN` | `NO` | `TRUE` | | `INTERNAL` | Deactivated users cannot log in; their tokens stop working at once |
+| `must_change_password` | `BOOLEAN` | `NO` | `FALSE` | | `INTERNAL` | `TRUE` after an owner sets a temporary password |
+| `token_version` | `INTEGER` | `NO` | `0` | | `INTERNAL` | Copied in the JWT `ver` claim; bumped on password change or reset, invalidating older tokens |
+| `created_at` / `updated_at` | `TIMESTAMPTZ` | `NO` | `CURRENT_TIMESTAMP` | | `INTERNAL` | Timestamps (UTC) |
+
+Backfill in `0003`: one `owner` user per household, with the household's email and password hash, linked to the household's only Member, or to a new Member named after the household when it has none or several. `households.email` and `households.password_hash` become nullable and are emptied (no second login path); they are dropped in a later revision. `members` gets `UNIQUE (household_id, id)` (`uq_members_household_id_id`), the target of that foreign key. Indexes: `ix_users_email` (unique, login lookup), `ix_users_household_id`, `ix_users_id`; `member_id` is unique. The 3 new migration tests have not run on PostgreSQL locally (CI only).
 
 ### 3.2 `members`
 | Column | Type | Nullable | Default | Constraints | Sensitivity | Description |

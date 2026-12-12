@@ -114,8 +114,9 @@ Planning daily meals for a family is a recurring source of friction and mental e
 | Actor / Role | Authentication Method | Permitted Actions | Restricted / Forbidden Actions |
 | :--- | :--- | :--- | :--- |
 | **Anonymous** | None | View landing/login screen only | Cannot view or modify any household data or meal plans |
-| **Household Cook / Admin** | Household Account Login (Email/Password or Passphrase) | Full CRUD on dishes, recipes, family members, meal calendars, attendance, and member preferences | Cannot access or mutate data belonging to other households (Tenant Isolation / IDOR Protection) |
-| **Household Member** | Household Member Profile session | View weekly menu, toggle own attendance, update own dish preferences (`Piace molto`, `Va bene`, `Non piace`) | Cannot delete household account or alter admin configurations |
+| **Household Owner** (S35/S36, GH#5) | Personal user login (email/password); a household can have several owners | Everything a Household Member can do, plus create, deactivate, reset and delete the household's users and set roles; at least one active owner must remain | Cannot access or mutate data belonging to other households |
+| **Household Member** (user with role `member`) | Personal user login, linked to exactly one family member profile; every user sees and edits the whole household's data | View weekly menu, toggle attendance, update preferences, change own password | Cannot manage users or roles; cannot access other households |
+| **Family member profile without user** | None (e.g. small children) | Appears in attendance and preferences, managed by users | Cannot log in |
 
 ---
 
@@ -246,6 +247,7 @@ Planning daily meals for a family is a recurring source of friction and mental e
 | :--- | :--- | :--- | :--- |
 | `D-01` | Bottega Complexity Profile | **`forge`** | Multi-user family web application requiring relational integrity, clean architecture, and automated tests without over-engineering. |
 | `D-02` | User Authentication Model | **Household Account + Member Profiles** | One household credential protects the home space; individual profiles allow seamless switching for children and parents on shared home tablets or personal phones. |
+| `D-02b` | Per-person users (GH#5, decided 2026-12-12) | **User entity: email + password + role (`owner`/`member`), exactly one Member each** | Supersedes the single household credential of D-02. Several owners allowed; temporary password set by an owner, changed at first login; no email reset or verification (no SMTP); a Member may exist without a user. |
 | `D-03` | Recipe Source Strategy | **Structured Bookmark (Source Type + Reference/URL + Notes)** | Prevents the fragility and legal headaches of full recipe scraping while giving cooks the exact reference (e.g. "Cookbook name p. 42" or bookmark URL). |
 | `D-04` | Preference Model | **Granular Per-Member Rating with Default = 'neutral'** | Replaces rigid binary tags with flexible `(Member, Dish)` preference (`favorite`, `neutral`, `dislike`). Defaults to `neutral` so no overhead of voting on every single dish is needed. |
 | `D-05` | Multi-Course Association | **Many-to-Many (`Dish` <-> `CourseType`)** | Dishes like *Insalatona* or *Parmigiana* can naturally serve as both a `Secondo` and a `Piatto unico`. |

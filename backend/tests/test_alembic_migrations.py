@@ -15,6 +15,7 @@ from app.core.database import Base
 from app.core.db_bootstrap import (
     BASELINE_REVISION,
     DatabaseBootstrapError,
+    _ensure_members_household_unique,
     alembic_config,
     assert_schema_current,
     current_revision,
@@ -51,7 +52,7 @@ def _create_legacy_tables(engine):
 
     The bootstrap's legacy fix-up still re-creates the missing tables from the current models before stamping
     0001, which is why revision 0002 must tolerate an already existing table (see its upgrade())."""
-    post_baseline = {"default_attendances"}  # S33
+    post_baseline = {"default_attendances", "users"}  # S33, S35
     tables = [t for t in Base.metadata.sorted_tables if t.name not in post_baseline]
     Base.metadata.create_all(bind=engine, tables=tables)
 
@@ -149,7 +150,9 @@ def test_legacy_database_with_missing_late_columns_and_tables_is_repaired_and_ke
     ops = [op for d in _diff(legacy) for op in (d if isinstance(d, list) else [d])]
     assert all(op[0].startswith("modify") for op in ops)
     with legacy.connect() as conn:
-        assert conn.execute(text("SELECT email FROM households")).scalar() == "h@example.com"
+        # S35: the household credential moved to its owner user (0003) and is emptied on the household.
+        assert conn.execute(text("SELECT email FROM users")).scalar() == "h@example.com"
+        assert conn.execute(text("SELECT email FROM households")).scalar() is None
         assert current_revision(conn) == head_revision()
 
 
@@ -281,3 +284,191 @@ def test_revision_0002_keeps_existing_data_up_and_down(make_engine):
     assert "default_attendances" not in inspect(engine).get_table_names()
     with engine.connect() as conn:
         assert conn.execute(text("SELECT name FROM members")).scalar_one() == "Leo"
+
+
+# --- Revision 0003 (S35, GH#5): users ---------------------------------------------------------------------
+
+def _at_0002_with_households(engine):
+    with engine.begin() as conn:
+        command.upgrade(alembic_config(conn), "0002")
+    ts = "'2026-01-01', '2026-01-01'"
+    _exec(engine, "INSERT INTO households (id, name, email, password_hash, created_at, updated_at) VALUES "
+                  f"(1, 'Rossi', 'rossi@example.com', 'hash-1', {ts}), "
+                  f"(2, 'Bianchi', 'Bianchi@Example.com ', 'hash-2', {ts}), "
+                  f"(3, 'Verdi', 'verdi@example.com', 'hash-3', {ts}), "
+                  f"(4, 'Neri', 'neri@example.com', 'hash-4', {ts})")
+    _exec(engine, "INSERT INTO members (id, household_id, name, is_child, created_at, updated_at) VALUES "
+                  f"(10, 1, 'Anna', FALSE, {ts}), "                       # household 1: exactly one member
+                  f"(30, 3, 'Luca', FALSE, {ts}), (31, 3, 'Sara', FALSE, {ts}), "  # household 3: several
+                  f"(40, 4, 'Neri', FALSE, {ts}), (41, 4, 'Paolo', FALSE, {ts})")  # household 4: name taken
+    if engine.dialect.name == "postgresql":
+        # Explicit ids do not advance the sequences: do it, or the ids the backfill generates would collide.
+        for table in ("households", "members"):
+            _exec(engine, f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), (SELECT MAX(id) FROM {table}))")
+
+
+def test_revision_0003_backfills_one_owner_per_household(make_engine):
+    engine = make_engine()
+    _at_0002_with_households(engine)
+
+    upgrade_database(engine)
+
+    with engine.connect() as conn:
+        assert current_revision(conn) == head_revision()
+        users = {r.household_id: r for r in conn.execute(text(
+            "SELECT household_id, member_id, email, password_hash, role, is_active, must_change_password, "
+            "token_version FROM users"))}
+        member_name = {r.id: r.name for r in conn.execute(text("SELECT id, name FROM members"))}
+        assert set(users) == {1, 2, 3, 4}
+        for u in users.values():
+            assert (u.role, u.is_active, u.must_change_password, u.token_version) == ("owner", True, False, 0)
+        # Same email (normalized) and the same hash: existing logins keep working.
+        assert [users[h].email for h in (1, 2, 3, 4)] == [
+            "rossi@example.com", "bianchi@example.com", "verdi@example.com", "neri@example.com"]
+        assert [users[h].password_hash for h in (1, 2, 3, 4)] == ["hash-1", "hash-2", "hash-3", "hash-4"]
+        # Exactly one member: linked. None or several: a new member named after the household, never a guess.
+        assert users[1].member_id == 10
+        assert member_name[users[2].member_id] == "Bianchi"
+        assert users[3].member_id not in (30, 31) and member_name[users[3].member_id] == "Verdi"
+        assert member_name[users[4].member_id] == "Neri 2"  # "Neri" was already taken by another member
+        assert len({u.member_id for u in users.values()}) == 4
+        # Existing members are untouched; the old credential is empty (no second login path).
+        assert conn.execute(text("SELECT COUNT(*) FROM members")).scalar_one() == 8
+        assert conn.execute(text(
+            "SELECT COUNT(*) FROM households WHERE email IS NOT NULL OR password_hash IS NOT NULL")).scalar_one() == 0
+
+
+def test_revision_0003_is_idempotent_for_a_legacy_database_that_already_has_the_table(make_engine):
+    """Real legacy path: create_all (current models, `users` included) -> stamp 0001 -> upgrade."""
+    engine = make_engine()
+    Base.metadata.create_all(bind=engine)
+    _exec(engine, "INSERT INTO households (id, name, email, password_hash, created_at, updated_at) "
+                  "VALUES (1, 'Casa', 'c@example.com', 'x', '2026-01-01', '2026-01-01')")
+
+    upgrade_database(engine)
+
+    with engine.connect() as conn:
+        assert current_revision(conn) == head_revision()
+        assert conn.execute(text("SELECT email, role FROM users")).one() == ("c@example.com", "owner")
+        assert conn.execute(text("SELECT email FROM households")).scalar_one() is None
+        assert conn.execute(text("SELECT COUNT(*) FROM members")).scalar_one() == 1
+
+
+def test_revision_0003_downgrade_restores_the_household_credential(make_engine):
+    engine = make_engine()
+    _at_0002_with_households(engine)
+    upgrade_database(engine)
+
+    with engine.begin() as conn:
+        command.downgrade(alembic_config(conn), "0002")
+
+    assert "users" not in inspect(engine).get_table_names()
+    with engine.connect() as conn:
+        rows = conn.execute(text("SELECT id, email, password_hash FROM households ORDER BY id")).all()
+        assert rows == [(1, "rossi@example.com", "hash-1"), (2, "bianchi@example.com", "hash-2"),
+                        (3, "verdi@example.com", "hash-3"), (4, "neri@example.com", "hash-4")]
+        assert conn.execute(text("SELECT COUNT(*) FROM members")).scalar_one() == 8  # backfilled members stay
+
+
+def test_revision_0003_empties_the_credential_of_a_household_that_already_has_a_user(make_engine):
+    """Legacy path where `users` already holds the owner: the old household credential is still emptied."""
+    engine = make_engine()
+    _at_0002_with_households(engine)
+    with engine.begin() as conn:
+        command.upgrade(alembic_config(conn), "0003")
+        command.downgrade(alembic_config(conn), "0002")  # credentials back on the households, users dropped
+    # `users` back (empty), as the legacy bootstrap path does: unique pair on members first (PostgreSQL), then create_all.
+    _ensure_members_household_unique(engine)
+    Base.metadata.create_all(bind=engine)
+    _exec(engine, "INSERT INTO users (household_id, member_id, email, password_hash, role, is_active, "
+                  "must_change_password, token_version, created_at, updated_at) "
+                  "SELECT household_id, id, 'rossi@example.com', 'hash-1', 'owner', TRUE, FALSE, 0, "
+                  "'2026-01-01', '2026-01-01' FROM members WHERE id = 10")
+    upgrade_database(engine)
+    with engine.connect() as conn:
+        assert conn.execute(text(
+            "SELECT COUNT(*) FROM households WHERE email IS NOT NULL OR password_hash IS NOT NULL")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) FROM users WHERE household_id = 1")).scalar_one() == 1
+
+
+def test_revision_0003_keeps_children_of_households_when_foreign_keys_are_enforced(tmp_path):
+    """SQLite recreates `households` (batch) to make two columns nullable: with `PRAGMA foreign_keys=ON` the
+    DROP of the old table would cascade-delete every member. The bootstrap engine has no such listener, which
+    is what keeps production safe; this pins that the data survives even if a connection did enforce them."""
+    from sqlalchemy import event
+    engine = create_engine(f"sqlite:///{tmp_path / 'fk.sqlite'}")
+
+    @event.listens_for(engine, "connect")
+    def _fk_on(dbapi_connection, _):
+        dbapi_connection.execute("PRAGMA foreign_keys=ON")
+
+    try:
+        _at_0002_with_households(engine)
+        upgrade_database(engine)
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT COUNT(*) FROM households")).scalar_one() == 4
+            assert conn.execute(text("SELECT COUNT(*) FROM members WHERE id IN (10, 30, 31, 40, 41)")).scalar_one() == 5
+            assert conn.execute(text("SELECT COUNT(*) FROM users")).scalar_one() == 4
+    finally:
+        engine.dispose()
+
+
+def _engine_enforcing_foreign_keys(make_engine):
+    """SQLite does not enforce foreign keys by default (the app engine turns them on): do it for this one."""
+    from sqlalchemy import event
+    engine = make_engine()
+    if engine.dialect.name == "sqlite":
+        @event.listens_for(engine, "connect")
+        def _fk_on(dbapi_connection, _):
+            dbapi_connection.execute("PRAGMA foreign_keys=ON")
+    return engine
+
+
+def test_a_user_cannot_be_linked_to_a_member_of_another_household(make_engine):
+    """SEC-F24: the database itself refuses it (composite foreign key), not only the application."""
+    from sqlalchemy.exc import IntegrityError
+    engine = _engine_enforcing_foreign_keys(make_engine)
+    _at_0002_with_households(engine)
+    upgrade_database(engine)
+    ts = "'2026-01-01', '2026-01-01'"
+    with pytest.raises(IntegrityError):  # member 10 belongs to household 1
+        _exec(engine, "INSERT INTO users (household_id, member_id, email, password_hash, role, is_active, "
+                      "must_change_password, token_version, created_at, updated_at) "
+                      f"VALUES (2, 10, 'x@example.com', 'h', 'member', TRUE, FALSE, 0, {ts})")
+
+
+def test_revision_0003_refuses_household_emails_that_collide_once_normalized(make_engine):
+    """SEC-F25: stop before changing anything, naming the emails."""
+    engine = make_engine()
+    with engine.begin() as conn:
+        command.upgrade(alembic_config(conn), "0002")
+    ts = "'2026-01-01', '2026-01-01'"
+    _exec(engine, "INSERT INTO households (id, name, email, password_hash, created_at, updated_at) VALUES "
+                  f"(1, 'A', 'dup@example.com', 'h1', {ts}), (2, 'B', 'DUP@example.com ', 'h2', {ts})")
+
+    with pytest.raises(Exception, match="dup@example.com"):
+        upgrade_database(engine)
+
+    with engine.connect() as conn:
+        assert current_revision(conn) == "0002"
+        assert conn.execute(text("SELECT COUNT(*) FROM households WHERE email IS NOT NULL")).scalar_one() == 2
+    assert "users" not in inspect(engine).get_table_names()
+
+
+def test_sqlite_upgrade_fails_and_rolls_back_when_it_leaves_a_dangling_foreign_key(tmp_path):
+    """SEC-F24: with foreign keys off during the revisions, the bootstrap checks them afterwards."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'dangling.sqlite'}")
+    try:
+        with engine.begin() as conn:
+            command.upgrade(alembic_config(conn), "0002")
+        _exec(engine, "INSERT INTO members (id, household_id, name, is_child, created_at, updated_at) "
+                      "VALUES (1, 99, 'Orfano', FALSE, '2026-01-01', '2026-01-01')")  # household 99 does not exist
+
+        with pytest.raises(DatabaseBootstrapError, match="Foreign key check failed"):
+            upgrade_database(engine)
+
+        with engine.connect() as conn:
+            assert current_revision(conn) == "0002"
+        assert "users" not in inspect(engine).get_table_names()
+    finally:
+        engine.dispose()

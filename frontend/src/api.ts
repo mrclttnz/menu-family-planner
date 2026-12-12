@@ -1,5 +1,6 @@
 import {
-  Household,
+  AuthSession,
+  Me,
   Member,
   MealType,
   DishStatus,
@@ -23,6 +24,13 @@ const TOKEN_KEY = 'menu_design_jwt_token'
 export const getToken = (): string | null => localStorage.getItem(TOKEN_KEY)
 export const setToken = (token: string): void => localStorage.setItem(TOKEN_KEY, token)
 export const clearToken = (): void => localStorage.removeItem(TOKEN_KEY)
+
+// The app registers what to do when the server rejects the stored token (revoked by a password change made
+// elsewhere, user deactivated, expired): without it the UI would stay "logged in" over data that no longer loads.
+let unauthorizedHandler: (() => void) | null = null
+export const setUnauthorizedHandler = (handler: (() => void) | null): void => {
+  unauthorizedHandler = handler
+}
 
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const token = getToken()
@@ -48,6 +56,8 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
   if (response.status === 401) {
     clearToken()
+    // Only a request that carried a token means a session ended (a wrong password at login has none).
+    if (token) unauthorizedHandler?.()
   }
 
   if (!response.ok) {
@@ -70,19 +80,25 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
 export const api = {
   // Auth
-  register: (payload: { name: string; email: string; password: string }) =>
-    request<{ access_token: string; household: Household }>('/auth/register', {
+  register: (payload: { name: string; email: string; password: string; member_name?: string }) =>
+    request<AuthSession>('/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
 
   login: (payload: { email: string; password: string }) =>
-    request<{ access_token: string; household: Household }>('/auth/login', {
+    request<AuthSession>('/auth/login', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
 
-  getMe: () => request<Household>('/auth/me'),
+  getMe: () => request<Me>('/auth/me'),
+
+  changePassword: (payload: { current_password: string; new_password: string }) =>
+    request<AuthSession>('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   // Members
   getMembers: () => request<Member[]>('/members'),

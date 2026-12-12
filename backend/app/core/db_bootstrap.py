@@ -134,6 +134,7 @@ def upgrade_database(engine: Engine | None = None) -> None:
             logger.warning("Pre-Alembic database detected: applying legacy fix-ups, then stamping %s", BASELINE_REVISION)
             # Same order as the pre-S34 startup: missing tables first (create_all never alters existing
             # ones), then the idempotent column/index fix-ups.
+            _ensure_members_household_unique(engine)
             Base.metadata.create_all(bind=engine)
             run_auto_migrations(engine)
             with engine.connect() as conn:
@@ -146,11 +147,49 @@ def upgrade_database(engine: Engine | None = None) -> None:
                 )
             with engine.begin() as conn:
                 command.stamp(alembic_config(conn), BASELINE_REVISION)
-        with engine.begin() as conn:
-            command.upgrade(alembic_config(conn), "head")
+        _upgrade_to_head(engine)
     finally:
         if own_engine:
             engine.dispose()
+
+
+def _ensure_members_household_unique(engine: Engine) -> None:
+    """Legacy path: `create_all` builds `users` with a composite foreign key to `members(household_id, id)`, and
+    PostgreSQL needs that pair to be unique on the existing `members` table first (revision 0003 does the same
+    for databases that are already under Alembic). SQLite does not check the parent key at creation time."""
+    if engine.dialect.name != "postgresql" or "members" not in inspect(engine).get_table_names():
+        return
+    if "uq_members_household_id_id" in {u["name"] for u in inspect(engine).get_unique_constraints("members")}:
+        return
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE members ADD CONSTRAINT uq_members_household_id_id UNIQUE (household_id, id)"))
+
+
+def _upgrade_to_head(engine: Engine) -> None:
+    """`alembic upgrade head`. On SQLite, foreign keys are off while the revisions run (the Alembic-recommended
+    way): `batch_alter_table` recreates a table, and dropping the old one with `foreign_keys=ON` would cascade-delete
+    every child row (members, dishes, ...). The previous setting is restored afterwards."""
+    with engine.connect() as conn:
+        sqlite = conn.dialect.name == "sqlite"
+        if sqlite:
+            # PRAGMA foreign_keys is a no-op inside a transaction: set it before the migration begins.
+            fk_before = conn.exec_driver_sql("PRAGMA foreign_keys").scalar()
+            conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            conn.commit()
+        try:
+            with conn.begin():
+                command.upgrade(alembic_config(conn), "head")
+                if sqlite:
+                    # Foreign keys were off while the revisions ran: nothing may be left dangling.
+                    broken = conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
+                    if broken:
+                        raise DatabaseBootstrapError(
+                            f"Foreign key check failed after the migration ({len(broken)} row(s), first: "
+                            f"{tuple(broken[0])}); the migration was rolled back.")
+        finally:
+            if sqlite:
+                conn.exec_driver_sql(f"PRAGMA foreign_keys={'ON' if fk_before else 'OFF'}")
+                conn.commit()
 
 
 def assert_schema_current(engine: Engine) -> None:
