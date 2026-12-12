@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { Utensils, Calendar, BookOpen, Users, UserCheck, LogOut, Globe, ChevronDown, Check, Palette, KeyRound } from 'lucide-react'
+import { Utensils, Calendar, BookOpen, Users, UserCheck, LogOut, Globe, ChevronDown, Check, Palette, KeyRound, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Household } from '../types'
+import { AuthUser, Household } from '../types'
 import { ThemeSelector } from './ThemeSelector'
 
 interface LanguageOption {
@@ -17,6 +17,9 @@ const SUPPORTED_LANGUAGES: LanguageOption[] = [
 
 interface NavbarProps {
   household: Household | null
+  /** Who is using the app, and the name of their family member (shown next to the household name). */
+  user?: AuthUser | null
+  userName?: string | null
   activeTab: 'today' | 'calendar' | 'dishes' | 'members' | 'defaults'
   onSelectTab: (tab: 'today' | 'calendar' | 'dishes' | 'members' | 'defaults') => void
   onLogout: () => void
@@ -25,6 +28,8 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = ({
   household,
+  user = null,
+  userName = null,
   activeTab,
   onSelectTab,
   onLogout,
@@ -34,6 +39,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [isLangMenuOpen, setIsLangMenuOpen] = useState(false)
   const [isThemeModalOpen, setIsThemeModalOpen] = useState(false)
   const langMenuRef = useRef<HTMLDivElement>(null)
+
+  // The linked member's name; until the members are loaded, the part of the email before the @.
+  const shownUserName = user ? userName || user.email.split('@')[0] : null
+  const userTitle = user ? `${user.email} (${t(user.role === 'owner' ? 'users.role_owner' : 'users.role_member')})` : ''
 
   const currentLang = i18n.language && i18n.language.startsWith('en') ? 'en' : 'it'
   const currentLangObj = SUPPORTED_LANGUAGES.find((l) => l.code === currentLang) || SUPPORTED_LANGUAGES[0]
@@ -69,7 +78,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <div className="flex items-center space-x-2">
               <span className="font-semibold text-xs sm:text-sm text-slate-900">{t('nav.brand')}</span>
               {household && (
-                <span className="hidden sm:inline-block text-xs font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 truncate max-w-[120px]">
+                <span className="hidden sm:inline-block text-xs font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 truncate max-w-[200px]" title={household.name}>
                   {household.name}
                 </span>
               )}
@@ -141,6 +150,14 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Actions: Theme, Language & Logout */}
           <div className="flex items-center space-x-2">
+            {/* Who is signed in (on small screens it is in the strip under this row) */}
+            {shownUserName && (
+              <span className="hidden sm:flex items-center space-x-1 text-xs font-medium text-slate-700 max-w-[160px]" title={userTitle}>
+                <UserRound className="w-4 h-4 text-slate-500 flex-shrink-0" />
+                <span className="truncate">{shownUserName}</span>
+              </span>
+            )}
+
             {/* Theme Palette Switcher */}
             <button
               type="button"
@@ -208,6 +225,19 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Household and user on small screens, where the header row has no room for them */}
+        {(household || shownUserName) && (
+          <div className="sm:hidden flex items-center justify-between gap-2 border-t border-slate-100 py-1 px-1 text-xs text-slate-600">
+            <span className="truncate font-medium" title={household?.name}>{household?.name}</span>
+            {shownUserName && (
+              <span className="flex items-center space-x-1 min-w-0 text-slate-700" title={userTitle}>
+                <UserRound className="w-3 h-3 text-slate-500 flex-shrink-0" />
+                <span className="truncate">{shownUserName}</span>
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Mobile Navigation Tabs (Row 2 on < md screens: full width, clean, never truncated) */}
         <nav className="md:hidden flex items-center justify-around border-t border-slate-100 py-1 px-0.5 gap-1">

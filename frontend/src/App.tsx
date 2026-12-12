@@ -524,6 +524,8 @@ export function App() {
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans print:min-h-0 print:h-full print:max-h-full print:overflow-hidden print:bg-white">
       <Navbar
         household={household}
+        user={user}
+        userName={members.find((m) => m.id === user?.member_id)?.name ?? null}
         activeTab={activeTab}
         onSelectTab={(tab) => setActiveTab(tab)}
         onLogout={handleLogout}
