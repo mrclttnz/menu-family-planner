@@ -33,11 +33,11 @@ _process_lock = threading.Lock()  # SQLite (single process, dev only) and a chea
 STATE_AVAILABLE, STATE_USED, STATE_EXPIRED = "available", "used", "expired"
 
 
-def _utcnow() -> datetime:
+def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _aware(value: datetime) -> datetime:
+def as_utc(value: datetime) -> datetime:
     """SQLite hands datetimes back naive: every stored value is UTC."""
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
@@ -48,7 +48,7 @@ def new_code() -> str:
 
 def normalize_code(raw: str) -> str:
     """What a person typed (spaces, dashes, lower case) -> the stored form."""
-    return "".join(ch for ch in raw.upper() if ch.isalnum())
+    return "".join(ch for ch in raw.upper() if ch in ALPHABET)
 
 
 def format_code(code: str) -> str:
@@ -57,7 +57,7 @@ def format_code(code: str) -> str:
 
 def generate_batch(db: Session, count: int = BATCH_SIZE, now: Optional[datetime] = None) -> list[InviteCode]:
     """Adds `count` codes (not committed) and returns them."""
-    now = now or _utcnow()
+    now = now or utcnow()
     seen: set[str] = set()
     while len(seen) < count:
         seen.add(new_code())
@@ -68,13 +68,13 @@ def generate_batch(db: Session, count: int = BATCH_SIZE, now: Optional[datetime]
 
 def purge_expired(db: Session, now: Optional[datetime] = None) -> int:
     """Deletes every code past its expiry, used or not (not committed). Returns how many."""
-    return db.execute(delete(InviteCode).where(InviteCode.expires_at <= (now or _utcnow()))).rowcount or 0
+    return db.execute(delete(InviteCode).where(InviteCode.expires_at <= (now or utcnow()))).rowcount or 0
 
 
 def ensure_invite_codes(db: Session, now: Optional[datetime] = None) -> tuple[int, int]:
     """Purges the expired codes and creates a batch when none was created in the last 10 days.
     Idempotent and safe under concurrency. Returns (created, purged)."""
-    now = now or _utcnow()
+    now = now or utcnow()
     purge_due = db.scalar(select(exists().where(InviteCode.expires_at <= now)))
     batch_due = not db.scalar(select(exists().where(InviteCode.created_at > now - BATCH_INTERVAL)))
     if not purge_due and not batch_due:
@@ -109,14 +109,15 @@ def consume_code(db: Session, raw: str, now: Optional[datetime] = None) -> Optio
     updates the row (on PostgreSQL the second waits for the first transaction, then re-evaluates `used_at IS NULL`
     and updates nothing). Not committed: the caller commits it together with the registration, or rolls back and
     the code stays usable."""
-    now = now or _utcnow()
+    now = now or utcnow()
     code = normalize_code(raw)
     if not code:
         return None
     result = db.execute(
         update(InviteCode)
         .where(InviteCode.code == code, InviteCode.used_at.is_(None), InviteCode.expires_at > now)
-        .values(used_at=now))
+        .values(used_at=now)
+        .execution_options(synchronize_session=False))  # SQLite hands naive datetimes: no Python-side evaluation
     if result.rowcount != 1:
         return None
     return db.scalar(select(InviteCode.id).where(InviteCode.code == code))
@@ -125,8 +126,8 @@ def consume_code(db: Session, raw: str, now: Optional[datetime] = None) -> Optio
 def state_of(code: InviteCode, now: Optional[datetime] = None) -> str:
     if code.used_at is not None:
         return STATE_USED
-    return STATE_EXPIRED if _aware(code.expires_at) <= (now or _utcnow()) else STATE_AVAILABLE
+    return STATE_EXPIRED if as_utc(code.expires_at) <= (now or utcnow()) else STATE_AVAILABLE
 
 
-def list_codes(db: Session, now: Optional[datetime] = None) -> list[InviteCode]:
+def list_codes(db: Session) -> list[InviteCode]:
     return list(db.scalars(select(InviteCode).order_by(InviteCode.expires_at.asc(), InviteCode.id.asc())))

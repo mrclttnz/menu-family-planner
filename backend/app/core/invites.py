@@ -18,7 +18,7 @@ def _print_codes(rows, now) -> None:
     print(f"{'CODE':<20} {'STATE':<10} EXPIRES (UTC)")
     for row in rows:
         print(f"{invites.format_code(row.code):<20} {invites.state_of(row, now):<10} "
-              f"{invites._aware(row.expires_at):%Y-%m-%d %H:%M}")
+              f"{invites.as_utc(row.expires_at):%Y-%m-%d %H:%M}")
 
 
 def main(argv=None) -> int:
@@ -34,10 +34,10 @@ def main(argv=None) -> int:
 
     db = SessionLocal()
     try:
-        now = invites._utcnow()
+        now = invites.utcnow()
         if args.command == "list":
             invites.ensure_invite_codes(db, now)
-            _print_codes(invites.list_codes(db, now), now)
+            _print_codes(invites.list_codes(db), now)
         else:
             invites.purge_expired(db, now)
             rows = invites.generate_batch(db, args.count, now)

@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
@@ -26,6 +28,8 @@ from app.schemas.auth import (
 )
 from app.services.invites import consume_code, ensure_invite_codes_safely
 from app.services.seed_defaults import seed_household_statuses
+
+logger = logging.getLogger("app.auth")  # ids only: never emails, passwords, tokens or invite codes
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -73,7 +77,8 @@ def register_household(req: HouseholdRegisterRequest, db: Session = Depends(get_
     db.add(household)
     db.flush()
     if code_id is not None:
-        db.execute(update(InviteCode).where(InviteCode.id == code_id).values(used_by_household_id=household.id))
+        db.execute(update(InviteCode).where(InviteCode.id == code_id).values(used_by_household_id=household.id)
+                   .execution_options(synchronize_session=False))
     member = Member(household_id=household.id, name=req.member_name or household.name)
     db.add(member)
     db.flush()
@@ -86,6 +91,8 @@ def register_household(req: HouseholdRegisterRequest, db: Session = Depends(get_
         db.rollback()  # lost a race on the unique email
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=EMAIL_TAKEN)
     db.refresh(user)
+    # SEC-F36: the code row disappears at expiry; the log keeps which invite created which household (ids only).
+    logger.info("household registered: id=%s via=%s", household.id, f"invite:{code_id}" if code_id else "bootstrap")
 
     # Seed default statuses for this new household
     seed_household_statuses(db, household.id)

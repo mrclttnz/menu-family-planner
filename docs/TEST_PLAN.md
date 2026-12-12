@@ -2,7 +2,7 @@
 ## Project: Menu Design
 
 > **Bottega Profile**: `forge` (MVP / Standard Application / Moderate-Risk)  
-> **Status**: Verified — 591 backend tests passing on SQLite + 32 PostgreSQL 16 variants (S69; 8 more for S35 run only in CI) + 218 frontend tests (S36); per-slice evidence in `docs/PROJECT_STATE.md`  
+> **Status**: Verified — 632 backend tests passing on SQLite + 53 PostgreSQL 16 variants (S73; they run in CI and pass locally on `postgres:16-alpine`) + 224 frontend tests (S73); per-slice evidence in `docs/PROJECT_STATE.md`  
 > **Author**: Bottega QA Engineer (`qa-engineer`)
 
 ---

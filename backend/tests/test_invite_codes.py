@@ -31,8 +31,8 @@ def test_first_call_creates_a_batch_of_20_valid_for_20_days(db_session):
     assert len(rows) == 20 and len({r.code for r in rows}) == 20
     for row in rows:
         assert len(row.code) == 16 and set(row.code) <= set(invites.ALPHABET)
-        assert invites._aware(row.created_at) == T0
-        assert invites._aware(row.expires_at) == T0 + timedelta(days=20)
+        assert invites.as_utc(row.created_at) == T0
+        assert invites.as_utc(row.expires_at) == T0 + timedelta(days=20)
         assert invites.state_of(row, T0) == invites.STATE_AVAILABLE
 
 

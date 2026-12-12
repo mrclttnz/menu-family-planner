@@ -135,3 +135,44 @@ def test_the_code_never_appears_in_logs_or_error_bodies(client, db_session, firs
     for res in (taken, ok, refused):
         assert code not in res.text
     assert code not in caplog.text
+
+
+def test_a_code_is_refused_at_the_very_instant_it_expires(db_session):
+    """Boundary: `expires_at > now` (not `>=`) in the conditional UPDATE."""
+    now = datetime.now(timezone.utc)
+    row = InviteCode(code=invites.new_code(), created_at=now - invites.VALIDITY, expires_at=now)
+    db_session.add(row)
+    db_session.commit()
+    assert invites.consume_code(db_session, row.code, now) is None
+    assert invites.consume_code(db_session, row.code, now - timedelta(seconds=1)) == row.id
+
+
+def test_a_lost_race_on_the_email_leaves_the_code_usable(client, db_session, first_household, monkeypatch):
+    """The unique email constraint fires at commit (two registrations of one email): 409, code not spent."""
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.orm import Session
+
+    code = _make_code(db_session)
+    real_commit = Session.commit
+    calls = {"n": 0}
+
+    def commit(self):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise IntegrityError("INSERT", {}, Exception("duplicate email"))
+        return real_commit(self)
+
+    monkeypatch.setattr(Session, "commit", commit)
+    res = client.post(REGISTER, json=_body("seconda@example.com", invite_code=code))
+    assert res.status_code == 409
+    monkeypatch.undo()
+    assert db_session.scalar(select(InviteCode.used_at).where(InviteCode.code == code)) is None
+    assert client.post(REGISTER, json=_body("seconda@example.com", invite_code=code)).status_code == 201
+
+
+def test_the_registration_log_has_ids_and_never_the_code(client, db_session, first_household, caplog):
+    code = _make_code(db_session)
+    with caplog.at_level(logging.INFO, logger="app.auth"):
+        client.post(REGISTER, json=_body("seconda@example.com", invite_code=code))
+    assert "household registered" in caplog.text and "via=invite:" in caplog.text
+    assert code not in caplog.text
