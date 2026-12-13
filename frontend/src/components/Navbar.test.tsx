@@ -27,3 +27,15 @@ describe('Navbar identity', () => {
     expect(screen.queryByText('Anna')).not.toBeInTheDocument()
   })
 })
+
+describe('Navbar mobile tabs (#157)', () => {
+  it('lists all five tabs in one row that scrolls sideways instead of clipping', () => {
+    const { container } = renderBar({ activeTab: 'calendar' })
+    const mobile = container.querySelectorAll('nav')[1]
+    expect(mobile).toHaveClass('overflow-x-auto')
+    const labels = Array.from(mobile.querySelectorAll('button')).map((b) => b.textContent)
+    expect(labels).toEqual(['Today\'s Table', 'Meal Plan', 'Recipe Catalog', 'Family', 'Default Attendance'])
+    expect(mobile.querySelector('[aria-current="page"]')).toHaveTextContent('Meal Plan')
+    for (const b of mobile.querySelectorAll('button')) expect(b).toHaveClass('flex-shrink-0')
+  })
+})

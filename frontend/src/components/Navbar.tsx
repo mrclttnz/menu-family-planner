@@ -15,6 +15,16 @@ const SUPPORTED_LANGUAGES: LanguageOption[] = [
   { code: 'en', label: 'English', shortLabel: 'EN' },
 ]
 
+type TabId = 'today' | 'calendar' | 'dishes' | 'members' | 'defaults'
+
+const TABS: { id: TabId; Icon: typeof Utensils; labelKey: string }[] = [
+  { id: 'today', Icon: Utensils, labelKey: 'nav.today' },
+  { id: 'calendar', Icon: Calendar, labelKey: 'nav.calendar' },
+  { id: 'dishes', Icon: BookOpen, labelKey: 'nav.dishes' },
+  { id: 'members', Icon: Users, labelKey: 'nav.members' },
+  { id: 'defaults', Icon: UserCheck, labelKey: 'nav.defaults' },
+]
+
 interface NavbarProps {
   household: Household | null
   /** Who is using the app, and the name of their family member (shown next to the household name). */
@@ -39,6 +49,12 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [isLangMenuOpen, setIsLangMenuOpen] = useState(false)
   const [isThemeModalOpen, setIsThemeModalOpen] = useState(false)
   const langMenuRef = useRef<HTMLDivElement>(null)
+  const activeMobileTabRef = useRef<HTMLButtonElement>(null)
+
+  // Keep the active tab visible in the scrollable mobile row (#157).
+  useEffect(() => {
+    activeMobileTabRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'center' })
+  }, [activeTab])
 
   // The linked member's name; until the members are loaded, the part of the email before the @.
   const shownUserName = user ? userName || user.email.split('@')[0] : null
@@ -239,67 +255,25 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         )}
 
-        {/* Mobile Navigation Tabs (Row 2 on < md screens: full width, clean, never truncated) */}
-        <nav className="md:hidden flex items-center justify-around border-t border-slate-100 py-1 px-0.5 gap-1">
-          <button
-            onClick={() => onSelectTab('today')}
-            className={`flex-1 flex items-center justify-center space-x-1 py-2 px-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-              activeTab === 'today'
-                ? 'bg-slate-100 text-slate-900'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-            }`}
-          >
-            <Utensils className="w-4 h-4 flex-shrink-0" />
-            <span className="truncate">{t('nav.today')}</span>
-          </button>
-
-          <button
-            onClick={() => onSelectTab('calendar')}
-            className={`flex-1 flex items-center justify-center space-x-1 py-2 px-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-              activeTab === 'calendar'
-                ? 'bg-slate-100 text-slate-900'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-            }`}
-          >
-            <Calendar className="w-4 h-4 flex-shrink-0" />
-            <span className="truncate">{t('nav.calendar')}</span>
-          </button>
-
-          <button
-            onClick={() => onSelectTab('dishes')}
-            className={`flex-1 flex items-center justify-center space-x-1 py-2 px-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-              activeTab === 'dishes'
-                ? 'bg-slate-100 text-slate-900'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-            }`}
-          >
-            <BookOpen className="w-4 h-4 flex-shrink-0" />
-            <span className="truncate">{t('nav.dishes')}</span>
-          </button>
-
-          <button
-            onClick={() => onSelectTab('members')}
-            className={`flex-1 flex items-center justify-center space-x-1 py-2 px-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-              activeTab === 'members'
-                ? 'bg-slate-100 text-slate-900'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-            }`}
-          >
-            <Users className="w-4 h-4 flex-shrink-0" />
-            <span className="truncate">{t('nav.members')}</span>
-          </button>
-
-          <button
-            onClick={() => onSelectTab('defaults')}
-            className={`flex-1 flex items-center justify-center space-x-1 py-2 px-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-              activeTab === 'defaults'
-                ? 'bg-slate-100 text-slate-900'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-            }`}
-          >
-            <UserCheck className="w-4 h-4 flex-shrink-0" />
-            <span className="truncate">{t('nav.defaults_short')}</span>
-          </button>
+        {/* Mobile Navigation Tabs (Row 2 on < md screens): one line, scrolls sideways when the labels do not fit (#157) */}
+        <nav className="md:hidden flex items-center border-t border-slate-100 py-1 px-0.5 gap-1 overflow-x-auto scrollbar-none">
+          {TABS.map(({ id, Icon, labelKey }) => (
+            <button
+              key={id}
+              type="button"
+              ref={id === activeTab ? activeMobileTabRef : undefined}
+              onClick={() => onSelectTab(id)}
+              aria-current={activeTab === id ? 'page' : undefined}
+              className={`flex-shrink-0 flex items-center justify-center space-x-1 py-2 px-3 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                activeTab === id
+                  ? 'bg-slate-100 text-slate-900'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <Icon className="w-4 h-4 flex-shrink-0" />
+              <span>{t(labelKey)}</span>
+            </button>
+          ))}
         </nav>
       </div>
 
