@@ -38,7 +38,7 @@ Order is the recommended execution order. "Sec" = security-sensitive.
 | 16 | `S71` | Invite codes I: table, generation, cleanup, CLI | #152 | SEC-F21 (part 1) | S34 | M | Yes | PLANNED |
 | 17 | `S72` | Invite codes II: registration requires a code | #152 | SEC-F21 (part 2) | S71 | M | Yes | PLANNED |
 | 18 | `S73` | Invite codes III: registration form, runbook | #152 | SEC-F21 (part 3) | S72 | S | No | DONE |
-| 19 | `S74` | Follow-ups: household quotas, SEC-F32, SEC-F35 | #169, #170, #171 | SEC-F21 (quotas), SEC-F32, SEC-F35 | S73 | M | Yes | IN REVIEW |
+| 19 | `S74` | Follow-ups: household quotas, SEC-F32, SEC-F35 | #169, #170, #171 | SEC-F21 (quotas), SEC-F32, SEC-F35 | S73 | M | Yes | DONE |
 | - | `S37` | Guest attendance in planned meals | #3 | not defined | - | - | - | BLOCKED: needs spec |
 | - | `S38` | Automatic weekly menu suggestion | #4 | not defined | - | - | - | BLOCKED: needs spec |
 | - | `S39` | Recipe scraping from source URL | #6 | not defined | - | - | Yes (SSRF) | BLOCKED: needs spec |
