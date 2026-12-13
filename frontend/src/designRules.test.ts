@@ -230,3 +230,12 @@ describe('UI design rules', () => {
     })
   }
 })
+
+describe('password fields (#166)', () => {
+  it('use PasswordInput (show/hide button) instead of a raw type="password" input', () => {
+    const offenders = Object.entries(sources)
+      .filter(([file, src]) => !file.endsWith('/PasswordInput.tsx') && /type=["']password["']/.test(src))
+      .map(([file]) => file)
+    expect(offenders).toEqual([])
+  })
+})

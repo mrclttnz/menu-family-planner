@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react'
 import { useModalDialog } from '../useModalDialog'
+import { PasswordInput } from './PasswordInput'
 import { useTranslation } from 'react-i18next'
 import { api, setToken } from '../api'
 import { AuthUser, Household } from '../types'
@@ -149,8 +150,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
             <label className="block text-xs font-medium text-slate-700 mb-1">
               {t('auth.password')}
             </label>
-            <input
-              type="password"
+            <PasswordInput
               required
               minLength={8}
               value={password}

@@ -69,6 +69,8 @@
     "error_default": "Si è verificato un errore durante l'accesso."
   },
   "password": {
+    "show": "Mostra password",
+    "hide": "Nascondi password",
     "title": "Cambia password",
     "forced_title": "Scegli una nuova password",
     "forced_subtitle": "La tua password è stata impostata da un'altra persona. Scegline una tua per continuare.",

@@ -4,6 +4,7 @@ import { AlertCircle, KeyRound } from 'lucide-react'
 import { api, setToken } from '../api'
 import { AuthUser } from '../types'
 import { useModalDialog } from '../useModalDialog'
+import { PasswordInput } from './PasswordInput'
 
 interface ChangePasswordModalProps {
   /** The user has a temporary password: the dialog cannot be dismissed, only completed or logged out of. */
@@ -68,17 +69,17 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({ forced
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="cp-current" className="block text-xs font-medium text-slate-700 mb-1">{t('password.current')}</label>
-            <input id="cp-current" type="password" required autoComplete="current-password" value={current}
+            <PasswordInput id="cp-current" required autoComplete="current-password" value={current}
               onChange={(e) => setCurrent(e.target.value)} className={inputClass} />
           </div>
           <div>
             <label htmlFor="cp-new" className="block text-xs font-medium text-slate-700 mb-1">{t('password.new')}</label>
-            <input id="cp-new" type="password" required minLength={8} autoComplete="new-password" value={next}
+            <PasswordInput id="cp-new" required minLength={8} autoComplete="new-password" value={next}
               placeholder={t('password.new_placeholder')} onChange={(e) => setNext(e.target.value)} className={inputClass} />
           </div>
           <div>
             <label htmlFor="cp-confirm" className="block text-xs font-medium text-slate-700 mb-1">{t('password.confirm')}</label>
-            <input id="cp-confirm" type="password" required minLength={8} autoComplete="new-password" value={confirm}
+            <PasswordInput id="cp-confirm" required minLength={8} autoComplete="new-password" value={confirm}
               onChange={(e) => setConfirm(e.target.value)} className={inputClass} />
           </div>
 
