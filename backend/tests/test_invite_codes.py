@@ -1,6 +1,7 @@
 """S71 (GH#152, SEC-F21): invite codes table, lazy generation and purge, login hook, CLI."""
 import logging
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from dialects import ON_BOTH_DIALECTS
@@ -180,3 +181,58 @@ def test_cli_generate_rejects_a_count_out_of_range(db_session, monkeypatch, coun
     with pytest.raises(SystemExit):
         cli.main(["generate", "--count", count])
     assert _count(db_session) == 0
+
+
+# --- SEC-F35 (#171): a persistent failure costs one attempt and one stack trace per window ------------------
+
+def test_after_a_failure_the_maintenance_waits_before_trying_again(db_session, monkeypatch, caplog):
+    attempts = []
+
+    def boom(db, now=None):
+        attempts.append(1)
+        raise RuntimeError("read-only database")
+    monkeypatch.setattr(invites, "ensure_invite_codes", boom)
+    clock = [1000.0]
+    monkeypatch.setattr(invites, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    with caplog.at_level(logging.ERROR, logger="app.invites"):
+        for _ in range(5):  # five logins in a row
+            invites.ensure_invite_codes_safely(db_session)
+    assert len(attempts) == 1
+    assert caplog.text.count("Traceback") == 1 and "next attempt in 600 s" in caplog.text
+
+    clock[0] += invites.RETRY_AFTER_FAILURE_SECONDS - 1
+    invites.ensure_invite_codes_safely(db_session)
+    assert len(attempts) == 1  # still inside the window
+
+    clock[0] += 1
+    invites.ensure_invite_codes_safely(db_session)
+    assert len(attempts) == 2  # the window passed: one more attempt
+
+
+def test_a_success_clears_the_backoff(db_session, monkeypatch):
+    calls = {"n": 0}
+    real = invites.ensure_invite_codes
+
+    def flaky(db, now=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("once")
+        return real(db, now)
+    monkeypatch.setattr(invites, "ensure_invite_codes", flaky)
+    clock = [1000.0]
+    monkeypatch.setattr(invites, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+
+    invites.ensure_invite_codes_safely(db_session)  # fails, backoff starts
+    clock[0] += invites.RETRY_AFTER_FAILURE_SECONDS
+    invites.ensure_invite_codes_safely(db_session)  # succeeds
+    assert invites._retry_not_before is None
+    invites.ensure_invite_codes_safely(db_session)  # runs again at once
+    assert calls["n"] == 3
+
+
+def test_the_login_still_succeeds_while_the_maintenance_is_backing_off(client, auth_headers, monkeypatch):
+    monkeypatch.setattr(invites, "ensure_invite_codes", lambda db, now=None: (_ for _ in ()).throw(RuntimeError("x")))
+    for _ in range(3):
+        res = client.post("/api/v1/auth/login", json={"email": "rossi@example.com", "password": "Password123!"})
+        assert res.status_code == 200

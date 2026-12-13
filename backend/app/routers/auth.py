@@ -1,7 +1,7 @@
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import update
+from sqlalchemy import text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -52,13 +52,28 @@ def token_response(user: User) -> TokenResponse:
     )
 
 
+_FIRST_REGISTRATION_LOCK_KEY = 152_002  # PostgreSQL advisory lock, distinct from the invite maintenance one
+
+
+def _is_first_household(db: Session) -> bool:
+    """True when the database has no household yet: that registration needs no invite code. On PostgreSQL the check
+    is serialized (SEC-F32, #170): the advisory lock is held until the registration commits or rolls back, so two
+    simultaneous first registrations cannot both skip the code, the second one waits, then finds the household."""
+    if db.query(Household.id).first() is not None:
+        return False
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _FIRST_REGISTRATION_LOCK_KEY})
+        return db.query(Household.id).first() is None
+    return True  # SQLite is a single writer (development only)
+
+
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED,
              dependencies=[Depends(rate_limit_register)])
 def register_household(req: HouseholdRegisterRequest, db: Session = Depends(get_db)):
     # S72 (SEC-F21): the invite code is checked first, before any other lookup and before the bcrypt hash, and
     # consumed in this very transaction. Only the first household of an empty database needs no code.
     code_id = None
-    if db.query(Household.id).first() is not None:
+    if not _is_first_household(db):
         code_id = consume_code(db, req.invite_code or "")
         if code_id is None:
             db.rollback()

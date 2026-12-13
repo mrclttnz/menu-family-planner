@@ -8,7 +8,9 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import get_current_household
+from app.core.config import settings
 from app.core.database import get_db
+from app.core.quotas import DISH_LIMIT, TAG_LIMIT, count_rows, ensure_below, ensure_count_below
 from app.models.dish import Dish, DishCourse, DishMemberPreference, DishTag, Tag
 from app.models.household import Household, Member
 from app.models.meal_plan import MealSlot, MealSlotDish, MealSlotDishNote
@@ -125,6 +127,7 @@ def sync_dish_tags(dish: Dish, tags_input: Optional[List[DishTagInput]], househo
     db.flush()
 
     seen_names = set()
+    tag_count = None
     for t_in in tags_input:
         name_clean = t_in.name.strip()
         if not name_clean:
@@ -145,6 +148,11 @@ def sync_dish_tags(dish: Dish, tags_input: Optional[List[DishTagInput]], househo
         ).first()
 
         if not tag:
+            # A tag created together with a dish counts too (#169); attaching an existing one is always fine.
+            if tag_count is None:
+                tag_count = count_rows(db, Tag, household_id)  # once per dish, then counted as the new tags are added
+            ensure_count_below(tag_count, settings.MAX_TAGS_PER_HOUSEHOLD, TAG_LIMIT)
+            tag_count += 1
             tag = Tag(
                 household_id=household_id,
                 name=name_clean,
@@ -157,6 +165,15 @@ def sync_dish_tags(dish: Dish, tags_input: Optional[List[DishTagInput]], househo
             db.flush()
 
         dish.tags.append(DishTag(dish_id=dish.id, tag_id=tag.id))
+
+
+def _sync_tags_or_rollback(dish: Dish, tags_input: List[DishTagInput], household_id: int, db: Session) -> None:
+    """A refused tag (comma, quota) must leave nothing behind: the dish and the courses already flushed go too."""
+    try:
+        sync_dish_tags(dish, tags_input, household_id, db)
+    except HTTPException:
+        db.rollback()
+        raise
 
 
 @router.get("", response_model=List[DishResponse])
@@ -206,6 +223,7 @@ def create_dish(
     db: Session = Depends(get_db)
 ):
     """Create a new dish with courses, tags, and recipe source."""
+    ensure_below(db, Dish, current_household.id, settings.MAX_DISHES_PER_HOUSEHOLD, DISH_LIMIT)
     # Verify status belongs to household
     status_obj = db.query(DishStatus).filter(
         DishStatus.id == req.status_id,
@@ -265,7 +283,7 @@ def create_dish(
 
     # Synchronize tags
     if req.tags:
-        sync_dish_tags(dish, req.tags, current_household.id, db)
+        _sync_tags_or_rollback(dish, req.tags, current_household.id, db)
 
     _commit_or_duplicate_title(db)
     db.refresh(dish)
@@ -476,7 +494,7 @@ def update_dish(
             db.add(DishCourse(dish_id=dish.id, course_type_id=cid))
 
     if req.tags is not None:
-        sync_dish_tags(dish, req.tags, current_household.id, db)
+        _sync_tags_or_rollback(dish, req.tags, current_household.id, db)
 
     _commit_or_duplicate_title(db)
     db.refresh(dish)

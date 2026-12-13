@@ -102,9 +102,14 @@ Full details: `docs/DEPLOYMENT_RUNBOOK.md` and `docs/DEPLOYMENT_DOCKER_EXTERNAL.
 | `SECRET_KEY` | JWT signing key, at least 32 characters; required by `docker-compose.yml` (no fallback); in production a key published in the repository or containing a placeholder word is refused at startup, as is one with characters other than letters, digits, `-` and `_` (so `openssl rand -hex 32` or `secrets.token_urlsafe(32)`, not `-base64`) or fewer than 10 distinct characters; an unknown `ENVIRONMENT` value is also refused |
 | `DATABASE_URL` | SQLAlchemy URL (`postgresql+psycopg://...` or SQLite) |
 | `CORS_ORIGINS` | Comma-separated allowed origins |
+| `ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES` | JWT algorithm (default `HS256`) and token lifetime in minutes (default 10080, 7 days) |
+| `AUTH_RATE_LIMIT_ENABLED` | `true` (default) enables the per-IP login/register limiter; `false` disables it (tests only) |
+| `ALLOW_LEGACY_DEDUP` | `false` (default); `true` is a one-off consent to merge duplicate dishes when migrating a pre-Alembic database (runbook section 4) |
+| `BACKUP_HEALTH_MAX_AGE_HOURS` | `db-utilities` healthcheck: hours without a successful backup before it reports unhealthy (default 36) |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | Max login/register attempts per client IP per minute |
 | `AUTH_ACCOUNT_FAILED_LOGIN_LIMIT` | Max failed logins per account (email) in the window, then 429 (default 10, ADR-0002) |
 | `AUTH_ACCOUNT_WINDOW_SECONDS` | Window of the per-account login throttle in seconds (default 900) |
+| `MAX_USERS_PER_HOUSEHOLD`, `MAX_MEMBERS_PER_HOUSEHOLD`, `MAX_DISHES_PER_HOUSEHOLD`, `MAX_TAGS_PER_HOUSEHOLD` | Per-household quotas (defaults 50, 50, 5000, 500; each >= 1) |
 | `TRUSTED_PROXY_IPS` | Proxies whose forwarded client-IP headers are trusted |
 | `TUNNEL_TOKEN` | Optional Cloudflare Tunnel token |
 

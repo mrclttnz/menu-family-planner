@@ -62,6 +62,8 @@ def _reset_auth_rate_limiter():
     from app.core.rate_limit import account_limiter, auth_limiter
     auth_limiter.reset()
     account_limiter.reset()
+    from app.services import invites
+    invites._retry_not_before = None  # SEC-F35 backoff is process-global too
     yield
     auth_limiter.reset()
     account_limiter.reset()

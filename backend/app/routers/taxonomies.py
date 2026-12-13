@@ -5,7 +5,9 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_household
+from app.core.config import settings
 from app.core.database import get_db
+from app.core.quotas import TAG_LIMIT, ensure_below
 from app.models.dish import Tag
 from app.models.household import Household
 from app.models.taxonomy import CourseType, DishStatus, DishStatusLookup, MealType, SourceType
@@ -239,6 +241,7 @@ def create_tag(
     db: Session = Depends(get_db)
 ):
     """Create a new tag for the current household."""
+    ensure_below(db, Tag, current_household.id, settings.MAX_TAGS_PER_HOUSEHOLD, TAG_LIMIT)
     name_clean = req.name.strip()
     existing = db.query(Tag).filter(
         Tag.household_id == current_household.id,

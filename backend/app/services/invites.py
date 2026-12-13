@@ -11,6 +11,7 @@ plaintext on purpose and must never be logged: log counts only.
 import logging
 import secrets
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -28,6 +29,8 @@ CODE_LENGTH = 16
 # No 0/O/1/I: codes are read aloud and typed by hand.
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _ADVISORY_LOCK_KEY = 152_001  # PostgreSQL advisory lock shared by every process running the maintenance
+RETRY_AFTER_FAILURE_SECONDS = 600  # SEC-F35: after a failed maintenance, the next attempt waits this long
+_retry_not_before: Optional[float] = None  # time.monotonic() value, per process; deliberately unlocked: a race at the window edge costs one extra attempt
 _process_lock = threading.Lock()  # SQLite (single process, dev only) and a cheap guard on PostgreSQL
 
 STATE_AVAILABLE, STATE_USED, STATE_EXPIRED = "available", "used", "expired"
@@ -94,12 +97,19 @@ def ensure_invite_codes(db: Session, now: Optional[datetime] = None) -> tuple[in
 
 
 def ensure_invite_codes_safely(db: Session) -> None:
-    """For callers that must not fail because of the maintenance (login, startup)."""
+    """For callers that must not fail because of the maintenance (login, startup). After a failure it does nothing
+    for 10 minutes (SEC-F35): a persistent error (read-only database, permissions) costs one attempt and one stack
+    trace per window, not one per login."""
+    global _retry_not_before
+    if _retry_not_before is not None and time.monotonic() < _retry_not_before:
+        return
     try:
         ensure_invite_codes(db)
+        _retry_not_before = None
     except Exception:  # noqa: BLE001 - a login must never fail because of the invite codes
         db.rollback()
-        logger.exception("invite code maintenance failed")
+        _retry_not_before = time.monotonic() + RETRY_AFTER_FAILURE_SECONDS
+        logger.exception("invite code maintenance failed, next attempt in %s s", RETRY_AFTER_FAILURE_SECONDS)
 
 
 def consume_code(db: Session, raw: str, now: Optional[datetime] = None) -> Optional[int]:
