@@ -106,16 +106,22 @@ def health_check():
 
 # Serve Frontend SPA if built
 frontend_dist = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "dist"))
-if os.path.exists(frontend_dist):
-    app.mount("/assets", StaticFiles(directory=os.path.join(frontend_dist, "assets")), name="assets")
 
-    @app.get("/{full_path:path}")
+
+def mount_frontend(target: FastAPI, dist_dir: str) -> None:
+    """Serve the built SPA: static assets, and `index.html` for every other path (client-side routes, #179)."""
+    target.mount("/assets", StaticFiles(directory=os.path.join(dist_dir, "assets")), name="assets")
+
+    @target.get("/{full_path:path}")
     def serve_frontend_spa(full_path: str):
         # Don't intercept API or docs routes
         if full_path.startswith("api") or full_path.startswith("docs") or full_path.startswith("openapi.json"):
             return Response(status_code=404)
-        index_file = os.path.join(frontend_dist, "index.html")
+        index_file = os.path.join(dist_dir, "index.html")
         if os.path.exists(index_file):
             return FileResponse(index_file)
         return Response(status_code=404)
 
+
+if os.path.exists(frontend_dist):
+    mount_frontend(app, frontend_dist)

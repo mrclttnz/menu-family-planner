@@ -11,4 +11,5 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup()
   window.localStorage.clear()
+  window.history.replaceState(null, '', '/')
 })
