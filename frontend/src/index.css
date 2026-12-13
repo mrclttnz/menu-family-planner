@@ -106,3 +106,11 @@ html {
     break-inside: avoid !important;
   }
 }
+
+/* Scrollable row without a visible scrollbar (mobile tabs, #157). */
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}

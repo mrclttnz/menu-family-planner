@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Edit2, KeyRound, ShieldCheck, Trash2, UserPlus, X } from 'lucide-react'
 import { api } from '../api'
 import { useModalDialog } from '../useModalDialog'
+import { PasswordInput } from './PasswordInput'
 import { useConfirm } from '../useConfirm'
 import type { AuthUser, ManagedUser, Member } from '../types'
 
@@ -109,7 +110,7 @@ const CreateUserDialog: React.FC<CreateDialogProps> = ({ freeMembers, onClose, o
         </div>
         <div>
           <label htmlFor="cu-password" className="block text-xs font-medium text-slate-700 mb-1">{t('users.temp_password')}</label>
-          <input id="cu-password" type="password" required minLength={8} autoComplete="new-password" value={password}
+          <PasswordInput id="cu-password" required minLength={8} autoComplete="new-password" value={password}
             onChange={(e) => setPassword(e.target.value)} placeholder={t('password.new_placeholder')} className={inputClass} />
           <p className="text-xs text-slate-500 mt-1">{t('users.temp_password_hint')}</p>
         </div>
@@ -272,7 +273,7 @@ const ResetPasswordDialog: React.FC<{ user: ManagedUser; onClose: () => void; on
         <p className="text-xs text-slate-600">{t('users.reset_hint')}</p>
         <div>
           <label htmlFor="rp-password" className="block text-xs font-medium text-slate-700 mb-1">{t('users.temp_password')}</label>
-          <input id="rp-password" type="password" required minLength={8} autoComplete="new-password" value={password}
+          <PasswordInput id="rp-password" required minLength={8} autoComplete="new-password" value={password}
             onChange={(e) => setPassword(e.target.value)} placeholder={t('password.new_placeholder')} className={inputClass} />
         </div>
         <div className="flex justify-end space-x-2 pt-2 border-t border-slate-100">

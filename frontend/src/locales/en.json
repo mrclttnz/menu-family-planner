@@ -41,8 +41,7 @@
     "select_language": "Select language",
     "lang_it": "Italiano",
     "lang_en": "English",
-    "defaults": "Default Attendance",
-    "defaults_short": "Defaults"
+    "defaults": "Default Attendance"
   },
   "auth": {
     "welcome_title": "Welcome to Menu Design",
@@ -69,6 +68,8 @@
     "error_default": "An error occurred while signing in."
   },
   "password": {
+    "show": "Show password",
+    "hide": "Hide password",
     "title": "Change password",
     "forced_title": "Choose a new password",
     "forced_subtitle": "Your password was set by someone else. Choose your own to continue.",

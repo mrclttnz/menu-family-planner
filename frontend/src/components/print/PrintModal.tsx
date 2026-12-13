@@ -80,8 +80,8 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   className="mt-0.5 text-brand-600 focus:ring-brand-500 cursor-pointer"
                 />
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-semibold text-slate-800">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                    <span className="text-xs font-semibold text-slate-800 whitespace-nowrap">
                       {t('calendar.print_layout_current', {
                         viewName:
                           viewMode === 'compact_h'
@@ -120,9 +120,9 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   className="mt-0.5 text-brand-600 focus:ring-brand-500 cursor-pointer"
                 />
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-semibold text-slate-800 flex items-center space-x-2">
-                      <span>{t('calendar.print_layout_fridge')}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                    <span className="text-xs font-semibold text-slate-800 flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="whitespace-nowrap">{t('calendar.print_layout_fridge')}</span>
                       <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">
                         {t('calendar.print_badge_recommended')}
                       </span>
