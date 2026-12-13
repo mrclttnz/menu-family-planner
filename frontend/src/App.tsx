@@ -19,6 +19,9 @@ import {
 } from './types'
 import { formatDate, getWeekRangeContaining } from './dateUtils'
 import { Navbar } from './components/Navbar'
+import { SideNav } from './components/SideNav'
+import { useSection } from './useSection'
+import { useNavPanel } from './useNavPanel'
 import { AuthModal } from './components/AuthModal'
 import { ChangePasswordModal } from './components/ChangePasswordModal'
 import { TodayView } from './components/TodayView'
@@ -35,7 +38,9 @@ export function App() {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [changePasswordOpen, setChangePasswordOpen] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState<'today' | 'calendar' | 'dishes' | 'members' | 'defaults'>('today')
+  // The section lives in the URL (#179): refresh and back/forward keep it
+  const [activeTab, setActiveTab] = useSection()
+  const nav = useNavPanel()
 
   // Domain state
   const [members, setMembers] = useState<Member[]>([])
@@ -515,6 +520,8 @@ export function App() {
     setUser(me)
   }
 
+  const userName = members.find((m) => m.id === user?.member_id)?.name ?? null
+
   if (loading) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center">
@@ -525,7 +532,17 @@ export function App() {
 
   // Unauthenticated: Show Auth Modal
   if (!household) {
-    return <AuthModal onSuccess={(h, u) => { setHousehold(h); setUser(u) }} />
+    return (
+      <AuthModal
+        onSuccess={(h, u) => {
+          setHousehold(h)
+          setUser(u)
+          // A fresh login always starts with the navigation panel closed (#179)
+          nav.collapseDesktop()
+          nav.closeMobile()
+        }}
+      />
+    )
   }
 
   // Temporary password (set by an owner): nothing else is usable until the user chooses their own.
@@ -538,12 +555,28 @@ export function App() {
       <Navbar
         household={household}
         user={user}
-        userName={members.find((m) => m.id === user?.member_id)?.name ?? null}
-        activeTab={activeTab}
-        onSelectTab={(tab) => setActiveTab(tab)}
+        userName={userName}
+        desktopOpen={nav.desktopOpen}
+        mobileOpen={nav.mobileOpen}
+        onToggleDesktop={nav.toggleDesktop}
+        onToggleMobile={nav.toggleMobile}
+        onGoHome={() => setActiveTab('today')}
+      />
+
+      <div className="flex flex-1 min-w-0 print:block print:h-full print:overflow-hidden">
+      <SideNav
+        activeSection={activeTab}
+        onSelectSection={setActiveTab}
+        desktopOpen={nav.desktopOpen}
+        mobileOpen={nav.mobileOpen}
+        onCloseMobile={nav.closeMobile}
+        user={user}
+        userName={userName}
         onLogout={handleLogout}
         onChangePassword={() => setChangePasswordOpen(true)}
       />
+
+      <div className="flex-1 min-w-0 flex flex-col print:block print:h-full">
 
       {changePasswordOpen && (
         <ChangePasswordModal
@@ -674,6 +707,8 @@ export function App() {
           />
         )}
       </main>
+      </div>
+      </div>
     </div>
   )
 }

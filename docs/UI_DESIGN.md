@@ -31,6 +31,14 @@ Result of the UI polish pass (Slice S43, "unslop" method): every size, color, wo
 1. `cd frontend && npm test` (includes `designRules.test.ts`), `npm run typecheck`, `npm run lint`.
 2. Look at it in the browser: Today's Table, Meal Plan, Recipe Catalog, Family, at 1440px and 390px; check print preview of the Meal Plan after touching `print:` classes.
 
+## 3b. Navigation (#179)
+
+- One list of entries, in `SideNav`: **Views** (Today's Table, Meal Plan), **Configuration** (Recipe Catalog, Family Members, Default Attendance), **Settings** (Theme, Language, Change Password; each of Theme and Language opens its own dialog, so a longer language list scrolls instead of growing the panel) and Log Out apart. The header (`Navbar`) only holds the panel toggle, the brand, the household and the signed-in user.
+- Desktop (>= `md`): a collapsible left column, open by default; the choice is kept in `localStorage` (`menu_design_nav_open`), except that every login (not a session restored by refresh) starts with the panel closed. Languages are listed in `SUPPORTED_LANGUAGES` (`LanguageSelector.tsx`), each by its own name. Mobile: closed overlay opened by the hamburger, a modal dialog (focus kept inside, Esc, backdrop, scroll lock) closed on every selection.
+- Keyboard: Ctrl+B (Cmd+B on Mac) toggles the desktop panel; it is ignored while a dialog is open (Esc belongs to the dialogs) and below `md`. The header toggle carries `aria-keyshortcuts` and the shortcut in its tooltip.
+- Colours: the panel is `bg-brand-800` (never the extremes 50/900) with `brand-100` entries and captions, white on hover and for the active entry, which sits on a translucent white pill (`bg-white/[0.08]`). `themeUtils.contrast.test.ts` checks AA (4.5) for every theme preset and several custom colours; a pure yellow custom colour is a known exception.
+- The panel and the header are `print:hidden`. The backdrop uses `bg-slate-800/40`, not `bg-slate-900/NN`, because the modal-overlay rule in `designRules.test.ts` reserves the latter for dialogs wrapped in an overlay `div`.
+
 ## 4. Out of scope (possible follow-ups)
 - Replacing the repeated inline class strings with shared components (Button, Badge, Card): `CalendarView.tsx` (2.5k lines) and `DishesView.tsx` still repeat them.
 - Dark theme.

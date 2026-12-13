@@ -351,7 +351,7 @@ In the weekly planner (`CalendarView.tsx`), attendance is indicated directly ins
 ### 7.2b Weekly Default Attendance (Slice S33 / Issue #11)
 
 - **Model**: "apply and overwrite", not a runtime fallback. Defaults live in `default_attendances` (absences only) and are copied into `attendances` on explicit request, so `compatibility.py`, `calendar.py` and `GET /attendance` are unchanged.
-- **Form**: a "Default Attendance" tab in the navbar shows a table, weekdays as rows (starting from the planner's week start day, kept in `localStorage`) and active default meal types as columns, with the same attendance selector as the meal attendance modal.
+- **Form**: a "Default Attendance" entry in the side navigation panel shows a table, weekdays as rows (starting from the planner's week start day, kept in `localStorage`) and active default meal types as columns, with the same attendance selector as the meal attendance modal.
 - **Apply to the week**: an icon button in the planner calls `GET /attendance/defaults/preview` for the displayed range; with `has_existing_absences = false` it calls `POST /attendance/apply-defaults` directly, otherwise a confirmation modal shows one row per meal that apply would change, `day - meal | absences now -> absences after`, and is skipped when no row would change; it is a modal dialog (`aria-modal`, focus on Cancel, Escape closes).
 - **Apply to one meal**: the same icon in the meal attendance modal loads the defaults of that weekday and meal type into the modal's local state; the existing "Salva" persists it. Hidden for non-default meal types.
 - **Slots**: apply get-or-creates one slot per (date, active default meal type); `ensure_default_slots_for_dates` (which only fills days with no slot at all) is not used for this.
@@ -359,8 +359,9 @@ In the weekly planner (`CalendarView.tsx`), attendance is indicated directly ins
 ### 7.3 Responsive Mobile Optimization & Compact Vertical Single-Column Flow (Slice S15 / Issue #13)
 
 To ensure an optimal kitchen dashboard experience on smartphones (360px–430px viewports):
-- **Global Viewport Isolation**: Prevent horizontal blowout by setting `overflow-x: hidden; max-width: 100vw;` on `html`, `body`, and `#root`. The main app wrapper (`<main>`) applies `min-w-0` to avoid flex item minimum-content expansion and sets `pb-20 md:pb-4` to clear the fixed mobile bottom navigation bar.
-- **Safe Area Insets**: The mobile bottom bar incorporates `pb-[max(0.375rem,env(safe-area-inset-bottom))]` to avoid overlapping the gesture home bar on iOS and Android devices.
+- **Global Viewport Isolation**: Prevent horizontal blowout by setting `overflow-x: hidden; max-width: 100vw;` on `html`, `body`, and `#root`. The main app wrapper (`<main>`) applies `min-w-0` to avoid flex item minimum-content expansion and sets `pb-6 sm:pb-4`.
+- **Safe Area Insets**: The header and the mobile navigation overlay add `pt-[env(safe-area-inset-top,0px)]` to clear the notch on iOS and Android devices.
+- **Navigation and routing (#179)**: the current section is kept in the URL (`/today`, `/calendar`, `/dishes`, `/members`, `/defaults`) by the `useSection` hook, a thin wrapper of the History API (`pushState`, `popstate`): no router dependency, back/forward and refresh keep the section, `/` and unknown paths are replaced by the last visited section (`menu_design_last_section` in `localStorage`, Today's Table by default). The catch-all of `main.py` (`mount_frontend`, covered by `backend/tests/test_spa_fallback.py`) serves `index.html` for any path outside `/api`, `/docs`, `/openapi.json`. The panel state is `useNavPanel`; the entries are in `SideNav` (see `docs/UI_DESIGN.md` 3b).
 - **Adaptive Compact Vertical Flow (`compact_v`)**:
   - Configured as the **system-wide default view mode** (`localStorage: 'compact_v'`).
   - **Desktop (`>= md`)**: Renders a multi-column matrix where days are rows and meal types are side-by-side columns with horizontal table scrolling if needed.
@@ -417,5 +418,5 @@ The application incorporates a zero-dependency, native browser print engine desi
   - Leverages `-webkit-print-color-adjust: exact` and `print-color-adjust: exact` in `frontend/src/index.css`.
   - Accurately renders dynamic CSS variables (`--color-brand-*`), course badges, member attendance pills, and category accents on printed paper.
 - **Selective Data Presentation (Clean Output)**:
-  - Automatically suppresses all interactive controls (`nav`, `#navbar`, toolbar navigation arrows, `+ Pasto`, `+ Altro`, `+ Nota`, `+ Piatto`, delete trashcans, and rating toggles) via CSS `print:hidden`.
+  - Automatically suppresses all interactive controls (`nav`, `aside`, `header`, toolbar navigation arrows, `+ Pasto`, `+ Altro`, `+ Nota`, `+ Piatto`, delete trashcans, and rating toggles) via CSS `print:hidden`.
   - Emits a dedicated clean print header containing the household space name, formatted date interval, and layout badge.
