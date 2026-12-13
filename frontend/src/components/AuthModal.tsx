@@ -147,10 +147,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
+            <label htmlFor="auth-password" className="block text-xs font-medium text-slate-700 mb-1">
               {t('auth.password')}
             </label>
             <PasswordInput
+              id="auth-password"
               required
               minLength={8}
               value={password}

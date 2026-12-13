@@ -41,8 +41,7 @@
     "select_language": "Seleziona lingua",
     "lang_it": "Italiano",
     "lang_en": "English",
-    "defaults": "Presenze Predefinite",
-    "defaults_short": "Presenze"
+    "defaults": "Presenze Predefinite"
   },
   "auth": {
     "welcome_title": "Benvenuto su Menu Design",

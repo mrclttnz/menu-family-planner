@@ -41,8 +41,7 @@
     "select_language": "Select language",
     "lang_it": "Italiano",
     "lang_en": "English",
-    "defaults": "Default Attendance",
-    "defaults_short": "Defaults"
+    "defaults": "Default Attendance"
   },
   "auth": {
     "welcome_title": "Welcome to Menu Design",
