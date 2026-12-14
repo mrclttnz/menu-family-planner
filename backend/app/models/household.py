@@ -90,6 +90,8 @@ class User(Base):
     is_active = Column(Boolean, nullable=False, default=True, server_default=true())
     must_change_password = Column(Boolean, nullable=False, default=False, server_default=false())
     token_version = Column(Integer, nullable=False, default=0, server_default="0")
+    # Set at registration and at every login (S79): the superadmin sees only the latest per household.
+    last_login_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
 

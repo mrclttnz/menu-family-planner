@@ -1,11 +1,11 @@
-"""Superadmin API (S78, GH#186). Only authentication so far; the statistics routes come in S79.
+"""Superadmin API (S78 authentication, S79 statistics, GH#186).
 
 Every route here depends on `get_current_admin` except the login. Nothing under `/admin` uses
 `get_current_household`: a superadmin has no household."""
 import logging
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
 from app.core import security
@@ -24,6 +24,8 @@ from app.core.rate_limit import (
 from app.core.security import verify_password
 from app.models.admin import AdminUser
 from app.schemas.admin import AdminLoginRequest, AdminResponse, AdminTokenResponse
+from app.schemas.admin_stats import HouseholdsPage, OverviewStats
+from app.services import admin_stats
 
 logger = logging.getLogger("app.admin")  # ids only: never emails, passwords or tokens
 
@@ -53,3 +55,14 @@ def admin_login(req: AdminLoginRequest, request: Request, db: Session = Depends(
 @router.get("/auth/me", response_model=AdminResponse)
 def admin_me(admin: AdminUser = Depends(get_current_admin)):
     return AdminResponse.model_validate(admin)
+
+
+@router.get("/overview", response_model=OverviewStats)
+def admin_overview(_: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
+    return admin_stats.overview(db)
+
+
+@router.get("/households", response_model=HouseholdsPage)
+def admin_households(page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=admin_stats.MAX_PAGE_SIZE),
+                     _: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
+    return admin_stats.households_page(db, page, page_size)

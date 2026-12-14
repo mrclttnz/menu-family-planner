@@ -580,3 +580,18 @@ def test_revision_0006_is_idempotent_on_the_legacy_path_and_keeps_existing_users
         command.upgrade(alembic_config(conn), "0006")
         conn.commit()
         assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0006"
+
+
+# --- Revision 0007 (S79, GH#186): users.last_login_at -----------------------------------------------------
+
+def test_revision_0007_adds_users_last_login_at_and_downgrades_keeping_users(make_engine):
+    engine = make_engine()
+    upgrade_database(engine)
+    assert "last_login_at" in {c["name"] for c in inspect(engine).get_columns("users")}
+    with engine.connect() as conn:
+        command.downgrade(alembic_config(conn), "0006")
+        conn.commit()
+    assert "last_login_at" not in {c["name"] for c in inspect(engine).get_columns("users")}
+    assert "admin_users" in inspect(engine).get_table_names()
+    upgrade_database(engine)
+    assert "last_login_at" in {c["name"] for c in inspect(engine).get_columns("users")}
