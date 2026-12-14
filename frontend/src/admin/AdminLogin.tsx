@@ -7,10 +7,12 @@ import { AdminAccount } from '../types'
 
 interface AdminLoginProps {
   onSuccess: (admin: AdminAccount) => void
+  /** Why the login is shown again (session ended, server unreachable). */
+  notice?: string | null
 }
 
 /** Login page of the superadmin: a page, not a dialog, with no link to the household sign-in or sign-up. */
-export const AdminLogin: React.FC<AdminLoginProps> = ({ onSuccess }) => {
+export const AdminLogin: React.FC<AdminLoginProps> = ({ onSuccess, notice = null }) => {
   const { t } = useTranslation()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -43,10 +45,10 @@ export const AdminLogin: React.FC<AdminLoginProps> = ({ onSuccess }) => {
           <p className="text-sm text-slate-500 mt-1">{t('admin.login_subtitle')}</p>
         </div>
 
-        {error && (
+        {(error ?? notice) && (
           <div role="alert" className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center space-x-2 text-rose-700 text-sm">
             <AlertCircle className="w-5 h-5 flex-shrink-0" />
-            <span>{error}</span>
+            <span>{error ?? notice}</span>
           </div>
         )}
 
@@ -60,6 +62,7 @@ export const AdminLogin: React.FC<AdminLoginProps> = ({ onSuccess }) => {
               type="email"
               required
               autoComplete="username"
+              autoFocus
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder={t('auth.email_placeholder')}

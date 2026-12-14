@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AlertCircle, ChevronLeft, ChevronRight, LogOut, ShieldCheck } from 'lucide-react'
+import { AlertCircle, ChevronLeft, ChevronRight, Loader2, LogOut, ShieldCheck } from 'lucide-react'
+import i18n from '../i18n'
 import { adminApi } from './adminApi'
-import { getLocale, parseDate } from '../dateUtils'
+import { formatDay } from './format'
+import { getLocale } from '../dateUtils'
 import { AdminAccount, AdminHouseholdsPage, AdminOverview } from '../types'
 
 const PAGE_SIZE = 25
@@ -10,13 +12,6 @@ const PAGE_SIZE = 25
 interface AdminDashboardProps {
   admin: AdminAccount
   onLogout: () => void
-}
-
-function formatDay(value: string | null, locale: string): string {
-  if (!value) return '-'
-  // A plain date (meal range) is a calendar day, not an instant: parse it without a time zone shift.
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? parseDate(value) : new Date(value)
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(date)
 }
 
 const Stat: React.FC<{ label: string; value: string | number; hint?: string }> = ({ label, value, hint }) => (
@@ -33,23 +28,55 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ admin, onLogout 
   const [overview, setOverview] = useState<AdminOverview | null>(null)
   const [pageData, setPageData] = useState<AdminHouseholdsPage | null>(null)
   const [page, setPage] = useState(1)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const latestRequest = useRef(0)
+  const loadedPage = useRef(1)
 
-  const load = useCallback(async (targetPage: number) => {
-    setError(null)
-    try {
-      const [o, p] = await Promise.all([adminApi.overview(), adminApi.households(targetPage, PAGE_SIZE)])
-      setOverview(o)
-      setPageData(p)
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : t('admin.load_failed'))
+  // The totals do not depend on the page: fetched once (the server caches them for 30 s too).
+  useEffect(() => {
+    let cancelled = false
+    adminApi
+      .overview()
+      .then((o) => !cancelled && setOverview(o))
+      .catch((err: unknown) => !cancelled && setError(err instanceof Error ? err.message : i18n.t('admin.load_failed')))
+    return () => {
+      cancelled = true
     }
-  }, [t])
+  }, [])
+
+  // One request per page change; an older answer that arrives late is dropped, and a failure goes back to the page
+  // that is actually on screen.
+  useEffect(() => {
+    const request = ++latestRequest.current
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLoading(true)
+    adminApi
+      .households(page, PAGE_SIZE)
+      .then((data) => {
+        if (request !== latestRequest.current) return
+        const last = Math.max(1, Math.ceil(data.total / data.page_size))
+        if (data.items.length === 0 && page > last) {
+          setPage(last) // the list shrank under the reader: back to the last page that exists
+          return
+        }
+        loadedPage.current = data.page
+        setPageData(data)
+        setError(null)
+        setLoading(false)
+      })
+      .catch((err: unknown) => {
+        if (request !== latestRequest.current) return
+        setError(err instanceof Error ? err.message : i18n.t('admin.load_failed'))
+        setPage(loadedPage.current)
+        setLoading(false)
+      })
+  }, [page])
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load(page)
-  }, [load, page])
+    titleRef.current?.focus()
+  }, [])
 
   const lastPage = pageData ? Math.max(1, Math.ceil(pageData.total / pageData.page_size)) : 1
 
@@ -59,7 +86,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ admin, onLogout 
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <ShieldCheck className="w-5 h-5 text-brand-600 flex-shrink-0" />
-            <h1 className="text-base font-semibold text-slate-900 truncate">{t('admin.title')}</h1>
+            <h1 ref={titleRef} tabIndex={-1} className="text-base font-semibold text-slate-900 truncate focus:outline-none">{t('admin.title')}</h1>
           </div>
           <div className="flex items-center gap-3 min-w-0">
             <span className="text-sm text-slate-600 truncate hidden sm:inline">{admin.email}</span>
@@ -117,7 +144,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ admin, onLogout 
         {pageData && (
           <section aria-labelledby="admin-households-title">
             <h2 id="admin-households-title" className="text-lg font-semibold text-slate-900 mb-3">{t('admin.households')}</h2>
-            <div className="bg-white border border-slate-200 rounded-2xl overflow-x-auto">
+            {loading && (
+              <p role="status" className="flex items-center gap-2 text-sm text-slate-500 mb-2">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                {t('admin.loading_page')}
+              </p>
+            )}
+            <div aria-busy={loading} className={`bg-white border border-slate-200 rounded-2xl overflow-x-auto ${loading ? 'opacity-50' : ''}`}>
               <table className="w-full text-sm text-left">
                 <caption className="sr-only">{t('admin.households_caption')}</caption>
                 <thead className="text-xs text-slate-500 border-b border-slate-200">
@@ -161,17 +194,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ admin, onLogout 
               <nav aria-label={t('admin.pagination')} className="flex items-center justify-between mt-3 text-sm text-slate-600">
                 <button
                   type="button"
-                  disabled={page <= 1}
+                  disabled={loading || page <= 1}
                   onClick={() => setPage((p) => p - 1)}
                   aria-label={t('admin.prev_page')}
                   className="p-2 rounded-xl border border-slate-300 disabled:opacity-50 cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
-                <span>{t('admin.page_of', { page, total: lastPage })}</span>
+                <span>{t('admin.page_of', { page: pageData?.page ?? page, total: lastPage })}</span>
                 <button
                   type="button"
-                  disabled={page >= lastPage}
+                  disabled={loading || page >= lastPage}
                   onClick={() => setPage((p) => p + 1)}
                   aria-label={t('admin.next_page')}
                   className="p-2 rounded-xl border border-slate-300 disabled:opacity-50 cursor-pointer"

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ADMIN_TOKEN_KEY, adminApi, getAdminToken, setAdminToken, setAdminUnauthorizedHandler } from './adminApi'
-import { setToken } from '../api'
+import { api, setToken } from '../api'
+import i18n from '../i18n'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -49,5 +50,31 @@ describe('adminApi', () => {
     await expect(adminApi.login({ email: 'a@example.com', password: 'x' })).rejects.toThrow()
     expect(handler).not.toHaveBeenCalled()
     expect(window.localStorage.getItem(ADMIN_TOKEN_KEY)).toBeNull()
+  })
+
+  it('shows the wrong-password error in the language of the interface (it is mapped, not the raw English)', async () => {
+    stubFetch(401, { detail: 'Incorrect email or password.' })
+    await i18n.changeLanguage('it')
+    await expect(adminApi.login({ email: 'a@example.com', password: 'x' })).rejects.toThrow('Email o password non corretti.')
+    await i18n.changeLanguage('en')
+    stubFetch(401, { detail: 'Incorrect email or password.' })
+    await expect(adminApi.login({ email: 'a@example.com', password: 'x' })).rejects.toThrow('Incorrect email or password.')
+  })
+
+  it('maps the refused-token answer to the session notice', async () => {
+    setAdminToken('old')
+    stubFetch(401, { detail: 'Could not validate admin credentials' })
+    await i18n.changeLanguage('it')
+    await expect(adminApi.me()).rejects.toThrow('La sessione è terminata. Accedi di nuovo.')
+    await i18n.changeLanguage('en')
+  })
+
+  it('never sends the admin token to a household route', async () => {
+    setAdminToken('admin-token')
+    const fetchMock = stubFetch(200, [])
+    await api.getMembers()
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/v1/members')
+    expect(new Headers(init.headers).get('Authorization')).toBeNull()
   })
 })

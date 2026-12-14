@@ -549,7 +549,6 @@
     "login_title": "Superadmin",
     "login_subtitle": "Sign in to the administration area",
     "logout": "Log out",
-    "checking": "Checking your session...",
     "load_failed": "Could not load the statistics.",
     "overview": "Overview",
     "households": "Households",
@@ -558,7 +557,7 @@
     "stat_inactive": "Inactive households",
     "stat_inactive_hint": "Last access over {{days}} days ago. {{unknown}} without data yet",
     "stat_users": "Accounts",
-    "stat_users_hint": "{{owners}} owners, {{members}} members, {{inactive}} deactivated",
+    "stat_users_hint": "Owners {{owners}}, members {{members}}, deactivated {{inactive}}",
     "stat_members": "Family members",
     "stat_dishes": "Dishes",
     "stat_tags": "Tags",
@@ -576,12 +575,19 @@
     "col_range": "Meal dates",
     "col_recent": "Last 4 weeks",
     "col_login": "Last access",
-    "users_detail": "({{owners}} owners, {{members}} members, {{inactive}} off)",
+    "users_detail": "(owners {{owners}}, members {{members}}, deactivated {{inactive}})",
     "no_households": "No households yet.",
     "pagination": "Pagination",
     "prev_page": "Previous page",
     "next_page": "Next page",
     "page_of": "Page {{page}} of {{total}}",
-    "no_data": "No data"
+    "no_data": "No data",
+    "session_expired": "Your session has ended. Sign in again.",
+    "loading": "Loading...",
+    "loading_page": "Loading the households...",
+    "reload_title": "The administration area could not be loaded",
+    "reload_hint": "Check your connection and reload the page.",
+    "reload": "Reload",
+    "document_title": "Superadmin"
   }
 }
