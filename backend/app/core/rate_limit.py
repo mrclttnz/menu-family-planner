@@ -178,6 +178,11 @@ def rate_limit_register(request: Request) -> None:
     _enforce("register", request)
 
 
+def rate_limit_admin_login(request: Request) -> None:
+    """Superadmin login (S78): its own per-IP bucket, same limit as the household login."""
+    _enforce("admin-login", request)
+
+
 # Creating a user or setting a temporary password costs one bcrypt at production cost (SEC-F27): bounded per client IP,
 # with room for an owner who sets up a family in one go.
 USER_ADMIN_LIMIT_PER_MINUTE = 30

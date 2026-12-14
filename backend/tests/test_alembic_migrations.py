@@ -535,3 +535,22 @@ def test_deleting_the_household_of_a_used_code_keeps_the_code_row(make_engine):
     _exec(engine, "DELETE FROM households WHERE id = 1")
     with engine.connect() as conn:
         assert conn.execute(text("SELECT used_by_household_id FROM invite_codes WHERE id = 1")).scalar_one() is None
+
+
+# --- Revision 0006 (S78, GH#186): admin_users -------------------------------------------------------------
+
+def test_revision_0006_creates_admin_users_and_downgrades_without_touching_other_tables(make_engine):
+    engine = make_engine()
+    upgrade_database(engine)
+    cols = {c["name"] for c in inspect(engine).get_columns("admin_users")}
+    assert cols == {"id", "email", "password_hash", "is_active", "token_version", "last_login_at",
+                    "created_at", "updated_at"}
+    assert any(ix["unique"] and ix["column_names"] == ["email"] for ix in inspect(engine).get_indexes("admin_users"))
+
+    with engine.connect() as conn:
+        command.downgrade(alembic_config(conn), "0005")
+        conn.commit()
+    names = set(inspect(engine).get_table_names())
+    assert "admin_users" not in names and {"users", "households", "invite_codes"} <= names
+    upgrade_database(engine)
+    assert "admin_users" in inspect(engine).get_table_names()

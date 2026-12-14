@@ -1,3 +1,4 @@
+from app.models.admin import AdminUser
 from app.models.dish import Dish, DishCourse, DishMemberPreference, DishTag, Tag
 from app.models.household import Household, Member, User
 from app.models.invite import InviteCode
@@ -16,6 +17,7 @@ __all__ = [
     "Household",
     "Member",
     "User",
+    "AdminUser",
     "InviteCode",
     "DishStatusLookup",
     "DishStatus",

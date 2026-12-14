@@ -12,7 +12,7 @@ from app.core.config import is_production, settings
 from app.core.database import SessionLocal, engine
 from app.core.db_bootstrap import assert_schema_current
 from app.core.process_hardening import make_process_non_dumpable
-from app.routers import attendance, auth, calendar, dishes, members, taxonomies, users
+from app.routers import admin, attendance, auth, calendar, dishes, members, taxonomies, users
 from app.services.dishes_import_export import MAX_FILE_SIZE, file_too_large_result
 from app.services.invites import ensure_invite_codes_safely
 from app.services.seed_defaults import seed_system_lookups
@@ -91,6 +91,7 @@ async def add_security_headers(request: Request, call_next):
 
 # Include Routers
 app.include_router(auth.router, prefix="/api/v1")
+app.include_router(admin.router, prefix="/api/v1")
 app.include_router(members.router, prefix="/api/v1")
 app.include_router(users.router, prefix="/api/v1")
 app.include_router(taxonomies.router, prefix="/api/v1")
