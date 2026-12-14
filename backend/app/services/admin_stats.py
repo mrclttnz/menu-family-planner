@@ -86,13 +86,14 @@ def overview(db: Session) -> OverviewStats:
     users = _user_counts(db)
     cutoff = now - timedelta(days=INACTIVE_AFTER_DAYS)
     household_ids = [hid for (hid,) in db.query(Household.id).all()]
-    inactive = sum(1 for hid in household_ids
-                   if (users.get(hid, {}).get("last_login_at") or datetime.min.replace(tzinfo=timezone.utc)) < cutoff)
+    last_access = [users.get(hid, {}).get("last_login_at") for hid in household_ids]
+    inactive = sum(1 for value in last_access if value is not None and value < cutoff)
+    no_data = sum(1 for value in last_access if value is None)
     meals = _meal_stats(db, date.today() - timedelta(days=RECENT_DAYS - 1))
     firsts = [m["first"] for m in meals.values() if m["first"]]
     lasts = [m["last"] for m in meals.values() if m["last"]]
     return OverviewStats(
-        households=len(household_ids), households_inactive=inactive, inactive_after_days=INACTIVE_AFTER_DAYS,
+        households=len(household_ids), households_inactive=inactive, households_no_access_data=no_data, inactive_after_days=INACTIVE_AFTER_DAYS,
         users_total=sum(u["total"] for u in users.values()), owners=sum(u["owners"] for u in users.values()),
         member_users=sum(u["member_users"] for u in users.values()),
         users_active=sum(u["active"] for u in users.values()),

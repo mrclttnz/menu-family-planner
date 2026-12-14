@@ -114,19 +114,44 @@ def test_overview_totals(client, world, admin_headers, db_session):
     assert body["households_inactive"] == 0 and body["inactive_after_days"] == 30
 
 
-def test_a_household_that_never_logged_in_or_not_for_30_days_is_inactive(client, world, admin_headers, db_session):
+def test_inactive_counts_only_households_with_an_old_access_and_no_data_is_reported_apart(
+        client, world, admin_headers, db_session):
     from datetime import datetime, timezone
     users = db_session.query(User).order_by(User.id).all()
     for u in users:
         u.last_login_at = None
     db_session.commit()
-    assert client.get(f"{API}/admin/overview", headers=admin_headers).json()["households_inactive"] == 2
+    body = client.get(f"{API}/admin/overview", headers=admin_headers).json()
+    assert (body["households_inactive"], body["households_no_access_data"]) == (0, 2)
     users[0].last_login_at = datetime.now(timezone.utc) - timedelta(days=31)
     db_session.commit()
-    assert client.get(f"{API}/admin/overview", headers=admin_headers).json()["households_inactive"] == 2
+    body = client.get(f"{API}/admin/overview", headers=admin_headers).json()
+    assert (body["households_inactive"], body["households_no_access_data"]) == (1, 1)
     users[0].last_login_at = datetime.now(timezone.utc) - timedelta(days=5)
     db_session.commit()
-    assert client.get(f"{API}/admin/overview", headers=admin_headers).json()["households_inactive"] == 1
+    body = client.get(f"{API}/admin/overview", headers=admin_headers).json()
+    assert (body["households_inactive"], body["households_no_access_data"]) == (0, 1)
+
+
+def test_an_authenticated_request_refreshes_the_last_access_at_most_once_an_hour(
+        client, world, admin_headers, db_session):
+    from datetime import datetime, timezone
+    user = db_session.query(User).filter(User.email == "rossi@example.com").one()
+    old = datetime.now(timezone.utc) - timedelta(days=3)
+    user.last_login_at = None
+    db_session.commit()
+    assert client.get(f"{API}/members", headers=world["h1"]).status_code == 200  # no login, only the token
+    db_session.refresh(user)
+    first = user.last_login_at
+    assert first is not None
+    assert client.get(f"{API}/members", headers=world["h1"]).status_code == 200
+    db_session.refresh(user)
+    assert user.last_login_at == first  # within the hour: no second write
+    user.last_login_at = old
+    db_session.commit()
+    assert client.get(f"{API}/members", headers=world["h1"]).status_code == 200
+    db_session.refresh(user)
+    assert user.last_login_at is not None and user.last_login_at.replace(tzinfo=timezone.utc) > old + timedelta(days=2)
 
 
 def test_login_updates_last_login(client, world, admin_headers, db_session):
@@ -154,6 +179,6 @@ def test_response_fields_are_exactly_the_documented_ones(client, world, admin_he
                          "users_inactive", "members", "dishes", "tags", "planned_meals", "first_meal_date",
                          "last_meal_date", "planned_meals_last_4_weeks", "last_login_at"}
     assert set(client.get(f"{API}/admin/overview", headers=admin_headers).json()) == {
-        "households", "households_inactive", "inactive_after_days", "users_total", "owners", "member_users",
+        "households", "households_inactive", "households_no_access_data", "inactive_after_days", "users_total", "owners", "member_users",
         "users_active", "users_inactive", "members", "dishes", "tags", "planned_meals", "first_meal_date",
         "last_meal_date", "planned_meals_last_4_weeks", "generated_at"}

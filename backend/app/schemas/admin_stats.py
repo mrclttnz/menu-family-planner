@@ -41,7 +41,8 @@ class HouseholdsPage(_Strict):
 
 class OverviewStats(_Strict):
     households: int
-    households_inactive: int = Field(description="No login in the last 30 days (never logged in counts too)")
+    households_inactive: int = Field(description="Last access recorded and older than 30 days")
+    households_no_access_data: int = Field(description="No access recorded yet (accounts older than the tracking)")
     inactive_after_days: int
     users_total: int
     owners: int

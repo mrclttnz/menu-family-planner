@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session, joinedload
@@ -7,6 +9,10 @@ from app.core.security import decode_access_token
 from app.models.household import ROLE_OWNER, Household, User
 
 security_bearer = HTTPBearer(auto_error=False)
+
+# "Last access" shown to the superadmin (S79): a token lasts days, so the login alone would miss an active user.
+# Refreshed on an authenticated request at most once per hour and user.
+LAST_ACCESS_REFRESH = timedelta(hours=1)
 
 
 def _int_claim(payload: dict, name: str):
@@ -54,6 +60,13 @@ def get_current_user_allow_pending(
             .filter(User.id == user_id, User.household_id == household_id).first())
     if user is None or user.household is None or not user.is_active or user.token_version != version:
         raise credentials_exception
+    now = datetime.now(timezone.utc)
+    last = user.last_login_at
+    if last is not None and last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)  # SQLite returns naive datetimes
+    if last is None or now - last >= LAST_ACCESS_REFRESH:
+        user.last_login_at = now
+        db.commit()
     return user
 
 
