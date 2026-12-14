@@ -204,8 +204,11 @@ export function App() {
   }, [household, activeTab])
 
   // The server ended the session (token revoked, user deactivated): back to the login screen.
+  const { resetToRoot } = route
   useEffect(() => {
     setUnauthorizedHandler(() => {
+      // Like an explicit log out: whoever signs in next starts from `/`, not from this session's day, week or dish
+      resetToRoot()
       setHousehold(null)
       setUser(null)
       setChangePasswordOpen(false)
@@ -213,7 +216,7 @@ export function App() {
       setSignOuts((n) => n + 1)
     })
     return () => setUnauthorizedHandler(null)
-  }, [])
+  }, [resetToRoot])
 
   const handleLogout = () => {
     clearToken()
@@ -693,6 +696,9 @@ export function App() {
             dishesReady={dataReady}
             onOpenDish={route.openDish}
             onCloseDish={route.closeDish}
+            onDishMissing={route.rejectDish}
+            dishNotFound={route.dishNotFound}
+            onDismissDishNotice={route.dismissDishNotice}
           />
         )}
 

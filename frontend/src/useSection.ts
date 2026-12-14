@@ -61,12 +61,20 @@ export function savedSection(userId: number): Section {
 interface Location {
   pathname: string
   search: string
+  /** The dish of the URL was not in the catalogue: the entry was replaced by `/dishes` carrying this flag. */
+  dishNotFound: boolean
 }
 
-const currentLocation = (): Location => ({ pathname: window.location.pathname, search: window.location.search })
+const currentLocation = (): Location => ({
+  pathname: window.location.pathname,
+  search: window.location.search,
+  dishNotFound: window.history.state?.menuDesignDishNotFound === true,
+})
 
 /** Marks the history entry pushed by opening a dish, so closing it can go back instead of piling up entries. */
 const DISH_ENTRY = { menuDesignDish: true }
+/** Marks the entry that replaced the URL of a dish that is not in the catalogue, so the notice survives the replacement. */
+const DISH_NOT_FOUND_ENTRY = { menuDesignDishNotFound: true }
 
 export interface Route {
   /** Day shown in Today's Table, or null for "today" (`?date=`). */
@@ -81,6 +89,11 @@ export interface Route {
   /** Opening a dish adds a history entry (Back closes it); closing goes back to it, or replaces it after a direct link. */
   openDish: (id: number) => void
   closeDish: () => void
+  /** The dish of the URL is not in the catalogue: show the plain catalogue (replaces the entry) and raise the notice. */
+  rejectDish: () => void
+  /** The catalogue notice for a dish that is not available, and its dismissal. */
+  dishNotFound: boolean
+  dismissDishNotice: () => void
   /** Back to `/`, so the next sign-in starts from its own last section (used by the explicit log out). */
   resetToRoot: () => void
 }
@@ -109,10 +122,9 @@ export function useSection(userId: number | null): [Section, (section: Section) 
 
   const go = useCallback((url: string, mode: 'push' | 'replace', state: unknown = null) => {
     const current = window.location.pathname + window.location.search
-    if (url !== current) {
-      if (mode === 'push') window.history.pushState(state, '', url)
-      else window.history.replaceState(state, '', url)
-    }
+    // A replace always runs: it may only change the entry's state (clearing the notice), not the URL
+    if (mode === 'replace') window.history.replaceState(state, '', url)
+    else if (url !== current) window.history.pushState(state, '', url)
     setLocation(currentLocation())
   }, [])
 
@@ -160,6 +172,17 @@ export function useSection(userId: number | null): [Section, (section: Section) 
     [go],
   )
 
+  const rejectDish = useCallback(
+    () => go(`/dishes${window.location.search}`, 'replace', DISH_NOT_FOUND_ENTRY),
+    [go],
+  )
+  const dismissDishNotice = useCallback(() => go(`/dishes${window.location.search}`, 'replace'), [go])
+  const closeDish = useCallback(() => {
+    if (window.history.state?.menuDesignDish) window.history.back()
+    else go(`/dishes${window.location.search}`, 'replace')
+  }, [go])
+  const resetToRoot = useCallback(() => go('/', 'replace'), [go])
+
   const navigate = useCallback(
     (next: Section) => go(pathForSection(next) + window.location.search, 'push'),
     [go],
@@ -173,13 +196,13 @@ export function useSection(userId: number | null): [Section, (section: Section) 
       setDate: (value) => withParam('date', value),
       setFrom: (value) => withParam('from', value),
       openDish: (id) => go(`/dishes/${id}${window.location.search}`, 'push', DISH_ENTRY),
-      closeDish: () => {
-        if (window.history.state?.menuDesignDish) window.history.back()
-        else go(`/dishes${window.location.search}`, 'replace')
-      },
-      resetToRoot: () => go('/', 'replace'),
+      closeDish,
+      rejectDish,
+      dishNotFound: location.dishNotFound && fromPath === 'dishes',
+      dismissDishNotice,
+      resetToRoot,
     }),
-    [date, from, dishId, go, withParam],
+    [date, from, dishId, go, withParam, closeDish, rejectDish, dismissDishNotice, resetToRoot, location.dishNotFound, fromPath],
   )
 
   return [section, navigate, route]

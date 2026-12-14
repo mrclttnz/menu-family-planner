@@ -79,6 +79,11 @@ interface DishesViewProps {
   dishesReady?: boolean
   onOpenDish?: (dishId: number) => void
   onCloseDish?: () => void
+  /** The id of the URL is not in the catalogue (called once the catalogue is loaded). */
+  onDishMissing?: () => void
+  /** Neutral notice shown after `onDishMissing`, and its dismissal. */
+  dishNotFound?: boolean
+  onDismissDishNotice?: () => void
 }
 
 export const DishesView: React.FC<DishesViewProps> = ({
@@ -96,6 +101,9 @@ export const DishesView: React.FC<DishesViewProps> = ({
   dishesReady = true,
   onOpenDish,
   onCloseDish,
+  onDishMissing,
+  dishNotFound = false,
+  onDismissDishNotice,
 }) => {
   const { t } = useTranslation()
   const [search, setSearch] = useState('')
@@ -108,7 +116,6 @@ export const DishesView: React.FC<DishesViewProps> = ({
   // The edited dish comes from the URL; a new dish has no URL (isModalOpen alone)
   const urlDish = openDishId !== null ? dishes.find((d) => d.id === openDishId) : undefined
   const editingDish = urlDish ?? null
-  const [dishNotFound, setDishNotFound] = useState(false)
 
   // History Notes Drawer/Modal
   const [historyDish, setHistoryDish] = useState<Dish | null>(null)
@@ -233,7 +240,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
   }
 
   const handleOpenEdit = (dish: Dish) => {
-    setDishNotFound(false)
+    if (dishNotFound) onDismissDishNotice?.()
     onOpenDish?.(dish.id)
   }
 
@@ -246,13 +253,8 @@ export const DishesView: React.FC<DishesViewProps> = ({
   // dishes, so the two cases are the same one) shows the plain catalogue with a neutral notice.
   const missingDishId = dishesReady && openDishId !== null && urlDish === undefined
   useEffect(() => {
-    if (!missingDishId) return
-    // the notice must outlive the URL, which is replaced just below
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setDishNotFound(true)
-    onCloseDish?.()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [missingDishId])
+    if (missingDishId) onDishMissing?.()
+  }, [missingDishId, onDishMissing])
 
   const handleOpenHistory = async (dish: Dish) => {
     setHistoryDish(dish)
@@ -303,7 +305,7 @@ export const DishesView: React.FC<DishesViewProps> = ({
           <span>{t('dishes.not_found')}</span>
           <button
             type="button"
-            onClick={() => setDishNotFound(false)}
+            onClick={() => onDismissDishNotice?.()}
             className="px-3 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-medium flex-shrink-0"
           >
             {t('common.close')}

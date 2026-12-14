@@ -244,6 +244,22 @@ describe('App deep links (#182, #183)', () => {
     expect(url()).toBe('/today?date=2031-03-05')
   })
 
+  it('a session ended by the server also goes back to /', async () => {
+    await open('/today?date=2031-03-05')
+    const registered = vi.mocked(setUnauthorizedHandler).mock.calls.map((c) => c[0]).filter(Boolean)
+    act(() => registered[registered.length - 1]!())
+    await screen.findByRole('dialog', { name: 'Welcome to Menu Design' })
+    expect(url()).toBe('/')
+  })
+
+  it('the not-found notice can be dismissed', async () => {
+    vi.mocked(api.getDishes).mockResolvedValue([dish(42, 'Lasagne')])
+    await open('/dishes/999')
+    fireEvent.click(within(await screen.findByRole('status')).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(url()).toBe('/dishes')
+  })
+
   it('log out goes back to / so the next user starts from their own last section', async () => {
     await open('/members')
     expect(localStorage.getItem('menu_design_last_section:7')).toBe('members')
