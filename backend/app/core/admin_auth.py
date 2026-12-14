@@ -1,7 +1,7 @@
 """Superadmin authentication (S78, GH#186).
 
 An admin token is a different kind of token from a household one: `typ="admin"`, `sub` is the admin id (not a
-household id), and it carries `ver` but no `uid`. Household routes require `uid` and look the user up in `users`,
+household id), and it carries `ver` and `aud="admin"` but no `uid`. Household routes require `uid` and look the user up in `users`,
 so an admin token gets 401 there; the admin dependency below requires `typ="admin"`, which no household token
 carries, so the reverse also holds. Admin tokens are short-lived (30 minutes)."""
 from datetime import timedelta
@@ -17,7 +17,6 @@ from app.models.admin import AdminUser
 
 ADMIN_TOKEN_TYPE = "admin"
 ADMIN_TOKEN_MINUTES = 30
-ADMIN_ACCOUNT_THROTTLE_PREFIX = "admin-login:"  # own bucket: never shares failures with the household login
 MIN_ADMIN_PASSWORD_LENGTH = 12
 
 _bearer = HTTPBearer(auto_error=False)
@@ -30,7 +29,7 @@ def normalize_admin_email(email: str) -> str:
 def issue_admin_token(admin: AdminUser) -> str:
     return create_access_token(
         subject=admin.id, expires_delta=timedelta(minutes=ADMIN_TOKEN_MINUTES),
-        extra_claims={"typ": ADMIN_TOKEN_TYPE, "ver": admin.token_version},
+        extra_claims={"typ": ADMIN_TOKEN_TYPE, "aud": ADMIN_TOKEN_TYPE, "ver": admin.token_version},
     )
 
 
@@ -51,7 +50,7 @@ def get_current_admin(credentials: HTTPAuthorizationCredentials = Depends(_beare
                             headers={"WWW-Authenticate": "Bearer"})
     if not credentials or not credentials.credentials:
         raise refused
-    payload = decode_access_token(credentials.credentials)
+    payload = decode_access_token(credentials.credentials, audience=ADMIN_TOKEN_TYPE)
     if payload is None or payload.get("typ") != ADMIN_TOKEN_TYPE:
         raise refused
     admin_id, version = _int(payload.get("sub")), _int(payload.get("ver"))

@@ -554,3 +554,29 @@ def test_revision_0006_creates_admin_users_and_downgrades_without_touching_other
     assert "admin_users" not in names and {"users", "households", "invite_codes"} <= names
     upgrade_database(engine)
     assert "admin_users" in inspect(engine).get_table_names()
+
+
+def test_revision_0006_is_idempotent_on_the_legacy_path_and_keeps_existing_users(make_engine):
+    engine = make_engine()
+    with engine.connect() as conn:
+        command.upgrade(alembic_config(conn), "0005")
+        conn.commit()
+    _exec(engine, "INSERT INTO households (id, name, created_at, updated_at) VALUES (1, 'Rossi', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+    _exec(engine, "INSERT INTO members (id, household_id, name, is_child, is_temporary, created_at, updated_at) "
+                  "VALUES (1, 1, 'Anna', false, false, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+    _exec(engine, "INSERT INTO users (id, household_id, member_id, email, password_hash, role, is_active, must_change_password, "
+                  "token_version, created_at, updated_at) VALUES (1, 1, 1, 'a@example.com', 'x', 'owner', true, false, 0, "
+                  "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+    upgrade_database(engine)
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM users")).scalar_one() == 1
+        assert conn.execute(text("SELECT COUNT(*) FROM admin_users")).scalar_one() == 0
+    upgrade_database(engine)  # a second run is a no-op
+    # the table already exists (legacy `create_all` path): the revision is skipped, not failed
+    with engine.connect() as conn:
+        conn.execute(text("DELETE FROM alembic_version"))
+        conn.execute(text("INSERT INTO alembic_version (version_num) VALUES ('0005')"))
+        conn.commit()
+        command.upgrade(alembic_config(conn), "0006")
+        conn.commit()
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0006"

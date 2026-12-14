@@ -39,8 +39,8 @@ def test_login_returns_a_short_lived_admin_token_and_records_the_login(client, a
     body = res.json()
     assert set(body) == {"access_token", "token_type", "admin"}
     assert set(body["admin"]) == {"id", "email", "last_login_at"}
-    claims = jwt.decode(body["access_token"], settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-    assert claims["typ"] == "admin" and claims["sub"] == str(admin.id) and "uid" not in claims
+    claims = jwt.decode(body["access_token"], settings.SECRET_KEY, algorithms=[settings.ALGORITHM], audience="admin")
+    assert claims["typ"] == "admin" and claims["aud"] == "admin" and claims["sub"] == str(admin.id) and "uid" not in claims
     assert claims["exp"] - claims["iat"] == ADMIN_TOKEN_MINUTES * 60
     db_session.refresh(admin)
     assert admin.last_login_at is not None
@@ -247,3 +247,67 @@ def test_admin_logins_are_logged_by_id_and_failures_without_the_email(client, ad
     assert f"admin login ok: id={admin.id}" in text
     assert "known_account=True" in text and "known_account=False" in text
     assert "root@example.com" not in text and "ghost@example.com" not in text and WRONG_PW not in text
+
+
+# --- SEC-F42: audience, SEC-F37: dedicated limiter, CLI race --------------------------------------------------
+
+def test_the_audience_separates_the_two_token_kinds_even_without_the_claim_checks():
+    from app.core.security import create_access_token, decode_access_token
+    household = create_access_token(subject=1, extra_claims={"uid": 1, "ver": 0})
+    admin_token = create_access_token(subject=1, extra_claims={"typ": "admin", "aud": "admin", "ver": 0})
+    assert decode_access_token(household) is not None and decode_access_token(admin_token) is None
+    assert decode_access_token(admin_token, audience="admin") is not None
+    assert decode_access_token(household, audience="admin") is None
+    other = create_access_token(subject=1, extra_claims={"aud": "someone-else"})
+    assert decode_access_token(other, audience="admin") is None
+
+
+def test_an_admin_typ_token_without_the_audience_is_refused(client, admin):
+    token = jwt.encode({"sub": str(admin.id), "typ": "admin", "ver": 0,
+                        "exp": datetime.now(timezone.utc) + timedelta(minutes=5)},
+                       settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+    assert client.get(f"{API}/admin/auth/me", headers=_bearer(token)).status_code == 401
+
+
+def test_admin_login_failures_of_one_ip_do_not_lock_out_another_ip():
+    from fastapi import HTTPException
+
+    from app.core.rate_limit import reserve_admin_login_attempt
+    limit = settings.AUTH_ACCOUNT_FAILED_LOGIN_LIMIT
+    for _ in range(limit):
+        reserve_admin_login_attempt("root@example.com", "203.0.113.7")
+    with pytest.raises(HTTPException) as blocked:
+        reserve_admin_login_attempt("root@example.com", "203.0.113.7")
+    assert blocked.value.status_code == 429
+    reserve_admin_login_attempt("root@example.com", "198.51.100.9")  # the real admin, elsewhere: not locked
+
+
+def test_admin_login_attempts_spread_over_many_ips_hit_the_global_cap():
+    from fastapi import HTTPException
+
+    from app.core.rate_limit import ADMIN_GLOBAL_FACTOR, reserve_admin_login_attempt
+    cap = settings.AUTH_ACCOUNT_FAILED_LOGIN_LIMIT * ADMIN_GLOBAL_FACTOR
+    for i in range(cap):
+        reserve_admin_login_attempt("root@example.com", f"10.{i // 250}.{i % 250}.1")
+    with pytest.raises(HTTPException) as blocked:
+        reserve_admin_login_attempt("root@example.com", "10.99.99.99")
+    assert blocked.value.status_code == 429
+
+
+def test_household_traffic_cannot_evict_the_admin_counters():
+    from app.core.rate_limit import account_limiter, admin_account_limiter
+    assert admin_account_limiter is not account_limiter
+    assert admin_account_limiter.max_keys < account_limiter.max_keys
+
+
+def test_cli_create_reports_a_lost_race_on_the_unique_email(db_session, monkeypatch, capsys):
+    from sqlalchemy.exc import IntegrityError
+    monkeypatch.setattr(cli, "SessionLocal", lambda: db_session)
+    _stdin(monkeypatch, GOOD_PW + "\n")
+
+    def lost_race():
+        raise IntegrityError("INSERT INTO admin_users", {}, Exception("UNIQUE constraint failed"))
+
+    monkeypatch.setattr(db_session, "commit", lost_race)
+    assert cli.main(["create", "--email", "race@example.com", "--password-stdin"]) == 1
+    assert "already exists" in capsys.readouterr().err

@@ -5,18 +5,22 @@ Every route here depends on `get_current_admin` except the login. Nothing under 
 import logging
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.core import security
 from app.core.admin_auth import (
-    ADMIN_ACCOUNT_THROTTLE_PREFIX,
     get_current_admin,
     issue_admin_token,
     normalize_admin_email,
 )
 from app.core.database import get_db
-from app.core.rate_limit import clear_failed_logins, rate_limit_admin_login, reserve_account_login_attempt
+from app.core.rate_limit import (
+    clear_admin_failed_logins,
+    client_ip,
+    rate_limit_admin_login,
+    reserve_admin_login_attempt,
+)
 from app.core.security import verify_password
 from app.models.admin import AdminUser
 from app.schemas.admin import AdminLoginRequest, AdminResponse, AdminTokenResponse
@@ -27,10 +31,10 @@ router = APIRouter(prefix="/admin", tags=["Superadmin"])
 
 
 @router.post("/auth/login", response_model=AdminTokenResponse, dependencies=[Depends(rate_limit_admin_login)])
-def admin_login(req: AdminLoginRequest, db: Session = Depends(get_db)):
+def admin_login(req: AdminLoginRequest, request: Request, db: Session = Depends(get_db)):
     email = normalize_admin_email(req.email)
-    throttle_key = ADMIN_ACCOUNT_THROTTLE_PREFIX + email
-    reserve_account_login_attempt(throttle_key)  # counted before any lookup, identical for unknown emails
+    ip = client_ip(request)
+    reserve_admin_login_attempt(email, ip)  # counted before any lookup, identical for unknown emails
     admin = db.query(AdminUser).filter(AdminUser.email == email).first()
     # One bcrypt verification even for an unknown email (timing equalization), as in the household login.
     password_ok = verify_password(req.password, admin.password_hash if admin else security._DUMMY_HASH)
@@ -38,7 +42,7 @@ def admin_login(req: AdminLoginRequest, db: Session = Depends(get_db)):
         logger.warning("admin login failed: known_account=%s", admin is not None)  # an unknown email is not logged
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect email or password.",
                             headers={"WWW-Authenticate": "Bearer"})
-    clear_failed_logins(throttle_key)
+    clear_admin_failed_logins(email, ip)
     admin.last_login_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(admin)

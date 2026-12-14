@@ -59,14 +59,16 @@ TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engin
 @pytest.fixture(autouse=True)
 def _reset_auth_rate_limiter():
     """Limiter state is process-global: start every test with an empty window."""
-    from app.core.rate_limit import account_limiter, auth_limiter
+    from app.core.rate_limit import account_limiter, admin_account_limiter, auth_limiter
     auth_limiter.reset()
     account_limiter.reset()
+    admin_account_limiter.reset()
     from app.services import invites
     invites._retry_not_before = None  # SEC-F35 backoff is process-global too
     yield
     auth_limiter.reset()
     account_limiter.reset()
+    admin_account_limiter.reset()
 
 
 @pytest.fixture(autouse=True)
