@@ -10,6 +10,8 @@ export interface PydanticErrorItem {
 
 const BACKEND_MESSAGE_TO_KEY: Record<string, string> = {
   'Invalid household credentials.': 'errors.invalid_credentials',
+  'Incorrect email or password.': 'errors.invalid_credentials', // household and superadmin login (S80)
+  'Could not validate admin credentials': 'admin.session_expired',
   'Household name already registered.': 'errors.household_name_exists',
   'A dish with this name already exists in the catalog.': 'errors.dish_duplicate_name',
   'Dish title cannot be empty.': 'errors.title_required',

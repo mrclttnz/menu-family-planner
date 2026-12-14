@@ -260,3 +260,62 @@ export interface DishImportResult {
   created_sources: string[];
 }
 
+
+/** Superadmin API (S80, GH#186): aggregates only, the household name is the one text of a family shown. */
+export interface AdminAccount {
+  id: number
+  email: string
+  last_login_at: string | null
+}
+
+export interface AdminSession {
+  access_token: string
+  token_type: string
+  admin: AdminAccount
+}
+
+export interface AdminOverview {
+  households: number
+  households_inactive: number
+  households_no_access_data: number
+  inactive_after_days: number
+  users_total: number
+  owners: number
+  member_users: number
+  users_active: number
+  users_inactive: number
+  members: number
+  dishes: number
+  tags: number
+  planned_meals: number
+  first_meal_date: string | null
+  last_meal_date: string | null
+  planned_meals_last_4_weeks: number
+  generated_at: string
+}
+
+export interface AdminHouseholdStats {
+  id: number
+  name: string
+  created_at: string
+  users_total: number
+  owners: number
+  member_users: number
+  users_active: number
+  users_inactive: number
+  members: number
+  dishes: number
+  tags: number
+  planned_meals: number
+  first_meal_date: string | null
+  last_meal_date: string | null
+  planned_meals_last_4_weeks: number
+  last_login_at: string | null
+}
+
+export interface AdminHouseholdsPage {
+  total: number
+  page: number
+  page_size: number
+  items: AdminHouseholdStats[]
+}
