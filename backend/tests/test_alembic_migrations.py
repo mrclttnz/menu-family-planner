@@ -595,3 +595,27 @@ def test_revision_0007_adds_users_last_login_at_and_downgrades_keeping_users(mak
     assert "admin_users" in inspect(engine).get_table_names()
     upgrade_database(engine)
     assert "last_login_at" in {c["name"] for c in inspect(engine).get_columns("users")}
+
+
+def test_revision_0007_keeps_users_leaves_last_login_empty_and_is_skipped_when_the_column_exists(make_engine):
+    engine = make_engine()
+    with engine.connect() as conn:
+        command.upgrade(alembic_config(conn), "0006")
+        conn.commit()
+    _exec(engine, "INSERT INTO households (id, name, created_at, updated_at) VALUES (1, 'Rossi', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+    _exec(engine, "INSERT INTO members (id, household_id, name, is_child, is_temporary, created_at, updated_at) "
+                  "VALUES (1, 1, 'Anna', false, false, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+    _exec(engine, "INSERT INTO users (id, household_id, member_id, email, password_hash, role, is_active, must_change_password, "
+                  "token_version, created_at, updated_at) VALUES (1, 1, 1, 'a@example.com', 'x', 'owner', true, false, 0, "
+                  "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+    upgrade_database(engine)
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM users")).scalar_one() == 1
+        assert conn.execute(text("SELECT last_login_at FROM users WHERE id = 1")).scalar_one() is None  # no backfill
+        # the column already exists (legacy `create_all` path): the revision is skipped, not failed
+        conn.execute(text("DELETE FROM alembic_version"))
+        conn.execute(text("INSERT INTO alembic_version (version_num) VALUES ('0006')"))
+        conn.commit()
+        command.upgrade(alembic_config(conn), "0007")
+        conn.commit()
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0007"

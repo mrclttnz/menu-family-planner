@@ -209,6 +209,15 @@ def rate_limit_register(request: Request) -> None:
     _enforce("register", request)
 
 
+# Statistics routes (SEC-F40): each request runs grouped queries over whole tables; a 30 minute token must not be
+# able to keep the database busy. The SPA makes two calls per page view.
+ADMIN_API_LIMIT_PER_MINUTE = 60
+
+
+def rate_limit_admin_api(request: Request) -> None:
+    _enforce("admin-api", request, ADMIN_API_LIMIT_PER_MINUTE)
+
+
 def rate_limit_admin_login(request: Request) -> None:
     """Superadmin login (S78): its own per-IP bucket, same limit as the household login."""
     _enforce("admin-login", request)

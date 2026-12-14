@@ -3,6 +3,8 @@
 Only COUNT / MIN / MAX / GROUP BY over tables and columns listed here. No query selects a name, email, title,
 note or any other text of a household except `households.name`, which the superadmin is allowed to see. Each
 metric is its own grouped query (never one wide join, so counts do not multiply) merged in Python by household id."""
+import threading
+import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
@@ -96,7 +98,31 @@ def households_page(db: Session, page: int, page_size: int) -> HouseholdsPage:
     return HouseholdsPage(total=total, page=page, page_size=page_size, items=items)
 
 
+OVERVIEW_CACHE_SECONDS = 30
+_overview_cache: Optional[tuple] = None  # (monotonic time, OverviewStats); one value, the data is global
+_overview_lock = threading.Lock()
+
+
+def clear_cache() -> None:
+    global _overview_cache
+    with _overview_lock:
+        _overview_cache = None
+
+
 def overview(db: Session) -> OverviewStats:
+    """The totals, cached for a few seconds: they scan the whole tables and the same person reloads the page
+    (SEC-F40). `generated_at` tells how fresh they are."""
+    global _overview_cache
+    with _overview_lock:
+        cached = _overview_cache
+        if cached is not None and time.monotonic() - cached[0] < OVERVIEW_CACHE_SECONDS:
+            return cached[1]
+        result = _compute_overview(db)
+        _overview_cache = (time.monotonic(), result)
+        return result
+
+
+def _compute_overview(db: Session) -> OverviewStats:
     now = datetime.now(timezone.utc)
     users = _user_counts(db)
     cutoff = now - timedelta(days=INACTIVE_AFTER_DAYS)

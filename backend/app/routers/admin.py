@@ -18,6 +18,7 @@ from app.core.database import get_db
 from app.core.rate_limit import (
     clear_admin_failed_logins,
     client_ip,
+    rate_limit_admin_api,
     rate_limit_admin_login,
     reserve_admin_login_attempt,
 )
@@ -59,12 +60,12 @@ def admin_me(admin: AdminUser = Depends(get_current_admin)):
     return AdminResponse.model_validate(admin)
 
 
-@router.get("/overview", response_model=OverviewStats)
+@router.get("/overview", response_model=OverviewStats, dependencies=[Depends(rate_limit_admin_api)])
 def admin_overview(_: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
     return admin_stats.overview(db)
 
 
-@router.get("/households", response_model=HouseholdsPage)
+@router.get("/households", response_model=HouseholdsPage, dependencies=[Depends(rate_limit_admin_api)])
 def admin_households(page: int = Query(1, ge=1, le=MAX_PAGE), page_size: int = Query(25, ge=1, le=admin_stats.MAX_PAGE_SIZE),
                      _: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
     return admin_stats.households_page(db, page, page_size)
