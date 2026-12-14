@@ -34,7 +34,7 @@ jobs:
           cache-dependency-path: backend/requirements*.txt
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
-      - run: python -m pytest -q
+      - run: python -m pytest -q -n auto
 
   backend-postgres:
     # Issue #60: the PostgreSQL variants (marker `postgres`) of the migration and DB-dependent tests,
@@ -72,7 +72,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements*.txt
       - run: pip install -r requirements-dev.txt
-      - run: python -m pytest -q -m postgres
+      - run: python -m pytest -q -n auto -m postgres
 
   frontend:
     name: Frontend (lint + typecheck + test + build)
