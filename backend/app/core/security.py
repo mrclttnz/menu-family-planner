@@ -49,12 +49,16 @@ def create_access_token(subject: Union[str, Any], expires_delta: Optional[timede
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
-def decode_access_token(token: str) -> Optional[dict]:
+def decode_access_token(token: str, audience: Optional[str] = None) -> Optional[dict]:
+    """Household tokens have no `aud` and are decoded without an audience; the superadmin's carry `aud="admin"`
+    and are decoded with it. PyJWT refuses a token whose audience does not match, in both directions, so the two
+    kinds cannot be exchanged even if a claim check is ever dropped (SEC-F42)."""
     try:
         payload = jwt.decode(
             token,
             settings.SECRET_KEY,
             algorithms=[settings.ALGORITHM],
+            audience=audience,
             options={"require": ["exp", "sub"]},
         )
         return payload

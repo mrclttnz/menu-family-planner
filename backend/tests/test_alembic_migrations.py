@@ -535,3 +535,48 @@ def test_deleting_the_household_of_a_used_code_keeps_the_code_row(make_engine):
     _exec(engine, "DELETE FROM households WHERE id = 1")
     with engine.connect() as conn:
         assert conn.execute(text("SELECT used_by_household_id FROM invite_codes WHERE id = 1")).scalar_one() is None
+
+
+# --- Revision 0006 (S78, GH#186): admin_users -------------------------------------------------------------
+
+def test_revision_0006_creates_admin_users_and_downgrades_without_touching_other_tables(make_engine):
+    engine = make_engine()
+    upgrade_database(engine)
+    cols = {c["name"] for c in inspect(engine).get_columns("admin_users")}
+    assert cols == {"id", "email", "password_hash", "is_active", "token_version", "last_login_at",
+                    "created_at", "updated_at"}
+    assert any(ix["unique"] and ix["column_names"] == ["email"] for ix in inspect(engine).get_indexes("admin_users"))
+
+    with engine.connect() as conn:
+        command.downgrade(alembic_config(conn), "0005")
+        conn.commit()
+    names = set(inspect(engine).get_table_names())
+    assert "admin_users" not in names and {"users", "households", "invite_codes"} <= names
+    upgrade_database(engine)
+    assert "admin_users" in inspect(engine).get_table_names()
+
+
+def test_revision_0006_is_idempotent_on_the_legacy_path_and_keeps_existing_users(make_engine):
+    engine = make_engine()
+    with engine.connect() as conn:
+        command.upgrade(alembic_config(conn), "0005")
+        conn.commit()
+    _exec(engine, "INSERT INTO households (id, name, created_at, updated_at) VALUES (1, 'Rossi', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+    _exec(engine, "INSERT INTO members (id, household_id, name, is_child, is_temporary, created_at, updated_at) "
+                  "VALUES (1, 1, 'Anna', false, false, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+    _exec(engine, "INSERT INTO users (id, household_id, member_id, email, password_hash, role, is_active, must_change_password, "
+                  "token_version, created_at, updated_at) VALUES (1, 1, 1, 'a@example.com', 'x', 'owner', true, false, 0, "
+                  "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+    upgrade_database(engine)
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM users")).scalar_one() == 1
+        assert conn.execute(text("SELECT COUNT(*) FROM admin_users")).scalar_one() == 0
+    upgrade_database(engine)  # a second run is a no-op
+    # the table already exists (legacy `create_all` path): the revision is skipped, not failed
+    with engine.connect() as conn:
+        conn.execute(text("DELETE FROM alembic_version"))
+        conn.execute(text("INSERT INTO alembic_version (version_num) VALUES ('0005')"))
+        conn.commit()
+        command.upgrade(alembic_config(conn), "0006")
+        conn.commit()
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0006"

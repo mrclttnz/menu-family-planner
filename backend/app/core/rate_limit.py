@@ -100,6 +100,38 @@ def clear_failed_logins(email: str) -> None:
     account_limiter.clear(account_key(email))
 
 
+# Superadmin login (SEC-F37). A small limiter of its own, so household traffic (50,000 keys) can never evict an
+# admin counter. Two buckets per attempt: the pair (account, client IP), capped like a household account, so
+# someone who only knows the admin email can lock out their own IP and nobody else's; and the account alone with
+# a cap ADMIN_GLOBAL_FACTOR times higher, which bounds a guessing run spread over many IPs.
+ADMIN_GLOBAL_FACTOR = 5
+admin_account_limiter = SlidingWindowLimiter(window_seconds=settings.AUTH_ACCOUNT_WINDOW_SECONDS, max_keys=2_000)
+
+
+def client_ip(request: Request) -> str:
+    peer = request.client.host if request.client else "unknown"
+    return resolve_client_ip(peer, request.headers, settings.TRUSTED_PROXY_IPS)
+
+
+def reserve_admin_login_attempt(email: str, ip: str) -> None:
+    """Counts one admin login attempt (before any lookup, unknown emails too) or raises 429."""
+    if not settings.AUTH_RATE_LIMIT_ENABLED:
+        return
+    account = account_key(email)
+    limit = settings.AUTH_ACCOUNT_FAILED_LOGIN_LIMIT
+    retry_after = admin_account_limiter.hit(f"{account}:{limiter_key(ip)}", limit)
+    if retry_after is None:
+        retry_after = admin_account_limiter.hit(account, limit * ADMIN_GLOBAL_FACTOR)
+    if retry_after is not None:
+        raise _too_many(retry_after)
+
+
+def clear_admin_failed_logins(email: str, ip: str) -> None:
+    account = account_key(email)
+    admin_account_limiter.clear(f"{account}:{limiter_key(ip)}")
+    admin_account_limiter.clear(account)
+
+
 def _parse_networks(raw: str) -> List[ipaddress._BaseNetwork]:
     nets = []
     for part in raw.split(","):
@@ -163,8 +195,7 @@ def _enforce(scope: str, request: Request, limit: Optional[int] = None) -> None:
     if not settings.AUTH_RATE_LIMIT_ENABLED:
         return
     # No peer info (should not happen over TCP): all such requests share one bucket.
-    peer = request.client.host if request.client else "unknown"
-    ip = resolve_client_ip(peer, request.headers, settings.TRUSTED_PROXY_IPS)
+    ip = client_ip(request)
     retry_after = auth_limiter.hit(f"{scope}:{limiter_key(ip)}", limit or settings.AUTH_RATE_LIMIT_PER_MINUTE)
     if retry_after is not None:
         raise _too_many(retry_after)
@@ -176,6 +207,11 @@ def rate_limit_login(request: Request) -> None:
 
 def rate_limit_register(request: Request) -> None:
     _enforce("register", request)
+
+
+def rate_limit_admin_login(request: Request) -> None:
+    """Superadmin login (S78): its own per-IP bucket, same limit as the household login."""
+    _enforce("admin-login", request)
 
 
 # Creating a user or setting a temporary password costs one bcrypt at production cost (SEC-F27): bounded per client IP,
