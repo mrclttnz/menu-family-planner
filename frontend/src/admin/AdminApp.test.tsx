@@ -10,6 +10,7 @@ vi.mock('./adminApi', async (importOriginal) => {
   return { ...actual, adminApi: { login: vi.fn(), me: vi.fn(), overview: vi.fn(), households: vi.fn() } }
 })
 
+const TYPED_PW = 'a-long-pw-1'
 const admin = { id: 1, email: 'root@example.com', last_login_at: null }
 const session: AdminSession = { access_token: 'admin-token', token_type: 'bearer', admin }
 const overview: AdminOverview = {
@@ -35,7 +36,7 @@ afterEach(() => vi.clearAllMocks())
 
 const signIn = () => {
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'root@example.com' } })
-  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'a-long-password-1' } })
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: TYPED_PW } })
   fireEvent.click(screen.getByRole('button', { name: 'Sign In' }))
 }
 
@@ -52,7 +53,7 @@ describe('AdminApp', () => {
     render(<AdminApp />)
     signIn()
     await screen.findByRole('heading', { name: 'Overview' })
-    expect(adminApi.login).toHaveBeenCalledWith({ email: 'root@example.com', password: 'a-long-password-1' })
+    expect(adminApi.login).toHaveBeenCalledWith({ email: 'root@example.com', password: TYPED_PW })
     expect(window.localStorage.getItem(ADMIN_TOKEN_KEY)).toBe('admin-token')
     expect(getToken()).toBeNull()
   })
