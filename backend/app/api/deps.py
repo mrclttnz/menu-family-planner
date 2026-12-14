@@ -1,12 +1,16 @@
+from datetime import datetime, timezone
+
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
+from app.core.last_access import LAST_ACCESS_REFRESH, touch_last_access
 from app.core.security import decode_access_token
 from app.models.household import ROLE_OWNER, Household, User
 
 security_bearer = HTTPBearer(auto_error=False)
+
 
 
 def _int_claim(payload: dict, name: str):
@@ -54,6 +58,11 @@ def get_current_user_allow_pending(
             .filter(User.id == user_id, User.household_id == household_id).first())
     if user is None or user.household is None or not user.is_active or user.token_version != version:
         raise credentials_exception
+    last = user.last_login_at
+    if last is not None and last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)  # SQLite returns naive datetimes
+    if last is None or datetime.now(timezone.utc) - last >= LAST_ACCESS_REFRESH:  # checked here so a fresh value costs nothing
+        touch_last_access(db, user.id)
     return user
 
 

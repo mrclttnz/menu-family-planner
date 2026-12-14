@@ -63,12 +63,15 @@ def _reset_auth_rate_limiter():
     auth_limiter.reset()
     account_limiter.reset()
     admin_account_limiter.reset()
+    from app.services import admin_stats
+    admin_stats.clear_cache()  # the overview is cached per process: never carry it into the next test
     from app.services import invites
     invites._retry_not_before = None  # SEC-F35 backoff is process-global too
     yield
     auth_limiter.reset()
     account_limiter.reset()
     admin_account_limiter.reset()
+    admin_stats.clear_cache()
 
 
 @pytest.fixture(autouse=True)

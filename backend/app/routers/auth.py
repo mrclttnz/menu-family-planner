@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import text, update
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user_allow_pending
 from app.core import security
 from app.core.database import get_db
+from app.core.last_access import touch_last_access
 from app.core.rate_limit import (
     clear_failed_logins,
     rate_limit_login,
@@ -98,7 +100,8 @@ def register_household(req: HouseholdRegisterRequest, db: Session = Depends(get_
     db.add(member)
     db.flush()
     user = User(household_id=household.id, member_id=member.id, email=email,
-                password_hash=hash_password(req.password), role=ROLE_OWNER)
+                password_hash=hash_password(req.password), role=ROLE_OWNER,
+                last_login_at=datetime.now(timezone.utc))
     db.add(user)
     try:
         db.commit()
@@ -132,6 +135,7 @@ def login_user(req: HouseholdLoginRequest, db: Session = Depends(get_db)):
         )
 
     clear_failed_logins(req.email)
+    touch_last_access(db, user.id)  # never fails the login
     ensure_invite_codes_safely(db)  # S71: lazy batch of invite codes, never fails the login
     return token_response(user)
 
