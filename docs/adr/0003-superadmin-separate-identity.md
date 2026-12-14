@@ -26,6 +26,8 @@ A separate app (`frontend/src/admin/`) loaded with `React.lazy` only on `/admin`
 
 ## Consequences
 - Exposure: an account with cross-household privileges is reachable through the tunnel with login only (decision of the owner; no switch, no network restriction for now). Mitigations: separate throttling, 30-minute tokens, CLI-only creation, aggregate-only data. Residual risk: a stolen admin password reveals aggregate statistics and household names, nothing else. Revisit if more statistics are added: any new field must go through the same whitelist and sentinel test.
+- Availability: the per-account throttle is global, so someone who knows the admin email can keep the login throttled (10 failures per 15 minutes); the counters are in memory, so restarting the container clears them (SEC-F37, accepted). Failed logins are logged without the email. The CLI refuses to deactivate the last active superadmin and to set a whitespace-only, common or repetitive password (SEC-F38).
+- Household tokens are also refused when they carry a `typ` claim, so the separation does not rest on the admin token lacking `uid` alone (SEC-F42).
 - Small households can be re-identified from counts and dates by someone who knows them; accepted, the admin is the operator.
 - Revision 0006 and 0007 are reversible (`alembic downgrade 0005` drops `admin_users` and `users.last_login_at`).
 - More statistics later (#186 says so): add the field to the schema, the service and the test's expected set.

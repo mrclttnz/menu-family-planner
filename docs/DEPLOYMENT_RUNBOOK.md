@@ -216,6 +216,10 @@ Other commands: `list` (emails, state, last login), `reset-password --email ...`
 
 **Use**: open `https://<your host>/admin` and sign in. The session lasts 30 minutes, then the login is asked again. The admin login is throttled like the household one (per IP and per account, separately). The page is reachable wherever the app is (through the tunnel too): the password is the only protection, so use a long one and `deactivate` an admin that is no longer needed.
 
+**Before exposing `/admin` through the tunnel**: check that `TRUSTED_PROXY_IPS` in `.env.production` is the exact `/32` of the cloudflared container (runbook rate limiting section). If it is empty every client looks like the tunnel, the per-IP limit becomes global and any visitor can keep the admin login throttled. Optional and free: a Cloudflare WAF rule or Access policy on `/admin*` and `/api/v1/admin/*` that only lets your IP or email in.
+
+**Locked out?** The admin login allows 10 failed attempts per 15 minutes per email, from anyone: if someone is hammering it you get 429 for a while. The counters live in memory, so `docker restart menu-design-app` clears them. Failed logins are in the app log as `admin login failed: known_account=...` (no email, no password); successful ones as `admin login ok: id=N`. The CLI refuses weak passwords (whitespace, common, repetitive) and refuses to deactivate the last active admin.
+
 **Reading the statistics**: "latest access" is recorded from this release on (login, and any request at most once an hour), so right after the deploy every household shows **No data** and is not counted as inactive; it fills in as people use the app. "Inactive" means the latest access is older than 30 days. Meals "with dishes" are slots that have at least one dish assigned.
 
 **Check**: after the deploy, `list` shows the admin; `/admin` shows the overview and the table; a household user's token does not open `/admin` data (the login is shown again), and the household sign-in has no link to `/admin`.
