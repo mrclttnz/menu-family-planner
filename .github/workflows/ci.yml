@@ -54,9 +54,9 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U menu_test -d menu_test"
-          --health-interval 5s
+          --health-interval 1s
           --health-timeout 5s
-          --health-retries 12
+          --health-retries 60
     env:
       TEST_POSTGRES_URL: postgresql+psycopg://menu_test:menu_test@localhost:5432/menu_test
       # Fail (instead of skip) if the URL is missing, so this job can never go green by skipping everything.
