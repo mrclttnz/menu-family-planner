@@ -249,6 +249,21 @@ Single-use registration codes. Stored in **plaintext** by decision (the operator
 
 Created and purged lazily by `ensure_invite_codes` (startup, successful login, CLI); concurrent runs are serialized by `pg_advisory_xact_lock` on PostgreSQL. Revision `0005` is idempotent (skipped when the table exists, as on the legacy `create_all` path) and its downgrade drops the table.
 
+### 3.1aa `admin_users` (S78 / GH#186; migration `0006`)
+Application superadmins. No `household_id`, no member, no role: household routes never resolve one. Created only by `python -m app.core.superadmin create`; no endpoint writes the table except the login, which sets `last_login_at`.
+
+| Column | Type | Nullable | Default | Constraints | Sensitivity | Description |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `id` | `INTEGER` | `NO` | Auto-Inc | `PRIMARY KEY` | `INTERNAL` | |
+| `email` | `VARCHAR(255)` | `NO` | - | unique index `ix_admin_users_email` (stored lowercase, trimmed) | `CONFIDENTIAL_PII` | Login email, separate namespace from `users.email` |
+| `password_hash` | `VARCHAR(255)` | `NO` | - | | `SECRET` | Salted Bcrypt hash, password of at least 12 characters |
+| `is_active` | `BOOLEAN` | `NO` | `TRUE` | | `INTERNAL` | Deactivated admins cannot log in and their tokens stop working |
+| `token_version` | `INTEGER` | `NO` | `0` | | `INTERNAL` | In the admin JWT `ver`; bumped by `reset-password` and `deactivate` |
+| `last_login_at` | `TIMESTAMPTZ` | `YES` | `NULL` | | `INTERNAL` | Latest login |
+| `created_at` / `updated_at` | `TIMESTAMPTZ` | `NO` | UTC now | | `INTERNAL` | Timestamps |
+
+Revision `0006` is idempotent (skipped when the table exists, as on the legacy `create_all` path); its downgrade drops the table.
+
 ### 3.1b `users` (S35 / GH#5; migration `0003`)
 | Column | Type | Nullable | Default | Constraints | Sensitivity | Description |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -261,6 +276,7 @@ Created and purged lazily by `ensure_invite_codes` (startup, successful login, C
 | `is_active` | `BOOLEAN` | `NO` | `TRUE` | | `INTERNAL` | Deactivated users cannot log in; their tokens stop working at once |
 | `must_change_password` | `BOOLEAN` | `NO` | `FALSE` | | `INTERNAL` | `TRUE` after an owner sets a temporary password |
 | `token_version` | `INTEGER` | `NO` | `0` | | `INTERNAL` | Copied in the JWT `ver` claim; bumped on password change or reset, invalidating older tokens |
+| `last_login_at` | `TIMESTAMPTZ` | `YES` | `NULL` | | `INTERNAL` | S79, migration `0007`, not backfilled. Set at registration and login, and by an authenticated request when older than one hour. Read only as the latest value per household by the superadmin statistics |
 | `created_at` / `updated_at` | `TIMESTAMPTZ` | `NO` | `CURRENT_TIMESTAMP` | | `INTERNAL` | Timestamps (UTC) |
 
 Backfill in `0003`: one `owner` user per household, with the household's email and password hash, linked to the household's only Member, or to a new temporary Member (`members.is_temporary = TRUE`) named "<household> (TEMPORANEO)" ("(TEMPORANEO 2)", ... if taken) when it has none or several; the owner relinks their user to the right Member and deletes the temporary one (S36). `households.email` and `households.password_hash` become nullable and are emptied (no second login path); they are dropped in a later revision. `members` gets `UNIQUE (household_id, id)` (`uq_members_household_id_id`), the target of that foreign key. Indexes: `ix_users_email` (unique, login lookup), `ix_users_household_id`, `ix_users_id`; `member_id` is unique. The 3 new migration tests have not run on PostgreSQL locally (CI only).

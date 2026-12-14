@@ -204,6 +204,22 @@ From this release `POST /auth/register` (the "Sign Up" form) needs a single-use 
 
 **If nobody can register** (all codes expired or used, or nobody logged in for a long time): run `list` (it creates a new batch if none is younger than 10 days) or `generate`.
 
+## 5e. Superadmin (S78 + S79 + S80, issue #186): revisions 0006 and 0007
+
+From this release the application has a **superadmin**: a separate login for the operator, with its own page at `/admin`. It shows aggregate statistics (households, accounts, members, dishes, tags, meals with dishes and their date range, latest access) and the household names; never emails, user or member names, or what a family entered (ADR-0003). It is created only from the server; nothing in the app can make one.
+
+**Release**: revision `0006` creates `admin_users`, revision `0007` adds the nullable `users.last_login_at` (no backfill). Both are reversible (`alembic downgrade 0005` drops them; the previous image works again). Deploy as in section 5c (backup first, new image tag, `pull` and `up -d app`); the frontend and backend ship in one image. Check the log for the migration to `0007` and `Database is at Alembic head`. No new variable.
+
+**Create the first superadmin** (once; the password is asked twice without echo, at least 12 characters):
+`docker exec -it menu-design-app python -m app.core.superadmin create --email you@example.com`
+Other commands: `list` (emails, state, last login), `reset-password --email ...` and `deactivate --email ...` (both end the admin's open sessions), `activate --email ...`. For a script use `--password-stdin` (the password on standard input, without `-t`); never put it in an argument. Use the real container name from `docker ps`.
+
+**Use**: open `https://<your host>/admin` and sign in. The session lasts 30 minutes, then the login is asked again. The admin login is throttled like the household one (per IP and per account, separately). The page is reachable wherever the app is (through the tunnel too): the password is the only protection, so use a long one and `deactivate` an admin that is no longer needed.
+
+**Reading the statistics**: "latest access" is recorded from this release on (login, and any request at most once an hour), so right after the deploy every household shows **No data** and is not counted as inactive; it fills in as people use the app. "Inactive" means the latest access is older than 30 days. Meals "with dishes" are slots that have at least one dish assigned.
+
+**Check**: after the deploy, `list` shows the admin; `/admin` shows the overview and the table; a household user's token does not open `/admin` data (the login is shown again), and the household sign-in has no link to `/admin`.
+
 ## 6. Health Checks & Monitoring
 
 - **App healthcheck**: `GET /health` (returns `{"status": "ok", "app": "Menu Design API", "version": "1.0.0"}`)
