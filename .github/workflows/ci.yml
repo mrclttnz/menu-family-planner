@@ -3,6 +3,11 @@ name: CI
 on:
   push:
     branches: [main]
+    # Docs-only pushes to main change nothing the jobs build, test or scan (checked: no test reads docs/;
+    # .dockerignore already excludes it). The workflow still runs on every pull_request, so required
+    # checks are never left pending.
+    paths-ignore:
+      - "docs/**"
   pull_request:
 
 permissions:
