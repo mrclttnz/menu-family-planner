@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, type SetStateAction } from 'react'
+import { useState, useEffect, useCallback, useMemo, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
 import { reportError, clearReportedError } from './notify'
 import { ErrorToast } from './components/ErrorToast'
@@ -17,7 +17,7 @@ import {
   DefaultAttendanceData,
   OverwritePreview,
 } from './types'
-import { formatDate, getWeekRangeContaining } from './dateUtils'
+import { formatDate, getWeekRangeContaining, parseDate } from './dateUtils'
 import { Navbar } from './components/Navbar'
 import { SideNav } from './components/SideNav'
 import { useSection } from './useSection'
@@ -38,8 +38,9 @@ export function App() {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [changePasswordOpen, setChangePasswordOpen] = useState(false)
   const [loading, setLoading] = useState(true)
-  // The section lives in the URL (#179): refresh and back/forward keep it
-  const [activeTab, setActiveTab] = useSection()
+  // The section, the day, the week and the open dish live in the URL (#179, #182): refresh and back/forward keep
+  // them. The last visited section is remembered per user, so nothing is stored before the user is known (#183).
+  const [activeTab, setActiveTab, route] = useSection(user?.id ?? null)
   const nav = useNavPanel()
 
   // Domain state
@@ -67,36 +68,38 @@ export function App() {
     return saved !== null ? parseInt(saved, 10) : 1
   })
 
-  // Calendar date range: 7 days aligned with weekStartDay containing today
-  const [calendarRange, setCalendarRange] = useState(() => {
-    const saved = localStorage.getItem('menu_design_week_start_day')
-    const startDay = saved !== null ? parseInt(saved, 10) : 1
-    return getWeekRangeContaining(new Date(), startDay)
-  })
+  const todayStr = formatDate(new Date())
 
-  const startDate = calendarRange.startDate
-  const endDate = calendarRange.endDate
+  // Calendar date range (7 days): the week starting at `?from=`, else the one containing today aligned with weekStartDay
+  const { startDate, endDate } = useMemo(() => {
+    if (route.from) {
+      const end = parseDate(route.from)
+      end.setDate(end.getDate() + 6)
+      return { startDate: route.from, endDate: formatDate(end) }
+    }
+    return getWeekRangeContaining(new Date(), weekStartDay)
+    // todayStr: the current week moves on at midnight
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route.from, weekStartDay, todayStr])
 
-  const handleDateRangeChange = (start: string, end: string) => {
-    setCalendarRange({ startDate: start, endDate: end })
+  const handleDateRangeChange = (start: string) => {
+    route.setFrom(start)
   }
 
   const handleChangeWeekStartDay = (newStartDay: number) => {
     setWeekStartDay(newStartDay)
     localStorage.setItem('menu_design_week_start_day', String(newStartDay))
-    const range = getWeekRangeContaining(new Date(), newStartDay)
-    setCalendarRange(range)
+    route.setFrom(null)
   }
 
   const handleResetToCurrentWeek = () => {
-    const range = getWeekRangeContaining(new Date(), weekStartDay)
-    setCalendarRange(range)
+    route.setFrom(null)
   }
 
-  const todayStr = formatDate(new Date())
-
   // "Today's Table" day navigation (#73): independent from the calendar range.
-  const [selectedDate, setSelectedDate] = useState(todayStr)
+  // The day is the URL's `?date=`; without it, today. "Today" removes the parameter.
+  const selectedDate = route.date ?? todayStr
+  const setSelectedDate = (date: string) => route.setDate(date === todayStr ? null : date)
   const fetchDay = useCallback((date: string) => api.getCalendar(date, date), [])
   const selectedDaySlots = useSelectedDaySlots({
     scope: household ? `${signOuts}:${household.id}` : null,
@@ -201,8 +204,11 @@ export function App() {
   }, [household, activeTab])
 
   // The server ended the session (token revoked, user deactivated): back to the login screen.
+  const { resetToRoot } = route
   useEffect(() => {
     setUnauthorizedHandler(() => {
+      // Like an explicit log out: whoever signs in next starts from `/`, not from this session's day, week or dish
+      resetToRoot()
       setHousehold(null)
       setUser(null)
       setChangePasswordOpen(false)
@@ -210,10 +216,12 @@ export function App() {
       setSignOuts((n) => n + 1)
     })
     return () => setUnauthorizedHandler(null)
-  }, [])
+  }, [resetToRoot])
 
   const handleLogout = () => {
     clearToken()
+    // The next sign-in starts from `/` (its own last section), not from this user's day, week or catalogue entry
+    route.resetToRoot()
     setHousehold(null)
     setUser(null)
     setChangePasswordOpen(false)
@@ -684,6 +692,13 @@ export function App() {
             onDeleteDish={handleDeleteDish}
             onSetPreference={handleSetPreference}
             onRefreshDishes={refreshDomainData}
+            openDishId={route.dishId}
+            dishesReady={dataReady}
+            onOpenDish={route.openDish}
+            onCloseDish={route.closeDish}
+            onDishMissing={route.rejectDish}
+            dishNotFound={route.dishNotFound}
+            onDismissDishNotice={route.dismissDishNotice}
           />
         )}
 

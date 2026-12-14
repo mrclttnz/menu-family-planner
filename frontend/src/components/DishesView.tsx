@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { reportError } from '../notify'
 import { Trans, useTranslation } from 'react-i18next'
 import { Dish, DishStatus, CourseType, SourceType, SlotDishNote, DishImportResult } from '../types'
@@ -73,6 +73,17 @@ interface DishesViewProps {
   onDeleteDish: (dishId: number) => Promise<void>
   onSetPreference: (dishId: number, memberId: number, rating: 'favorite' | 'neutral' | 'dislike') => Promise<void>
   onRefreshDishes?: () => Promise<void> | void
+  /** Dish open for editing according to the URL (`/dishes/<id>`, #182), or null. */
+  openDishId?: number | null
+  /** True once the catalogue has been loaded: before that an id of the URL cannot be told from a missing dish. */
+  dishesReady?: boolean
+  onOpenDish?: (dishId: number) => void
+  onCloseDish?: () => void
+  /** The id of the URL is not in the catalogue (called once the catalogue is loaded). */
+  onDishMissing?: () => void
+  /** Neutral notice shown after `onDishMissing`, and its dismissal. */
+  dishNotFound?: boolean
+  onDismissDishNotice?: () => void
 }
 
 export const DishesView: React.FC<DishesViewProps> = ({
@@ -86,6 +97,13 @@ export const DishesView: React.FC<DishesViewProps> = ({
   onDeleteDish,
   onSetPreference,
   onRefreshDishes,
+  openDishId = null,
+  dishesReady = true,
+  onOpenDish,
+  onCloseDish,
+  onDishMissing,
+  dishNotFound = false,
+  onDismissDishNotice,
 }) => {
   const { t } = useTranslation()
   const [search, setSearch] = useState('')
@@ -95,7 +113,9 @@ export const DishesView: React.FC<DishesViewProps> = ({
 
   // Modal State (Create & Edit)
   const [isModalOpen, setIsModalOpen] = useState(false)
-  const [editingDish, setEditingDish] = useState<Dish | null>(null)
+  // The edited dish comes from the URL; a new dish has no URL (isModalOpen alone)
+  const urlDish = openDishId !== null ? dishes.find((d) => d.id === openDishId) : undefined
+  const editingDish = urlDish ?? null
 
   // History Notes Drawer/Modal
   const [historyDish, setHistoryDish] = useState<Dish | null>(null)
@@ -216,14 +236,25 @@ export const DishesView: React.FC<DishesViewProps> = ({
   }
 
   const handleOpenCreate = () => {
-    setEditingDish(null)
     setIsModalOpen(true)
   }
 
   const handleOpenEdit = (dish: Dish) => {
-    setEditingDish(dish)
-    setIsModalOpen(true)
+    if (dishNotFound) onDismissDishNotice?.()
+    onOpenDish?.(dish.id)
   }
+
+  const handleCloseModal = () => {
+    setIsModalOpen(false)
+    if (openDishId !== null) onCloseDish?.()
+  }
+
+  // An id that is not in the household's catalogue (missing, or another household's: the server returns only its own
+  // dishes, so the two cases are the same one) shows the plain catalogue with a neutral notice.
+  const missingDishId = dishesReady && openDishId !== null && urlDish === undefined
+  useEffect(() => {
+    if (missingDishId) onDishMissing?.()
+  }, [missingDishId, onDishMissing])
 
   const handleOpenHistory = async (dish: Dish) => {
     setHistoryDish(dish)
@@ -269,6 +300,18 @@ export const DishesView: React.FC<DishesViewProps> = ({
 
   return (
     <div className="space-y-3 pb-6 md:pb-4">
+      {dishNotFound && (
+        <div role="status" className="flex items-center justify-between gap-3 p-3 bg-slate-100 border border-slate-200 rounded-lg text-slate-700 text-xs font-medium print:hidden">
+          <span>{t('dishes.not_found')}</span>
+          <button
+            type="button"
+            onClick={() => onDismissDishNotice?.()}
+            className="px-3 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-medium flex-shrink-0"
+          >
+            {t('common.close')}
+          </button>
+        </div>
+      )}
       {/* Top Bar (G002: super compact padding) */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
@@ -758,8 +801,8 @@ export const DishesView: React.FC<DishesViewProps> = ({
 
       {/* Modal: Nuovo / Modifica Piatto */}
       <DishModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        isOpen={isModalOpen || urlDish !== undefined}
+        onClose={handleCloseModal}
         dish={editingDish}
         courses={courses}
         statuses={statuses}
