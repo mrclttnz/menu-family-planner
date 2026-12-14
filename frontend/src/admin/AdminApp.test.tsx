@@ -13,7 +13,7 @@ vi.mock('./adminApi', async (importOriginal) => {
 const admin = { id: 1, email: 'root@example.com', last_login_at: null }
 const session: AdminSession = { access_token: 'admin-token', token_type: 'bearer', admin }
 const overview: AdminOverview = {
-  households: 2, households_inactive: 1, inactive_after_days: 30, users_total: 3, owners: 2, member_users: 1,
+  households: 2, households_inactive: 1, households_no_access_data: 1, inactive_after_days: 30, users_total: 3, owners: 2, member_users: 1,
   users_active: 3, users_inactive: 0, members: 5, dishes: 12, tags: 4, planned_meals: 7,
   first_meal_date: '2026-01-05', last_meal_date: '2026-12-10', planned_meals_last_4_weeks: 3,
   generated_at: '2026-12-14T10:00:00Z',
@@ -76,7 +76,8 @@ describe('AdminApp', () => {
     expect(screen.getByText('Households', { selector: 'dt' })).toBeInTheDocument()
     expect(screen.getByText('12')).toBeInTheDocument() // dishes total
     expect(screen.getByText('3 in the last 4 weeks')).toBeInTheDocument()
-    expect(screen.getAllByText('Never').length).toBe(2)
+    expect(screen.getAllByText('No data').length).toBe(2)
+    expect(screen.getByText('Last access over 30 days ago. 1 without data yet')).toBeInTheDocument()
   })
 
   it('falls back to the login when the stored token is refused', async () => {

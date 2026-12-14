@@ -91,7 +91,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ admin, onLogout 
               <Stat
                 label={t('admin.stat_inactive')}
                 value={overview.households_inactive}
-                hint={t('admin.stat_inactive_hint', { days: overview.inactive_after_days })}
+                hint={t('admin.stat_inactive_hint', { days: overview.inactive_after_days, unknown: overview.households_no_access_data })}
               />
               <Stat
                 label={t('admin.stat_users')}
@@ -145,7 +145,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ admin, onLogout 
                         {h.first_meal_date ? `${formatDay(h.first_meal_date, locale)} - ${formatDay(h.last_meal_date, locale)}` : '-'}
                       </td>
                       <td className="px-3 py-3">{h.planned_meals_last_4_weeks}</td>
-                      <td className="px-3 py-3 whitespace-nowrap">{h.last_login_at ? formatDay(h.last_login_at, locale) : t('admin.never')}</td>
+                      <td className="px-3 py-3 whitespace-nowrap">{h.last_login_at ? formatDay(h.last_login_at, locale) : t('admin.no_data')}</td>
                     </tr>
                   ))}
                   {pageData.items.length === 0 && (

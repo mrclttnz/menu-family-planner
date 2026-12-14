@@ -556,7 +556,7 @@
     "households_caption": "Statistics of every registered household",
     "stat_households": "Households",
     "stat_inactive": "Inactive households",
-    "stat_inactive_hint": "No login in {{days}} days",
+    "stat_inactive_hint": "Last access over {{days}} days ago. {{unknown}} without data yet",
     "stat_users": "Accounts",
     "stat_users_hint": "{{owners}} owners, {{members}} members, {{inactive}} deactivated",
     "stat_members": "Family members",
@@ -575,13 +575,13 @@
     "col_meals": "Meals",
     "col_range": "Meal dates",
     "col_recent": "Last 4 weeks",
-    "col_login": "Last login",
+    "col_login": "Last access",
     "users_detail": "({{owners}} owners, {{members}} members, {{inactive}} off)",
-    "never": "Never",
     "no_households": "No households yet.",
     "pagination": "Pagination",
     "prev_page": "Previous page",
     "next_page": "Next page",
-    "page_of": "Page {{page}} of {{total}}"
+    "page_of": "Page {{page}} of {{total}}",
+    "no_data": "No data"
   }
 }

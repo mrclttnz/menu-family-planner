@@ -277,6 +277,7 @@ export interface AdminSession {
 export interface AdminOverview {
   households: number
   households_inactive: number
+  households_no_access_data: number
   inactive_after_days: number
   users_total: number
   owners: number
