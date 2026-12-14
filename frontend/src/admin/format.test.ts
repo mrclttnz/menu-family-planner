@@ -1,14 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { formatDay } from './format'
 
 // A time zone west of UTC, so reading a zone-less timestamp as local time would move it to the next UTC day.
-const originalTz = process.env.TZ
 beforeAll(() => {
-  process.env.TZ = 'America/Los_Angeles'
+  vi.stubEnv('TZ', 'America/Los_Angeles')
 })
 afterAll(() => {
-  if (originalTz === undefined) delete process.env.TZ
-  else process.env.TZ = originalTz
+  vi.unstubAllEnvs()
 })
 
 describe('formatDay', () => {
