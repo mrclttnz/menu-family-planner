@@ -242,6 +242,7 @@
     "apply_defaults_confirm_meal": "Meal"
   },
   "dishes": {
+    "not_found": "This recipe is not available.",
     "catalog_title": "Recipe Catalog",
     "dishes_count": "{{count}} recipes recorded",
     "dishes_count_filtered": "{{count}} of {{total}} recipes",

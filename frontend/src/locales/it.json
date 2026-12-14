@@ -242,6 +242,7 @@
     "apply_defaults_confirm_meal": "Pasto"
   },
   "dishes": {
+    "not_found": "Questa ricetta non è disponibile.",
     "catalog_title": "Catalogo Ricette",
     "dishes_count": "{{count}} ricette registrate",
     "dishes_count_filtered": "{{count}} di {{total}} ricette",
