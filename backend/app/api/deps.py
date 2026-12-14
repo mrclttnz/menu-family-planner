@@ -41,6 +41,9 @@ def get_current_user_allow_pending(
     if payload is None:
         raise credentials_exception
 
+    if payload.get("typ") is not None:  # tokens of other kinds (the superadmin's) are never household tokens (SEC-F42)
+        raise credentials_exception
+
     household_id = _int_claim(payload, "sub")
     user_id = _int_claim(payload, "uid")
     version = _int_claim(payload, "ver")

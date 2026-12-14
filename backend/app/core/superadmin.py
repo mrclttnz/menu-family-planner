@@ -11,7 +11,7 @@ import sys
 from datetime import datetime, timezone
 
 from pydantic import EmailStr, TypeAdapter, ValidationError
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.core.admin_auth import MIN_ADMIN_PASSWORD_LENGTH, normalize_admin_email
 from app.core.database import SessionLocal
@@ -20,6 +20,13 @@ from app.models.admin import AdminUser
 from app.schemas.validators import validate_password_bytes
 
 _EMAIL = TypeAdapter(EmailStr)
+
+# Refused outright whatever the length (SEC-F38); the length rule alone lets "password1234" through.
+COMMON_PASSWORDS = frozenset({
+    "password1234", "password12345", "123456789012", "1234567890123", "qwertyuiop12", "qwertyuiopas",
+    "administrator", "administrator1", "letmein123456", "welcome12345", "changeme1234", "changemenow12",
+    "passwordpassword", "iloveyou12345", "abcdefghijkl", "menudesign123", "menudesign1234",
+})
 
 
 def _read_password(from_stdin: bool) -> str:
@@ -31,6 +38,10 @@ def _read_password(from_stdin: bool) -> str:
             raise ValueError("The two passwords differ.")
     if len(password) < MIN_ADMIN_PASSWORD_LENGTH:
         raise ValueError(f"The password must have at least {MIN_ADMIN_PASSWORD_LENGTH} characters.")
+    if not password.strip():
+        raise ValueError("The password must not be only whitespace.")
+    if password.strip().lower() in COMMON_PASSWORDS or len(set(password)) < 5:
+        raise ValueError("The password is too easy to guess: use a long passphrase.")
     try:
         return validate_password_bytes(password)
     except ValueError as exc:
@@ -102,6 +113,10 @@ def main(argv=None) -> int:
             admin.password_hash = hash_password(password)
             admin.token_version = AdminUser.token_version + 1  # atomic in SQL, like the household password change
         elif args.command == "deactivate":
+            others = db.query(AdminUser).filter(AdminUser.is_active.is_(True), AdminUser.id != admin.id).count()
+            if admin.is_active and others == 0:
+                print("Error: this is the last active superadmin; create another one first.", file=sys.stderr)
+                return 1
             admin.is_active = False
             admin.token_version = AdminUser.token_version + 1
         else:  # activate
@@ -110,6 +125,11 @@ def main(argv=None) -> int:
         db.commit()
         print(f"Superadmin {email}: {args.command} done.")
         return 0
+    except SQLAlchemyError as exc:
+        # One line, no statement and no bound parameters: they would include the password hash (SEC-F44).
+        db.rollback()
+        print(f"Error: database error ({type(exc).__name__}). Is the schema migrated?", file=sys.stderr)
+        return 1
     finally:
         db.close()
 

@@ -174,6 +174,8 @@ def test_cli_reset_password_ends_old_sessions(cli_db, client, admin, monkeypatch
 
 
 def test_cli_deactivate_and_activate(cli_db, client, admin):
+    cli_db.add(AdminUser(email="second@example.com", password_hash=hash_password(GOOD_PW)))  # not the last one
+    cli_db.commit()
     token = _login(client).json()["access_token"]
     assert cli.main(["deactivate", "--email", "root@example.com"]) == 0
     assert _login(client).status_code == 401
@@ -188,3 +190,60 @@ def test_cli_unknown_email_and_list(cli_db, admin, capsys):
     out = capsys.readouterr().out
     assert "root@example.com" in out and "active" in out and "never" in out
     assert GOOD_PW not in out and "password_hash" not in out
+
+
+# --- Review follow-ups (SEC-F38, SEC-F42, SEC-F44, audit log) ----------------------------------------------
+
+@pytest.mark.parametrize("weak", ["            ", "password1234", "aaaaaaaaaaaaaaaa", "  PassWord1234  "])
+def test_cli_refuses_whitespace_common_and_repetitive_passwords(cli_db, monkeypatch, capsys, weak):
+    _stdin(monkeypatch, weak + "\n")
+    assert cli.main(["create", "--email", "weak@example.com", "--password-stdin"]) == 2
+    assert cli_db.query(AdminUser).count() == 0
+    assert capsys.readouterr().err.startswith("Error:")
+
+
+def test_cli_refuses_to_deactivate_the_last_active_admin(cli_db, admin, capsys):
+    assert cli.main(["deactivate", "--email", "root@example.com"]) == 1
+    assert "last active superadmin" in capsys.readouterr().err
+    assert cli_db.query(AdminUser).filter(AdminUser.email == "root@example.com").one().is_active
+    cli_db.add(AdminUser(email="second@example.com", password_hash=hash_password(GOOD_PW)))
+    cli_db.commit()
+    assert cli.main(["deactivate", "--email", "root@example.com"]) == 0
+
+
+def test_cli_database_error_prints_one_line_without_parameters(db_session, monkeypatch, capsys):
+    from sqlalchemy.exc import OperationalError
+
+    class Broken:
+        def query(self, *a, **k):
+            raise OperationalError("SELECT secret-hash-value", {"password_hash": "$2b$04$leak"}, Exception("no such table"))
+
+        def rollback(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(cli, "SessionLocal", lambda: Broken())
+    assert cli.main(["list"]) == 1
+    err = capsys.readouterr().err
+    assert "OperationalError" in err and "leak" not in err and "secret-hash-value" not in err
+
+
+def test_a_token_with_any_typ_claim_is_refused_on_household_routes(client, auth_headers):
+    from app.core.security import create_access_token
+    me = client.get(f"{API}/auth/me", headers=auth_headers).json()
+    token = create_access_token(subject=1, extra_claims={"uid": me["user"]["id"], "ver": 0, "typ": "other"})
+    assert client.get(f"{API}/auth/me", headers=_bearer(token)).status_code == 401
+
+
+def test_admin_logins_are_logged_by_id_and_failures_without_the_email(client, admin, caplog):
+    import logging
+    with caplog.at_level(logging.INFO, logger="app.admin"):
+        _login(client)
+        _login(client, pw=WRONG_PW)
+        _login(client, "ghost@example.com")
+    text = caplog.text
+    assert f"admin login ok: id={admin.id}" in text
+    assert "known_account=True" in text and "known_account=False" in text
+    assert "root@example.com" not in text and "ghost@example.com" not in text and WRONG_PW not in text

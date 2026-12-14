@@ -2,6 +2,7 @@
 
 Every route here depends on `get_current_admin` except the login. Nothing under `/admin` uses
 `get_current_household`: a superadmin has no household."""
+import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -20,6 +21,8 @@ from app.core.security import verify_password
 from app.models.admin import AdminUser
 from app.schemas.admin import AdminLoginRequest, AdminResponse, AdminTokenResponse
 
+logger = logging.getLogger("app.admin")  # ids only: never emails, passwords or tokens
+
 router = APIRouter(prefix="/admin", tags=["Superadmin"])
 
 
@@ -32,12 +35,14 @@ def admin_login(req: AdminLoginRequest, db: Session = Depends(get_db)):
     # One bcrypt verification even for an unknown email (timing equalization), as in the household login.
     password_ok = verify_password(req.password, admin.password_hash if admin else security._DUMMY_HASH)
     if not admin or not password_ok or not admin.is_active:
+        logger.warning("admin login failed: known_account=%s", admin is not None)  # an unknown email is not logged
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect email or password.",
                             headers={"WWW-Authenticate": "Bearer"})
     clear_failed_logins(throttle_key)
     admin.last_login_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(admin)
+    logger.info("admin login ok: id=%s", admin.id)
     return AdminTokenResponse(access_token=issue_admin_token(admin), admin=AdminResponse.model_validate(admin))
 
 
