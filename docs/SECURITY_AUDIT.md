@@ -926,3 +926,42 @@ Closes the actionable items left by section 16 and the quota recommendation of S
 | SEC-F21 (quotas) | Fixed (#169) | `app/core/quotas.py`: settings `MAX_USERS_PER_HOUSEHOLD` (50, S36), `MAX_MEMBERS_PER_HOUSEHOLD` (50), `MAX_DISHES_PER_HOUSEHOLD` (5000), `MAX_TAGS_PER_HOUSEHOLD` (500) per household, each >= 1, on `POST /members`, `POST /users` with a new Member, `POST /dishes`, `PUT /dishes/{id}` (tags created with a dish, found by the review), `POST /taxonomies/tags` and the dish import (row errors; updates allowed; no tag created past the limit). 409 with a message naming the resource, nothing created. Count-before-insert: concurrent requests may overshoot by a few rows (accepted, the goal is a bound). Mutation checks: removing each check fails at least one test. Not limited (bounded by other means): custom course and source types, meal slots and ratings. |
 
 Verdict: no new finding; PASS.
+
+## 18. Slice S78-S80 Addendum (2026-12-14): application superadmin (#186, SEC-F37 to SEC-F44)
+
+Gate 6 AppSec audit by the `security-engineer` of the stack `feat/superadmin-identity` (S78, PR #194), `feat/superadmin-stats` (S79, PR #195) and `feat/superadmin-ui` (S80, PR #196), by reading the diffs; findings continue after SEC-F36. The code-reviewer reviewed the same stack the same day (APPROVE_WITH_NITS, no must-fix; its test-quality items are fixed with the findings below).
+
+### 18.1 Evidence and checks without findings
+
+- `bash scripts/security-scan.sh . forge`: PASS. `npm audit --audit-level=high` (frontend): 0 vulnerabilities. `pip-audit` was not installed in the audit environment: CI audits `requirements*.txt` and the stack changes none.
+- Token paths: `typ="admin"` is required; `sub` and `ver` are parsed rejecting bool and non-numeric values; a household token (also one with `sub` equal to an admin id) and an admin token (no `uid`) are refused on each other's routes, in tests; `create_access_token` cannot overwrite `exp`, `sub` or `iat` through `extra_claims`; the algorithm is a pinned list; the admin is reloaded on every request (`is_active`, `ver`).
+- Login: one bcrypt verification for an unknown, wrong-password and inactive admin, identical 401; the account bucket (`admin-login:` prefix) is counted before the lookup and is the same for unknown emails (the 429 is not an enumeration oracle); the per-IP scope (`admin-login`) is separate from the household one; email normalized like the lookup.
+- Privacy: the services select only COUNT/MIN/MAX/GROUP BY plus `households.name`, `id` and `created_at`; the response schemas are whitelists with `extra="forbid"`; no email, user name, member name, dish title, note or tag reaches a response (sentinel test); `page_size` is capped at 100.
+- Migrations 0006 and 0007: idempotent on the legacy path, no data, nullable with no backfill, clean downgrades. Headers, CORS and the SPA fallback behave for `/admin` as for any path; docs and OpenAPI are off in production.
+
+### 18.2 Findings
+
+| ID | Severity | Status | Finding and resolution |
+| :--- | :--- | :--- | :--- |
+| SEC-F37 | LOW | Mitigated (S78) | **Targeted lockout of the admin login.** The counters were global and shared with household logins. Now: a dedicated limiter (`admin_account_limiter`, 2,000 keys, household traffic cannot evict it) and two buckets per attempt: (account, client IP) with the household cap (10 per 15 minutes), so someone who only knows the admin email locks out their own IP, not the admin's; and the account alone with a cap five times higher (50 per 15 minutes) bounding a guess spread over many IPs. Tests: another IP is not locked, the global cap, separate limiter. Residual: an attacker with many IPs can still reach the global cap and keep the login throttled (availability only; in-memory, a restart clears it; documented in ADR-0003 and runbook 5e); a second bucket by email and IP address behind a proxy depends on `TRUSTED_PROXY_IPS`. |
+| SEC-F38 | LOW | Fixed (S78) | **Weak password policy for the most privileged login.** Length 12 was the only rule. The CLI now also refuses an all-whitespace password, a short list of common ones and fewer than 5 distinct characters (`COMMON_PASSWORDS`, tests). Use a long passphrase; `docker exec -it` for the prompt. |
+| SEC-F39 | LOW | Fixed (S79) | **Unbounded `page` gave a 500** (`page=10**30` overflows the database integer). `page` is now `le=1_000_000` (422 above it, test). |
+| SEC-F40 | LOW | Fixed (S79) | **Cost does not scale with `page_size`, no rate limit on `/admin/*`.** The grouped queries of `households_page` are restricted to the ids of the page; `overview` is cached for 30 seconds (one value per process, `generated_at` tells its age); both statistics routes are limited to 60 requests per minute per client IP (`rate_limit_admin_api`, 429 above). Tests: page-limited queries, cache and its expiry, the limit; mutation checks on the cache and the dependency. |
+| SEC-F41 | LOW | Fixed (S79) | **Hourly last-access write inside the auth dependency.** `touch_last_access` (`app/core/last_access.py`) is one conditional `UPDATE` (parallel requests that see a stale value write at most once), leaves `users.updated_at` unchanged and never fails the request or the login (error caught, rollback, log line); the dependency checks the loaded value first so a fresh one costs nothing. Tests: failing commit, `updated_at`, mutation checks. |
+| SEC-F42 | INFO | Fixed (S78) | **Token separation rests on one invariant.** The household dependency refuses any token that carries a `typ` claim, and the admin token now carries `aud="admin"`: `decode_access_token` takes an `audience`, so PyJWT refuses a household token on the admin side and an admin token on the household side whatever the claim checks do (tests, mutation checks). A separate signing key is not done: the audience gives the same separation. |
+| SEC-F43 | INFO | Accepted | **Admin token in `localStorage`** (own key, 30 minutes, no `dangerouslySetInnerHTML` in `src/admin`, CSP without script `unsafe-inline`, the household token is never sent to admin routes and vice versa). No server-side logout: the token lives until expiry or a CLI `reset-password` or `deactivate`. |
+| SEC-F44 | INFO | Fixed (S78) | **CLI database errors printed the bound parameters** (for `create`, the bcrypt hash). `main` now catches `SQLAlchemyError` and prints one line with the exception name (test). |
+
+Also done from the reviews: admin logins are logged by id (`admin login ok: id=N`) and failures as `admin login failed: known_account=<bool>` with no email, password or IP; the CLI refuses to deactivate the last active superadmin.
+
+### 18.3 Not done (classified)
+
+- No MFA: accepted for aggregate-only data; add TOTP or a Cloudflare Access policy in front of `/admin*` and `/api/v1/admin/*` if more statistics are added.
+- Brute force of the password: accepted (10 failures per 15 minutes per account, 10 per minute per IP, bcrypt cost 12, plus SEC-F38).
+- No self-service password reset: by design, `reset-password` is CLI only and ends the sessions.
+- Could not verify: the real `TRUSTED_PROXY_IPS` of the production host (if empty, every client shares the tunnel IP, the per-IP buckets become global and any visitor can lock the admin login: RP-09 asks to check it). The statistics queries now also run on PostgreSQL 16 (23 variants, local `postgres:16-alpine` and the CI job).
+- Free hardening outside the code: a Cloudflare WAF rule or Access policy on `/admin*` and `/api/v1/admin/*` (IP or email allowlist).
+
+### 18.4 Verdict
+
+**PASS_WITH_WARNINGS.** No CRITICAL or HIGH finding. SEC-F38, F39, F40, F41, F42 and F44 are fixed, F37 mitigated, F43 accepted. Residual risk is the one ADR-0003 states, plus the availability point of SEC-F37: a stolen admin password reveals aggregate statistics and household names, nothing else.
