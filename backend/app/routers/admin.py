@@ -29,6 +29,8 @@ from app.services import admin_stats
 
 logger = logging.getLogger("app.admin")  # ids only: never emails, passwords or tokens
 
+MAX_PAGE = 1_000_000  # an offset beyond this overflows the database integer (SEC-F39)
+
 router = APIRouter(prefix="/admin", tags=["Superadmin"])
 
 
@@ -63,6 +65,6 @@ def admin_overview(_: AdminUser = Depends(get_current_admin), db: Session = Depe
 
 
 @router.get("/households", response_model=HouseholdsPage)
-def admin_households(page: int = Query(1, ge=1), page_size: int = Query(25, ge=1, le=admin_stats.MAX_PAGE_SIZE),
+def admin_households(page: int = Query(1, ge=1, le=MAX_PAGE), page_size: int = Query(25, ge=1, le=admin_stats.MAX_PAGE_SIZE),
                      _: AdminUser = Depends(get_current_admin), db: Session = Depends(get_db)):
     return admin_stats.households_page(db, page, page_size)

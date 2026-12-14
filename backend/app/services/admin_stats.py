@@ -4,7 +4,7 @@ Only COUNT / MIN / MAX / GROUP BY over tables and columns listed here. No query 
 note or any other text of a household except `households.name`, which the superadmin is allowed to see. Each
 metric is its own grouped query (never one wide join, so counts do not multiply) merged in Python by household id."""
 from datetime import date, datetime, timedelta, timezone
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session
@@ -25,32 +25,46 @@ def _as_utc(value: Optional[datetime]) -> Optional[datetime]:
     return value
 
 
-def _count_by_household(db: Session, model) -> Dict[int, int]:
-    return dict(db.query(model.household_id, func.count()).group_by(model.household_id).all())
+def today() -> date:
+    """One clock for the whole module: the UTC day, like the stored timestamps."""
+    return datetime.now(timezone.utc).date()
 
 
-def _user_counts(db: Session) -> Dict[int, dict]:
-    rows = db.query(
+def _count_by_household(db: Session, model, ids: Optional[List[int]] = None) -> Dict[int, int]:
+    query = db.query(model.household_id, func.count())
+    if ids is not None:
+        query = query.filter(model.household_id.in_(ids))
+    return dict(query.group_by(model.household_id).all())
+
+
+def _user_counts(db: Session, ids: Optional[List[int]] = None) -> Dict[int, dict]:
+    query = db.query(
         User.household_id,
         func.count(),
         func.sum(case((User.role == ROLE_OWNER, 1), else_=0)),
         func.sum(case((User.role == ROLE_MEMBER, 1), else_=0)),
         func.sum(case((User.is_active.is_(True), 1), else_=0)),
         func.max(User.last_login_at),
-    ).group_by(User.household_id).all()
+    )
+    if ids is not None:
+        query = query.filter(User.household_id.in_(ids))
+    rows = query.group_by(User.household_id).all()
     return {hid: {"total": total, "owners": int(owners or 0), "member_users": int(members or 0),
                   "active": int(active or 0), "last_login_at": _as_utc(last)}
             for hid, total, owners, members, active, last in rows}
 
 
-def _meal_stats(db: Session, since: date) -> Dict[int, dict]:
-    planned = (db.query(MealSlot.household_id, func.count(func.distinct(MealSlot.id)),
-                        func.min(MealSlot.date), func.max(MealSlot.date))
-               .join(MealSlotDish, MealSlotDish.meal_slot_id == MealSlot.id)
+def _meal_stats(db: Session, since: date, ids: Optional[List[int]] = None) -> Dict[int, dict]:
+    def scoped(query):
+        return query if ids is None else query.filter(MealSlot.household_id.in_(ids))
+
+    planned = (scoped(db.query(MealSlot.household_id, func.count(func.distinct(MealSlot.id)),
+                               func.min(MealSlot.date), func.max(MealSlot.date))
+                      .join(MealSlotDish, MealSlotDish.meal_slot_id == MealSlot.id))
                .group_by(MealSlot.household_id).all())
-    recent = dict(db.query(MealSlot.household_id, func.count(func.distinct(MealSlot.id)))
-                  .join(MealSlotDish, MealSlotDish.meal_slot_id == MealSlot.id)
-                  .filter(MealSlot.date >= since, MealSlot.date <= date.today())
+    recent = dict(scoped(db.query(MealSlot.household_id, func.count(func.distinct(MealSlot.id)))
+                         .join(MealSlotDish, MealSlotDish.meal_slot_id == MealSlot.id)
+                         .filter(MealSlot.date >= since, MealSlot.date <= today()))
                   .group_by(MealSlot.household_id).all())
     return {hid: {"planned": n, "first": first, "last": last, "recent": recent.get(hid, 0)}
             for hid, n, first, last in planned}
@@ -62,9 +76,10 @@ def households_page(db: Session, page: int, page_size: int) -> HouseholdsPage:
     total = db.query(func.count(Household.id)).scalar() or 0
     rows = (db.query(Household.id, Household.name, Household.created_at).order_by(Household.id)
             .offset((page - 1) * page_size).limit(page_size).all())
-    users, members = _user_counts(db), _count_by_household(db, Member)
-    dishes, tags = _count_by_household(db, Dish), _count_by_household(db, Tag)
-    meals = _meal_stats(db, date.today() - timedelta(days=RECENT_DAYS - 1))
+    ids = [hid for hid, _, _ in rows]  # the grouped queries only scan the households of this page (SEC-F40)
+    users, members = _user_counts(db, ids), _count_by_household(db, Member, ids)
+    dishes, tags = _count_by_household(db, Dish, ids), _count_by_household(db, Tag, ids)
+    meals = _meal_stats(db, today() - timedelta(days=RECENT_DAYS - 1), ids)
 
     items = []
     for hid, name, created_at in rows:
@@ -89,7 +104,7 @@ def overview(db: Session) -> OverviewStats:
     last_access = [users.get(hid, {}).get("last_login_at") for hid in household_ids]
     inactive = sum(1 for value in last_access if value is not None and value < cutoff)
     no_data = sum(1 for value in last_access if value is None)
-    meals = _meal_stats(db, date.today() - timedelta(days=RECENT_DAYS - 1))
+    meals = _meal_stats(db, today() - timedelta(days=RECENT_DAYS - 1))
     firsts = [m["first"] for m in meals.values() if m["first"]]
     lasts = [m["last"] for m in meals.values() if m["last"]]
     return OverviewStats(

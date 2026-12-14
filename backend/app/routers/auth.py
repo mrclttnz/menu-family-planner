@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user_allow_pending
 from app.core import security
 from app.core.database import get_db
+from app.core.last_access import touch_last_access
 from app.core.rate_limit import (
     clear_failed_logins,
     rate_limit_login,
@@ -134,8 +135,7 @@ def login_user(req: HouseholdLoginRequest, db: Session = Depends(get_db)):
         )
 
     clear_failed_logins(req.email)
-    user.last_login_at = datetime.now(timezone.utc)
-    db.commit()
+    touch_last_access(db, user.id)  # never fails the login
     ensure_invite_codes_safely(db)  # S71: lazy batch of invite codes, never fails the login
     return token_response(user)
 
